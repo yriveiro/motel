@@ -1,11 +1,11 @@
 # davemooreuws/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/davemooreuws/motel
 - created 2026-09-23 · last push 2026-09-23
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `daemon`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -23,4 +23,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **candidates:** `process-identity` `windows-support` `daemon-registry` `bun-ffi` `stale-daemon-cleanup`
 - **labels:** `platform/windows`
 - **port-risk:** low — self-contained addition to `src/registry.ts` next to the existing `processIdentity` (present at upstream `3118621`) plus a one-line test annotation in `src/daemon.test.ts`.
-

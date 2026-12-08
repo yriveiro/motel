@@ -10,9 +10,7 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 
 | label | what was wrong | changes | forks |
 | --- | --- | ---: | ---: |
-| [`deps/effect-upgrade`](#fix-deps-effect-upgrade) | the pinned Effect beta drifted from the API the code uses | 15 | 7 |
-| [`ingest/protobuf`](#fix-ingest-protobuf) | OTLP/HTTP protobuf bodies were rejected or decoded a second way | 6 | 4 |
-| [`ingest/worker-lifetime`](#fix-ingest-worker-lifetime) | the ingest worker or its RPC client died with the request that created it | 6 | 4 |
+| [`deps/effect-upgrade`](#fix-deps-effect-upgrade) | the pinned Effect beta drifted from the API the code uses | 13 | 5 |
 | [`test/coverage`](#fix-test-coverage) | tests only | 9 | 3 |
 | [`merge/upstream-sync`](#fix-merge-upstream-sync) | merge commit with no diff of its own | 8 | 3 |
 | [`store/size-eviction`](#fix-store-size-eviction) | the size cap was enforced once per export, so the store overshot it | 8 | 2 |
@@ -23,7 +21,6 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 | [`ingest/gzip`](#fix-ingest-gzip) | Content-Encoding: gzip bodies were rejected | 2 | 2 |
 | [`query/ai-semconv`](#fix-query-ai-semconv) | AI calls were missed when exporters used a different GenAI convention | 2 | 2 |
 | [`store/search-index-repair`](#fix-store-search-index-repair) | the FTS search indexes could drift, lose rows or fail to repair | 2 | 2 |
-| [`ui/service-selection`](#fix-ui-service-selection) | the TUI picked a service with no traces, or ignored an explicit one | 2 | 2 |
 | [`ui/severity-casing`](#fix-ui-severity-casing) | log severity was matched case-sensitively, so filters missed rows | 2 | 2 |
 | [`release/version-bump`](#fix-release-version-bump) | a release prep commit | 18 | 1 |
 | [`service/launchagent`](#fix-service-launchagent) | there was no managed macOS service, only a detached process | 8 | 1 |
@@ -34,17 +31,17 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 | [`api/surface`](#fix-api-surface) | the HTTP surface lacked typed schemas, CORS or stable handler wiring | 3 | 1 |
 | [`ingest/queue-bound`](#fix-ingest-queue-bound) | nothing bounded the ingest queue, in-flight exports or stored spans | 3 | 1 |
 | [`platform/workerd`](#fix-platform-workerd) | the collector could not run outside Bun, on workerd | 3 | 1 |
+| [`ingest/protobuf`](#fix-ingest-protobuf) | OTLP/HTTP protobuf bodies were rejected or decoded a second way | 2 | 1 |
 | [`ingest/readiness`](#fix-ingest-readiness) | there was no signal that ingest was ready, and the writer churned on startup | 2 | 1 |
+| [`ingest/worker-lifetime`](#fix-ingest-worker-lifetime) | the ingest worker or its RPC client died with the request that created it | 2 | 1 |
 | [`query/shared-objects`](#fix-query-shared-objects) | the query worker wire codec rejected spans that shared an object | 2 | 1 |
 | [`store/attribute-index`](#fix-store-attribute-index) | redundant attribute indexes cost write time and disk | 2 | 1 |
 | [`store/search-index-migration`](#fix-store-search-index-migration) | search index schema changes could not migrate or reopen safely | 2 | 1 |
 | [`store/sql-param-limit`](#fix-store-sql-param-limit) | large exports exceeded the SQLite statement parameter limit | 2 | 1 |
 | [`daemon/identity-locale`](#fix-daemon-identity-locale) | process identity depended on the caller's locale, so live daemons looked stale | 1 | 1 |
 | [`daemon/port-env`](#fix-daemon-port-env) | MOTEL_OTEL_PORT/HOST were ignored by the daemon path | 1 | 1 |
-| [`daemon/spawn-cwd`](#fix-daemon-spawn-cwd) | the daemon was spawned with the wrong working directory | 1 | 1 |
 | [`daemon/startup`](#fix-daemon-startup) | startup lifecycle logic lived inside the TUI module | 1 | 1 |
 | [`daemon/wrong-instance-stop`](#fix-daemon-wrong-instance-stop) | stop could kill a daemon registered on a different URL | 1 | 1 |
-| [`ingest/base64-ids`](#fix-ingest-base64-ids) | binary trace/span IDs arrived base64 and were stored verbatim | 1 | 1 |
 | [`ingest/diagnostics`](#fix-ingest-diagnostics) | the ingest RPC path gave no debug signal when it stalled | 1 | 1 |
 | [`ingest/shutdown-race`](#fix-ingest-shutdown-race) | the writer was closed before the worker handshake finished | 1 | 1 |
 | [`ingest/status-codes`](#fix-ingest-status-codes) | ingest failures returned an untyped error instead of 415/400/500 | 1 | 1 |
@@ -66,6 +63,7 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 | [`ui/detail-layout`](#fix-ui-detail-layout) | trace and log detail were cramped and lost state on navigation | 1 | 1 |
 | [`ui/lan-access`](#fix-ui-lan-access) | the web dev server bound to loopback only | 1 | 1 |
 | [`ui/live-refresh`](#fix-ui-live-refresh) | the web UI never updated without a reload | 1 | 1 |
+| [`ui/service-selection`](#fix-ui-service-selection) | the TUI picked a service with no traces, or ignored an explicit one | 1 | 1 |
 | [`ui/spa-deeplink`](#fix-ui-spa-deeplink) | /trace/:id returned the old HTML page instead of the SPA | 1 | 1 |
 
 <a id="fix-deps-effect-upgrade"></a>
@@ -74,7 +72,7 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 
 the pinned Effect beta drifted from the API the code uses
 
-15 changes in 7 forks: [aryasaatvik](by-fork/aryasaatvik.md), [fbehrens](by-fork/fbehrens.md), [maxandron](by-fork/maxandron.md), [meeladdawood](by-fork/meeladdawood.md), [notkadez](by-fork/notkadez.md), [phall1](by-fork/phall1.md), [timothy-taylor](by-fork/timothy-taylor.md)
+13 changes in 5 forks: [aryasaatvik](by-fork/aryasaatvik.md), [fbehrens](by-fork/fbehrens.md), [maxandron](by-fork/maxandron.md), [meeladdawood](by-fork/meeladdawood.md), [timothy-taylor](by-fork/timothy-taylor.md)
 
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
@@ -89,44 +87,8 @@ the pinned Effect beta drifted from the API the code uses
 | fbehrens | Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5 | `6ff6de6433` | gap |
 | maxandron | Upgrade Effect from 4.0.0-beta.90 to 4.0.5 and migrate off `effect/unstable/*` | `7a24896e2c` | gap |
 | meeladdawood | Bump Effect from 4.0.0-beta.90 to 4.0.0-rc.112 and fix the API drift | `e3b6995bcc` | gap |
-| notkadez | Port Effect 4.0.0-beta.66 service-tag access | `00e107acfa` | likely-present |
-| phall1 | Support Effect beta 66 service access | `a300751b97` | likely-present |
 | timothy-taylor | Migrate Effect 4.0.0-beta.90 to stable 4.0.1 API surface | `fd73df1188` | gap |
 | timothy-taylor | Bump Effect 4.0.1 to 4.0.5 | `8949aa0f69` | gap |
-
-<a id="fix-ingest-protobuf"></a>
-
-## `ingest/protobuf`
-
-OTLP/HTTP protobuf bodies were rejected or decoded a second way
-
-6 changes in 4 forks: [Actabl](by-fork/actabl.md), [DomiR](by-fork/domir.md), [phall1](by-fork/phall1.md), [sms-swe](by-fork/sms-swe.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| Actabl | Decode OTLP trace and log exports from protobuf | `48019f5639` | gap |
-| Actabl | Negotiate protobuf vs JSON on OTLP HTTP ingest | `05c61ca1a8` | gap |
-| Actabl | Test protobuf and JSON ingest equivalence end to end | `f5b856eec6` | gap |
-| DomiR | Accept OTLP/HTTP protobuf ingest and normalize base64 IDs | `0df85ff68c` | likely-present |
-| phall1 | Decode OTLP protobuf bodies on ingest | `b07e851d70` | gap |
-| sms-swe | Accept OTLP protobuf bodies on the ingest endpoints | `06663d3955` | gap |
-
-<a id="fix-ingest-worker-lifetime"></a>
-
-## `ingest/worker-lifetime`
-
-the ingest worker or its RPC client died with the request that created it
-
-6 changes in 4 forks: [Actabl](by-fork/actabl.md), [UsefulSoftwareCo](by-fork/usefulsoftwareco.md), [chiefnoah](by-fork/chiefnoah.md), [tim-smart](by-fork/tim-smart.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| Actabl | Keep AsyncIngest worker in a dedicated child scope | `ed26859eb5` | gap |
-| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | gap |
-| UsefulSoftwareCo | Verify cancelled ingestion preserves concurrent writes | `6e30aee60a` | gap |
-| chiefnoah | Keep the ingest worker pool alive for the whole service lifetime | `b5c0029be0` | gap |
-| tim-smart | Recreate the ingest RPC client per acquisition via RcRef | `ad53592429` | gap |
-| tim-smart | Hold the ingest worker client in one scoped fiber | `40973ff293` | gap |
 
 <a id="fix-test-coverage"></a>
 
@@ -282,19 +244,6 @@ the FTS search indexes could drift, lose rows or fail to repair
 | --- | --- | --- | --- |
 | aryasaatvik | Bound span search replacement and legacy mapping repair | `61f8bca79f`, `893a297f42`, `876376b753` | gap |
 | notkadez | Repair and version the FTS search indexes | `c1b5b79de5`, `fe7c61092b` | gap |
-
-<a id="fix-ui-service-selection"></a>
-
-## `ui/service-selection`
-
-the TUI picked a service with no traces, or ignored an explicit one
-
-2 changes in 2 forks: [stephanschubert](by-fork/stephanschubert.md), [tim-smart](by-fork/tim-smart.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| stephanschubert | Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service | `aedc8ee644` | likely-present |
-| tim-smart | Select the first service that actually has traces | `32476c590a` | gap |
 
 <a id="fix-ui-severity-casing"></a>
 
@@ -467,6 +416,19 @@ the collector could not run outside Bun, on workerd
 | UsefulSoftwareCo | Build web and workerd assets before running tests | `03276c4011` | gap |
 | UsefulSoftwareCo | Test workerd memory, queue and retention bounds | `04c1d7156d`, `25cabff78c`, `9eeda59ba3` | gap |
 
+<a id="fix-ingest-protobuf"></a>
+
+## `ingest/protobuf`
+
+OTLP/HTTP protobuf bodies were rejected or decoded a second way
+
+2 changes in 1 forks: [Actabl](by-fork/actabl.md)
+
+| fork | change | commits | upstream check |
+| --- | --- | --- | --- |
+| Actabl | Negotiate protobuf vs JSON on OTLP HTTP ingest | `05c61ca1a8` | gap |
+| Actabl | Test protobuf and JSON ingest equivalence end to end | `f5b856eec6` | gap |
+
 <a id="fix-ingest-readiness"></a>
 
 ## `ingest/readiness`
@@ -479,6 +441,19 @@ there was no signal that ingest was ready, and the writer churned on startup
 | --- | --- | --- | --- |
 | aryasaatvik | Wait for ingest readiness and stop churning the writer | `11fb1365b0`, `794435ca4a` | gap |
 | aryasaatvik | Expose cached ingest readiness and contention diagnostics | `c4f21cd66a`, `663fb0bdb1`, `ebd1908c5b`, `02a2e9f728` | gap |
+
+<a id="fix-ingest-worker-lifetime"></a>
+
+## `ingest/worker-lifetime`
+
+the ingest worker or its RPC client died with the request that created it
+
+2 changes in 1 forks: [UsefulSoftwareCo](by-fork/usefulsoftwareco.md)
+
+| fork | change | commits | upstream check |
+| --- | --- | --- | --- |
+| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | gap |
+| UsefulSoftwareCo | Verify cancelled ingestion preserves concurrent writes | `6e30aee60a` | gap |
 
 <a id="fix-query-shared-objects"></a>
 
@@ -556,18 +531,6 @@ MOTEL_OTEL_PORT/HOST were ignored by the daemon path
 | --- | --- | --- | --- |
 | msutkowski | Honor MOTEL_OTEL_PORT/HOST and adopt a running daemon's URL | `7f27eaba4b` | gap |
 
-<a id="fix-daemon-spawn-cwd"></a>
-
-## `daemon/spawn-cwd`
-
-the daemon was spawned with the wrong working directory
-
-1 changes in 1 forks: [femitubosun](by-fork/femitubosun.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| femitubosun | Fix daemon spawn to resolve server entry from repo root | `01eb5299f8` | likely-present |
-
 <a id="fix-daemon-startup"></a>
 
 ## `daemon/startup`
@@ -591,18 +554,6 @@ stop could kill a daemon registered on a different URL
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
 | msutkowski | Only stop the daemon registered on our own URL | `f89d77d775` | likely-present |
-
-<a id="fix-ingest-base64-ids"></a>
-
-## `ingest/base64-ids`
-
-binary trace/span IDs arrived base64 and were stored verbatim
-
-1 changes in 1 forks: [DomiR](by-fork/domir.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| DomiR | Accept OTLP/HTTP protobuf ingest and normalize base64 IDs | `0df85ff68c` | likely-present |
 
 <a id="fix-ingest-diagnostics"></a>
 
@@ -855,6 +806,18 @@ the web UI never updated without a reload
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
 | PepijnSenders | Add decaying live polling to the web trace list and detail pages | `6ad9a6cdf0` | check |
+
+<a id="fix-ui-service-selection"></a>
+
+## `ui/service-selection`
+
+the TUI picked a service with no traces, or ignored an explicit one
+
+1 changes in 1 forks: [tim-smart](by-fork/tim-smart.md)
+
+| fork | change | commits | upstream check |
+| --- | --- | --- | --- |
+| tim-smart | Select the first service that actually has traces | `32476c590a` | gap |
 
 <a id="fix-ui-spa-deeplink"></a>
 

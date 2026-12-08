@@ -1,11 +1,11 @@
 # hynj/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/hynj/motel
 - created 2026-04-20 · last push 2026-04-26
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `ingest`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -22,7 +22,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Makes ingest-time 503s traceable: the logs show whether the RPC protocol connected, whether the main thread dispatched a payload (and how big), whether the worker received it, and the pretty-printed cause at each failure site. Note the diff adds no scoping or functional fix despite the subject line — it is instrumentation only.
 - **candidates:** `ingest-rpc-diagnostics` `worker-rpc-connection-hooks` `otlp-payload-summary` `debug-log-annotations`
 - **labels:** `ingest/diagnostics`
-- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [Actabl](./actabl.md), [UsefulSoftwareCo](./usefulsoftwareco.md), [aryasaatvik](./aryasaatvik.md), [chiefnoah](./chiefnoah.md), [tim-smart](./tim-smart.md)
+- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [UsefulSoftwareCo](./usefulsoftwareco.md), [aryasaatvik](./aryasaatvik.md)
 - **port-risk:** medium — `src/services/AsyncIngest.ts` at upstream `3118621` has since replaced the `Effect.cached` lazy client with `Effect.cachedInvalidateWithTTL` plus per-call `Scope.fork`/`invalidateClient` handling, so the main-thread half needs rework; `src/services/telemetryWorker.ts` is byte-identical to upstream, so that half applies as-is.
 
 ## 2. Expose the Vite web dev server on all interfaces
@@ -36,4 +36,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `ui/lan-access`
 - **Overlap:** [`http-api-surface`](../overlaps.md#http-api-surface) — also implemented in [tim-smart](./tim-smart.md)
 - **port-risk:** low — one line in the `scripts` block of `package.json`; upstream `3118621` still carries the unmodified `"web:dev": "bun run --cwd web dev"`.
-

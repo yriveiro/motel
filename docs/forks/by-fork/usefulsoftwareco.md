@@ -1,11 +1,11 @@
 # UsefulSoftwareCo/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/UsefulSoftwareCo/motel
 - created 2026-06-12 · last push 2026-11-12
 - unique commits vs upstream `3118621`: **35**
-- logical changes: **26**
+- changes to port: **26** · removed as already implemented: **0**
 - areas: `ingest`, `platform`, `query`, `release`, `store`, `tests`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -80,7 +80,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** A cancelled or invalid ingest request (client disconnect, malformed export) killed the ingest/query worker for every later request, so one bad caller could stall the collector until it respawned.
 - **candidates:** `ingest-cancellation` `worker-rpc-client` `scope-invalidation`
 - **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [Actabl](./actabl.md), [aryasaatvik](./aryasaatvik.md), [chiefnoah](./chiefnoah.md), [hynj](./hynj.md), [tim-smart](./tim-smart.md)
+- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [aryasaatvik](./aryasaatvik.md), [hynj](./hynj.md)
 - **port-risk:** medium — `src/services/AsyncIngestBun.ts` and `src/services/TelemetryQuery.ts`; both were introduced by the workerd refactor, so it lands on top of entry 3.
 
 ## 7. Verify cancelled ingestion preserves concurrent writes
@@ -92,7 +92,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Pins that a cancelled request does not kill the shared ingest worker or block other callers' writes, and leaves a reusable real-collector fixture for transport integration tests.
 - **candidates:** `ingest-cancellation` `collector-fixtures` `concurrent-writes`
 - **labels:** `test/coverage` `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [Actabl](./actabl.md), [aryasaatvik](./aryasaatvik.md), [chiefnoah](./chiefnoah.md), [hynj](./hynj.md), [tim-smart](./tim-smart.md)
+- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [aryasaatvik](./aryasaatvik.md), [hynj](./hynj.md)
 - **port-risk:** low — two new files; needs `ServerLive`/`localServer.ts` as it exists in the fork.
 
 ## 8. Bound collector memory, ingest queue and stored spans
@@ -324,4 +324,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **candidates:** `over-bound-refusal` `ingest-path-normalization` `running-trace-eviction`
 - **labels:** `ingest/queue-bound`
 - **port-risk:** high — changes store options and both ingest functions in `src/services/TelemetryStore.ts` plus most of the fork-only `src/workerd.ts`; depends on the whole `15d8fbd`→`5d94641`→`770fe2c` stack.
-

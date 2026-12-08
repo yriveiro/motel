@@ -10,31 +10,6 @@ Every entry below also carries the tag inline in its fork document.
 
 ## Shared capabilities
 
-<a id="effect-upgrade"></a>
-
-### `effect-upgrade` — Effect upgrade: deps, module paths, API renames, layer composition
-
-Implemented in 8 forks: [aryasaatvik](by-fork/aryasaatvik.md), [fbehrens](by-fork/fbehrens.md), [jyecusch](by-fork/jyecusch.md), [maxandron](by-fork/maxandron.md), [meeladdawood](by-fork/meeladdawood.md), [notkadez](by-fork/notkadez.md), [phall1](by-fork/phall1.md), [timothy-taylor](by-fork/timothy-taylor.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| aryasaatvik | Upgrade Effect beta.101 to 4.0.0-rc.110 | `da2ce0d280`, `b0659fb2ea` | gap |
-| aryasaatvik | Upgrade Effect rc.112 to 4.0.0-rc.117 | `bf4e9d45ba`, `1a52e70347` | gap |
-| aryasaatvik | Upgrade Effect rc.117 to stable 4.0.0 | `4df88a85a4`, `d8d927cc87` | gap |
-| aryasaatvik | Require Bun 1.4.4 for tooling and runtime | `ed96dbb645` | gap |
-| aryasaatvik | Upgrade Effect family 4.0.0 to 4.1.2 | `1322d0e948`, `09d705328f` | gap |
-| aryasaatvik | Accept compatible Effect 4.x releases with ^4.1.2 | `fce2bd16a9` | gap |
-| aryasaatvik | Pin @effect/platform-node-shared in the packaged dependency set | `deca1e99a3`, `a5ebbcceec` | gap |
-| fbehrens | Bump Effect from 4.0.0-beta.90 to 4.0.1 and migrate to stable module paths | `d506917d2c` | gap |
-| fbehrens | Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5 | `6ff6de6433` | gap |
-| jyecusch | Pin @effect/platform-node-shared to the pinned effect beta | `61b78ba2e1` | gap |
-| maxandron | Upgrade Effect from 4.0.0-beta.90 to 4.0.5 and migrate off `effect/unstable/*` | `7a24896e2c` | gap |
-| meeladdawood | Bump Effect from 4.0.0-beta.90 to 4.0.0-rc.112 and fix the API drift | `e3b6995bcc` | gap |
-| notkadez | Port Effect 4.0.0-beta.66 service-tag access | `00e107acfa` | likely-present |
-| phall1 | Support Effect beta 66 service access | `a300751b97` | likely-present |
-| timothy-taylor | Migrate Effect 4.0.0-beta.90 to stable 4.0.1 API surface | `fd73df1188` | gap |
-| timothy-taylor | Bump Effect 4.0.1 to 4.0.5 | `8949aa0f69` | gap |
-
 <a id="retention"></a>
 
 ### `retention` — Size retention: low-water eviction, oldest-first, batches, repair, orphan sweep
@@ -58,23 +33,28 @@ Implemented in 3 forks: [UsefulSoftwareCo](by-fork/usefulsoftwareco.md), [aryasa
 | msutkowski | Move retention into the ingest worker and bound each pass | `f2258b9766` | gap |
 | msutkowski | Evict from 95% down to 90% of the size cap | `3d03f89082` | gap |
 
-<a id="async-ingest-worker"></a>
+<a id="effect-upgrade"></a>
 
-### `async-ingest-worker` — AsyncIngest worker scope, lifecycle and RPC client
+### `effect-upgrade` — Effect upgrade: deps, module paths, API renames, layer composition
 
-Implemented in 6 forks: [Actabl](by-fork/actabl.md), [UsefulSoftwareCo](by-fork/usefulsoftwareco.md), [aryasaatvik](by-fork/aryasaatvik.md), [chiefnoah](by-fork/chiefnoah.md), [hynj](by-fork/hynj.md), [tim-smart](by-fork/tim-smart.md)
+Implemented in 6 forks: [aryasaatvik](by-fork/aryasaatvik.md), [fbehrens](by-fork/fbehrens.md), [jyecusch](by-fork/jyecusch.md), [maxandron](by-fork/maxandron.md), [meeladdawood](by-fork/meeladdawood.md), [timothy-taylor](by-fork/timothy-taylor.md)
 
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
-| Actabl | Keep AsyncIngest worker in a dedicated child scope | `ed26859eb5` | gap |
-| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | gap |
-| UsefulSoftwareCo | Verify cancelled ingestion preserves concurrent writes | `6e30aee60a` | gap |
-| aryasaatvik | Wait for ingest readiness and stop churning the writer | `11fb1365b0`, `794435ca4a` | gap |
-| aryasaatvik | Wait for the worker handshake before closing the writer | `a77d4efa3a` | gap |
-| chiefnoah | Keep the ingest worker pool alive for the whole service lifetime | `b5c0029be0` | gap |
-| hynj | Add debug logging across the worker RPC ingest paths | `6f00b71a1d` | gap |
-| tim-smart | Recreate the ingest RPC client per acquisition via RcRef | `ad53592429` | gap |
-| tim-smart | Hold the ingest worker client in one scoped fiber | `40973ff293` | gap |
+| aryasaatvik | Upgrade Effect beta.101 to 4.0.0-rc.110 | `da2ce0d280`, `b0659fb2ea` | gap |
+| aryasaatvik | Upgrade Effect rc.112 to 4.0.0-rc.117 | `bf4e9d45ba`, `1a52e70347` | gap |
+| aryasaatvik | Upgrade Effect rc.117 to stable 4.0.0 | `4df88a85a4`, `d8d927cc87` | gap |
+| aryasaatvik | Require Bun 1.4.4 for tooling and runtime | `ed96dbb645` | gap |
+| aryasaatvik | Upgrade Effect family 4.0.0 to 4.1.2 | `1322d0e948`, `09d705328f` | gap |
+| aryasaatvik | Accept compatible Effect 4.x releases with ^4.1.2 | `fce2bd16a9` | gap |
+| aryasaatvik | Pin @effect/platform-node-shared in the packaged dependency set | `deca1e99a3`, `a5ebbcceec` | gap |
+| fbehrens | Bump Effect from 4.0.0-beta.90 to 4.0.1 and migrate to stable module paths | `d506917d2c` | gap |
+| fbehrens | Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5 | `6ff6de6433` | gap |
+| jyecusch | Pin @effect/platform-node-shared to the pinned effect beta | `61b78ba2e1` | gap |
+| maxandron | Upgrade Effect from 4.0.0-beta.90 to 4.0.5 and migrate off `effect/unstable/*` | `7a24896e2c` | gap |
+| meeladdawood | Bump Effect from 4.0.0-beta.90 to 4.0.0-rc.112 and fix the API drift | `e3b6995bcc` | gap |
+| timothy-taylor | Migrate Effect 4.0.0-beta.90 to stable 4.0.1 API surface | `fd73df1188` | gap |
+| timothy-taylor | Bump Effect 4.0.1 to 4.0.5 | `8949aa0f69` | gap |
 
 <a id="fts-search-index"></a>
 
@@ -93,33 +73,19 @@ Implemented in 3 forks: [UsefulSoftwareCo](by-fork/usefulsoftwareco.md), [msutko
 | msutkowski | Rebuild trace summaries in a single transaction | `0e2ed659f7` | gap |
 | notkadez | Repair and version the FTS search indexes | `c1b5b79de5`, `fe7c61092b` | gap |
 
-<a id="otlp-protobuf"></a>
+<a id="async-ingest-worker"></a>
 
-### `otlp-protobuf` — OTLP protobuf ingest + binary ID normalization
+### `async-ingest-worker` — AsyncIngest worker scope, lifecycle and RPC client
 
-Implemented in 4 forks: [Actabl](by-fork/actabl.md), [DomiR](by-fork/domir.md), [phall1](by-fork/phall1.md), [sms-swe](by-fork/sms-swe.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| Actabl | Decode OTLP trace and log exports from protobuf | `48019f5639` | gap |
-| Actabl | Test protobuf and JSON ingest equivalence end to end | `f5b856eec6` | gap |
-| DomiR | Accept OTLP/HTTP protobuf ingest and normalize base64 IDs | `0df85ff68c` | likely-present |
-| phall1 | Decode OTLP protobuf bodies on ingest | `b07e851d70` | gap |
-| sms-swe | Accept OTLP protobuf bodies on the ingest endpoints | `06663d3955` | gap |
-
-<a id="daemon-startup"></a>
-
-### `daemon-startup` — Daemon spawn, repo-root resolution, startup lock
-
-Implemented in 2 forks: [aryasaatvik](by-fork/aryasaatvik.md), [femitubosun](by-fork/femitubosun.md)
+Implemented in 3 forks: [UsefulSoftwareCo](by-fork/usefulsoftwareco.md), [aryasaatvik](by-fork/aryasaatvik.md), [hynj](by-fork/hynj.md)
 
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
-| aryasaatvik | Route TUI conflict recovery through the service | `750de55667` | gap |
-| aryasaatvik | Fail closed when service inspection errors | `38623be0a9` | gap |
-| aryasaatvik | Move startup lifecycle helpers out of the TUI module | `6576d6d51e` | check |
-| aryasaatvik | Refuse recovery while a service definition exists | `54cc2faa2b` | gap |
-| femitubosun | Fix daemon spawn to resolve server entry from repo root | `01eb5299f8` | likely-present |
+| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | gap |
+| UsefulSoftwareCo | Verify cancelled ingestion preserves concurrent writes | `6e30aee60a` | gap |
+| aryasaatvik | Wait for ingest readiness and stop churning the writer | `11fb1365b0`, `794435ca4a` | gap |
+| aryasaatvik | Wait for the worker handshake before closing the writer | `a77d4efa3a` | gap |
+| hynj | Add debug logging across the worker RPC ingest paths | `6f00b71a1d` | gap |
 
 <a id="ingest-http-body"></a>
 
@@ -213,17 +179,6 @@ Implemented in 2 forks: [jyecusch](by-fork/jyecusch.md), [msutkowski](by-fork/ms
 | --- | --- | --- | --- |
 | jyecusch | Pin LC_ALL=C when reading daemon process identity via ps | `954c8c85c6` | gap |
 | msutkowski | Only stop the daemon registered on our own URL | `f89d77d775` | likely-present |
-
-<a id="tui"></a>
-
-### `tui` — TUI: service selection, data loading, polling
-
-Implemented in 2 forks: [stephanschubert](by-fork/stephanschubert.md), [tim-smart](by-fork/tim-smart.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| stephanschubert | Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service | `aedc8ee644` | likely-present |
-| tim-smart | Select the first service that actually has traces | `32476c590a` | gap |
 
 ## Exact duplicates
 

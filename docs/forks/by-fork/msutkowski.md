@@ -1,11 +1,11 @@
 # msutkowski/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/msutkowski/motel
 - created 2026-05-20 · last push 2026-10-10
 - unique commits vs upstream `3118621`: **7**
-- logical changes: **7**
+- changes to port: **7** · removed as already implemented: **0**
 - areas: `daemon`, `search`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -95,4 +95,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `store/search-index-migration`
 - **Overlap:** [`fts-search-index`](../overlaps.md#fts-search-index) — also implemented in [UsefulSoftwareCo](./usefulsoftwareco.md), [notkadez](./notkadez.md)
 - **port-risk:** low — self-contained 6-line change in `TelemetryStore.ts` plus a new test.
-

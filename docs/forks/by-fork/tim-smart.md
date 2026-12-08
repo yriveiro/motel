@@ -1,43 +1,19 @@
 # tim-smart/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/tim-smart/motel
 - created 2026-04-20 · last push 2026-04-23
 - unique commits vs upstream `3118621`: **7**
-- logical changes: **7**
-- areas: `ingest`, `platform`, `query`, `tui`
+- changes to port: **5** · removed as already implemented: **2**
+- areas: `platform`, `query`, `tui`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
 
 ---
 
-## 1. Recreate the ingest RPC client per acquisition via RcRef
-
-- **diff-id:** `57b1ef4cae` · **area:** `ingest` · **upstream check:** gap (6% of added lines already in upstream tree)
-- **commits (1):**
-  - `ad53592429936f2faa53e1e165d355c8ebaa6475` · 2026-04-20 · fix ingest client scoping · [diff](https://github.com/tim-smart/motel/commit/ad53592429936f2faa53e1e165d355c8ebaa6475)
-- **implements:** Rewrites `AsyncIngestLive` in `src/services/AsyncIngest.ts` to wrap `RpcClient.make(IngestRpcs)` in `RcRef.make({ acquire, idleTimeToLive: Duration.minutes(5) })`, where acquire does `Layer.build(WorkerProtocol)` (BunWorker running `telemetryWorker.ts` over msgpack RPC) and provides that context to the client; `ingestTraces`/`ingestLogs` go through `RcRef.get(...)` + `Effect.scoped` instead of the old `Effect.cached` client created via `Effect.provide(WorkerProtocol)`. The same commit drops `Effect.fn("DaemonManager.*")()` wrappers in `src/daemon.ts` for `Effect.tryPromise(...).pipe(Effect.withSpan(...))`, adds `prettier` + `.prettierrc.json` (`semi: false`, `useTabs: true`), gitignores `.direnv`, and bumps `effect`, `@effect/atom-react`, `@effect/opentelemetry`, `@effect/platform-bun` from 4.0.0-beta.49 to 4.0.0-beta.52.
-- **solves:** The cached client outlived the worker scope: the layer supplied by `Effect.provide(WorkerProtocol)` inside `Effect.cached` was finalized once the first acquisition completed, so a later ingest call held a client whose worker was gone. RcRef keeps the worker alive across calls and releases it after 5 idle minutes.
-- **candidates:** `ingest-rpc-client` `async-ingest-worker` `effect-beta-52` `prettier-tooling` `daemon-span-naming`
-- **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [Actabl](./actabl.md), [UsefulSoftwareCo](./usefulsoftwareco.md), [aryasaatvik](./aryasaatvik.md), [chiefnoah](./chiefnoah.md), [hynj](./hynj.md)
-- **port-risk:** medium — collides in `src/services/AsyncIngest.ts` and `src/daemon.ts`, and the bundled effect beta.49→beta.52 bump in `package.json`/`bun.lock` conflicts with any other dependency work.
-
-## 2. Hold the ingest worker client in one scoped fiber
-
-- **diff-id:** `5e783175fc` · **area:** `ingest` · **upstream check:** gap (0% of added lines already in upstream tree)
-- **commits (1):**
-  - `40973ff29355c5efd84d3261ad8d20ea2576ef23` · 2026-04-20 · just use a fiber · [diff](https://github.com/tim-smart/motel/commit/40973ff29355c5efd84d3261ad8d20ea2576ef23)
-- **implements:** In `src/services/AsyncIngest.ts`, replaces the `RcRef`/`Duration` machinery from the previous commit with `Effect.forkScoped({ startImmediately: true })` over the `Layer.build(WorkerProtocol)` + `RpcClient.make(IngestRpcs)` body, and serves each request through `Fiber.join(client).pipe(Effect.flatMap(f))`. The worker protocol and client are now built exactly once, on layer construction, and torn down with the layer scope.
-- **solves:** Removes the lazy-acquire plus idle-TTL bookkeeping and the 5-minute stall/rebuild window; the daemon pays one worker spawn at startup and every ingest reuses the same live client fiber.
-- **candidates:** `ingest-rpc-client` `async-ingest-worker` `scoped-fiber`
-- **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [Actabl](./actabl.md), [UsefulSoftwareCo](./usefulsoftwareco.md), [aryasaatvik](./aryasaatvik.md), [chiefnoah](./chiefnoah.md), [hynj](./hynj.md)
-- **port-risk:** low — self-contained rewrite of one `Layer.effect` body in `src/services/AsyncIngest.ts`; supersedes entry 1's RcRef approach, so port only the final shape.
-
-## 3. Serve CORS headers from the local HTTP server
+## 1. Serve CORS headers from the local HTTP server
 
 - **diff-id:** `882c2b2e22` · **area:** `query` · **upstream check:** gap (19% of added lines already in upstream tree)
 - **commits (1):**
@@ -49,7 +25,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`http-api-surface`](../overlaps.md#http-api-surface) — also implemented in [hynj](./hynj.md)
 - **port-risk:** medium — `src/localServer.ts` is the file every other HTTP-API change touches; the substantive change is one line, so it can be cherry-picked onto a different `ServerLive` body, but the dropped tracer middleware should be re-evaluated rather than copied.
 
-## 4. Reformat the whole repo with prettier
+## 2. Reformat the whole repo with prettier
 
 - **diff-id:** `5da100d0bf` · **area:** `platform` · **upstream check:** check (32% of added lines already in upstream tree)
 - **commits (1):**
@@ -60,7 +36,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `tooling/formatting`
 - **port-risk:** high — touches essentially every source file in `src/`, so it collides with any other port and should only be applied as the last step (or skipped and re-run locally with `prettier --write`).
 
-## 5. Select the first service that actually has traces
+## 3. Select the first service that actually has traces
 
 - **diff-id:** `acb4ae0659` · **area:** `tui` · **upstream check:** gap (15% of added lines already in upstream tree)
 - **commits (1):**
@@ -69,10 +45,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** An empty selection no longer lands on a service with no rows — the TUI polls every known service and settles on the first one with data, which fixes the "blank trace list until you switch services" case on a fresh database or a multi-service machine.
 - **candidates:** `service-auto-select` `tui-data-loading` `poll-until-data` `effect-observability-api`
 - **labels:** `ui/service-selection`
-- **Overlap:** [`tui`](../overlaps.md#tui) — also implemented in [stephanschubert](./stephanschubert.md)
 - **port-risk:** medium — the polling loop is in `src/ui/app/useTraceScreenData.ts` next to the atom wiring, and the same commit also edits `src/services/TelemetryStore.ts`, `src/services/TraceQueryService.ts`, `src/motelClient.ts` and `web/src/api.ts`; the web package bump to beta.52 is entangled with it.
 
-## 6. Resolve services once in the HTTP API group builder
+## 4. Resolve services once in the HTTP API group builder
 
 - **diff-id:** `1476023fa4` · **area:** `query` · **upstream check:** check (37% of added lines already in upstream tree)
 - **commits (1):**
@@ -84,7 +59,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`http-api-surface`](../overlaps.md#http-api-surface) — also implemented in [hynj](./hynj.md)
 - **port-risk:** medium — one file (`src/localServer.ts`) but it rewrites every handler body, so it conflicts with any other `localServer.ts` port; note the leftover commented-out helper block that entry 7 deletes.
 
-## 7. Decode query params and errors through HttpApi schemas
+## 5. Decode query params and errors through HttpApi schemas
 
 - **diff-id:** `ef8420e85b` · **area:** `query` · **upstream check:** gap (4% of added lines already in upstream tree)
 - **commits (1):**
@@ -96,3 +71,14 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`http-api-surface`](../overlaps.md#http-api-surface) — also implemented in [hynj](./hynj.md)
 - **port-risk:** high — rewrites `src/httpApi.ts` schemas and every handler in `src/localServer.ts`, so it collides with any param, response-shape or error-handling work, and the swapped `isBetween` bounds must be corrected rather than copied.
 
+<!-- removed-start -->
+## Removed — already implemented at the fork point
+
+Not port work: the base tree `3118621` already does this. Each row keeps its SHA and links to the evidence.
+
+| sha | change | why removed |
+| --- | --- | --- |
+| `ad53592429` | Recreate the ingest RPC client per acquisition via RcRef | base uses the fiber shape the author adopted in the next commit |
+| `40973ff293` | Hold the ingest worker client in one scoped fiber | base does exactly this |
+
+<!-- removed-end -->

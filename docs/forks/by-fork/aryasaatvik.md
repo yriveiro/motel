@@ -1,11 +1,11 @@
 # aryasaatvik/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/aryasaatvik/motel
 - created 2026-07-23 · last push 2026-11-16
 - unique commits vs upstream `3118621`: **114**
-- logical changes: **71**
+- changes to port: **71** · removed as already implemented: **0**
 - areas: `cli`, `daemon`, `deps`, `docs`, `ingest`, `platform`, `query`, `release`, `search`, `store`, `tests`, `tui`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -180,7 +180,6 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** The startup conflict screen used to signal whatever PID owned the port, which for a KeepAlive-managed child meant killing a process launchd would respawn; the loaded job is now stopped through launchd.
 - **candidates:** `launchagent` `tui-startup-gate` `conflict-recovery`
 - **labels:** `service/fail-closed`
-- **Overlap:** [`daemon-startup`](../overlaps.md#daemon-startup) — also implemented in [femitubosun](./femitubosun.md)
 - **port-risk:** medium — `src/StartupGate.tsx` is the TUI bootstrap path; conflicts with any StartupGate change.
 
 ## 16. Fail closed when service inspection errors
@@ -192,7 +191,6 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** An unreadable plist or failing `launchctl print` used to be treated as "not supervised", so conflict recovery signalled a PID it could not prove it owned.
 - **candidates:** `launchagent` `fail-closed-routing` `tui-startup-gate`
 - **labels:** `service/fail-closed`
-- **Overlap:** [`daemon-startup`](../overlaps.md#daemon-startup) — also implemented in [femitubosun](./femitubosun.md)
 - **port-risk:** low — six lines in `src/StartupGate.tsx` plus a test.
 
 ## 17. Move startup lifecycle helpers out of the TUI module
@@ -204,7 +202,6 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** `bun test` importing a `.tsx` module pulled in `@opentui/react` and the whole App tree for four pure helpers; tests now load a JSX-free module.
 - **candidates:** `tui-startup-gate` `module-split` `test-isolation`
 - **labels:** `daemon/startup`
-- **Overlap:** [`daemon-startup`](../overlaps.md#daemon-startup) — also implemented in [femitubosun](./femitubosun.md)
 - **port-risk:** low — pure move, but any branch touching `src/StartupGate.tsx` conflicts on the deleted block.
 
 ## 18. Treat unknown launchctl state as an error
@@ -227,7 +224,6 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** A present-but-unloaded definition was still treated as absent, letting the TUI kill a detached daemon that launchd would take over on the next load.
 - **candidates:** `launchagent` `conflict-recovery` `fail-closed-routing`
 - **labels:** `service/fail-closed`
-- **Overlap:** [`daemon-startup`](../overlaps.md#daemon-startup) — also implemented in [femitubosun](./femitubosun.md)
 - **port-risk:** low — three lines in `src/startupLifecycle.ts` plus tests.
 
 ## 20. Land the Effect CLI branch as PR #2 (squash merge)
@@ -360,7 +356,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** A managed service reported success before it could ingest, and a storm of aborted client requests could invalidate a newer cached worker and orphan its SQLite writer/maintenance fibers; a writer starting during lock contention also continued with a half-initialised store.
 - **candidates:** `ingest-readiness` `launchagent` `sqlite-busy-timeout` `worker-lifecycle`
 - **labels:** `ingest/readiness`
-- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [Actabl](./actabl.md), [UsefulSoftwareCo](./usefulsoftwareco.md), [chiefnoah](./chiefnoah.md), [hynj](./hynj.md), [tim-smart](./tim-smart.md)
+- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [UsefulSoftwareCo](./usefulsoftwareco.md), [hynj](./hynj.md)
 - **port-risk:** medium — spread across `src/launchAgent.ts`, two RPC service modules and `TelemetryStore.ts`; the `Effect.cached` change alters retry behaviour and collides with store work.
 
 ## 31. Pin @effect/platform-node-shared in the packaged dependency set
@@ -373,7 +369,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** The package resolved a transitive `@effect/platform-node-shared` by hoisting, so a packed/installed binary could load a different Effect runtime generation than the rest of the tree.
 - **candidates:** `dependency-bump` `effect-upgrade` `packaged-binary`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** low — two dependency lines, but the version must match whatever Effect beta the fork uses.
 
 ## 32. Upgrade Effect beta.101 to 4.0.0-rc.110
@@ -386,7 +382,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Leaves the beta line for published RC APIs — tagged errors, defaulted optional CLI booleans, and the MCP protocol adapter — that the CLI and MCP server had been working around.
 - **candidates:** `effect-upgrade` `tagged-error` `mcp-protocol` `cli-flags`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** medium — touches `src/mcp.ts`, `src/motel.ts`, `src/services/{ingestRpc,queryRpc}.ts`; the tagged-error and MCP protocol changes collide with any upstream Effect bump.
 
 ## 33. Release Motel 0.3.3 (Effect 4 RC)
@@ -533,7 +529,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Hosts overriding `effect` to rc.113+ crashed at startup with `Argument.string is not a function`; MCP logs were being written to stdout and corrupting the stdio protocol.
 - **candidates:** `effect-upgrade` `cli-constructors` `mcp-logging` `rpc-serialization`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** high — `src/cli.ts`, `src/motel.ts`, `src/mcp.ts` and both RPC service files; any upstream port that also renames CLI arguments or fixes MCP logging will conflict, and the `AsyncIngest` hunk overlaps another slice's commit.
 
 ## 45. Release Motel 0.5.0 (rc.117)
@@ -556,7 +552,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Effect's worker close message is only delivered after the platform handshake, so a shutdown during worker startup dropped it and the finalizer waited five seconds before killing the worker. Shutdown now waits for the handshake and closes the writer gracefully.
 - **candidates:** `writer-handshake` `worker-shutdown` `graceful-stop`
 - **labels:** `ingest/shutdown-race`
-- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [Actabl](./actabl.md), [UsefulSoftwareCo](./usefulsoftwareco.md), [chiefnoah](./chiefnoah.md), [hynj](./hynj.md), [tim-smart](./tim-smart.md)
+- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [UsefulSoftwareCo](./usefulsoftwareco.md), [hynj](./hynj.md)
 - **port-risk:** low — a single `AsyncIngest.ts` edit, though that file already diverges upstream in the same function.
 
 ## 47. Upgrade Effect rc.117 to stable 4.0.0
@@ -569,7 +565,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Ends the `unstable/` import surface and the pinned-RC install story; stable v4 moves those modules to top-level paths, so the fork would not typecheck against the release otherwise.
 - **candidates:** `effect-upgrade` `effect-module-paths` `stable-v4`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** high — 21 files of import rewrites across `src/` and `web/src/`; every upstream file that still imports `effect/unstable/*` collides.
 
 ## 48. Release Motel 0.5.1 (stable Effect v4)
@@ -617,7 +613,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** CI, release and the documented install command could each run a different Bun, so a Bun 1.4.4-only behaviour could pass locally and fail in CI; the manifest now pins one version for all three.
 - **candidates:** `bun-version-pin` `engines-field` `ci-toolchain`
 - **labels:** `deps/toolchain-pin`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** medium — `package.json` `engines`/`packageManager`, both workflows and `README.md` install docs; collides with any port that keeps `setup-bun: latest`.
 
 ## 52. Document every motel environment variable and URL resolution
@@ -796,7 +792,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Picks up the 4.1 fix line for the runtime, OTEL integration and web client after the 4.0.0 stable pin.
 - **candidates:** `effect-upgrade` `effect-4-1`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** low — three manifests and the lockfile.
 
 ## 67. Release Motel 0.5.9 (Effect 4.1.2)
@@ -830,7 +826,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** A consumer that installed Motel and moved to a later Effect patch got a second nested `effect` copy (or had to add `overrides`) because the exact pin could not satisfy both; caret ranges let Bun/hoisting share the consumer's copy.
 - **candidates:** `effect-upgrade` `dependency-ranges` `dedupe`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** low — dependency specifiers only; note that widening to `^` means an upstream type break in a later 4.x reaches consumers without a Motel release.
 
 ## 70. Release Motel 0.5.10 (Effect caret ranges)
@@ -855,4 +851,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **candidates:** `docs-verification` `api-docs` `launchagent-runtime-dir` `release-docs`
 - **labels:** `docs`
 - **port-risk:** low — `AGENTS.md`, `README.md`, `docs/release.md` prose only; no code.
-

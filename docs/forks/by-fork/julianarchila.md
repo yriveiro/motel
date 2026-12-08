@@ -1,11 +1,11 @@
 # julianarchila/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/julianarchila/motel
 - created 2026-07-15 · last push 2026-07-15
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -24,4 +24,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `query/ai-semconv`
 - **Overlap:** [`ai-call-detection`](../overlaps.md#ai-call-detection) — also implemented in [phall1](./phall1.md)
 - **port-risk:** low — applies to `src/services/TelemetryStore.ts` and `src/telemetry.test.ts`; current `main` (0.2.8) differs from the patch base (0.2.6) only in unrelated severity/`COLLATE NOCASE` hunks and one test hunk at line 667, so the AI-query and fixture regions are untouched.
-

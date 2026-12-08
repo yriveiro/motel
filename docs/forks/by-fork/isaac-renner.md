@@ -1,11 +1,11 @@
 # isaac-renner/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/isaac-renner/motel
 - created 2026-04-22 · last push 2026-04-22
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `platform`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -23,4 +23,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **candidates:** `nix-flake` `home-manager-packaging` `nix-overlay` `devshell` `fixed-output-bun-node-modules`
 - **labels:** `platform/nix`
 - **port-risk:** medium — self-contained as new files, but the `outputHash` is bound to a specific `bun.lock` (must be refreshed for this fork's lockfile), the flake copies an explicit file allowlist (`AGENTS.md`, `tsconfig.json`, `src/motel.ts`, `src/mcp.ts`, `web:build`) that drifts as the tree grows, and the commit also edits `README.md` and `.gitignore`, which collide with any concurrent docs/gitignore change.
-

@@ -1,11 +1,11 @@
 # notkadez/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/notkadez/motel
 - created 2026-05-15 · last push 2026-05-19
 - unique commits vs upstream `3118621`: **14**
-- logical changes: **10**
+- changes to port: **9** · removed as already implemented: **1**
 - areas: `deps`, `docs`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -13,19 +13,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 
 ---
 
-## 1. Port Effect 4.0.0-beta.66 service-tag access
-
-- **diff-id:** `6c1f2af65d` · **area:** `deps` · **upstream check:** likely-present (51% of added lines already in upstream tree)
-- **commits (1):**
-  - `00e107acfa774968603e13abf7011d78c52153f3` · 2026-05-15 · fix(effect): support beta 66 service access · [diff](https://github.com/notkadez/motel/commit/00e107acfa774968603e13abf7011d78c52153f3)
-- **implements:** Bumps `effect`, `@effect/atom-react` and `@effect/opentelemetry` from `^4.0.0-beta.49` and `@effect/platform-bun` from `^4.0.0-beta.50` to exact `4.0.0-beta.66` in `package.json`, `web/package.json` and the corresponding `bun.lock` entries (the `@effect/opentelemetry` lock entry also gains `@opentelemetry/api-logs` as an optional peer). Then replaces 73 `Effect.flatMap(Tag.asEffect(), f)` call sites with `Effect.flatMap(Tag, f)` — `Tag` itself is the Effect in beta.66 — across `src/cli.ts`, `src/localServer.ts` (`withStore`/`withTraceQuery`/`withLogQuery`, the OTLP ingest handlers), `src/ui/loaders.ts`, `src/ui/aiState.ts`, `src/telemetry.test.ts`, `src/ui/{traceSortNav,waterfallNav}.repro.seed.ts` and `scripts/bench-{ingest-logs,ingest-traces,search-spans}.ts`.
-- **solves:** Upstream was pinned to `beta.49`/`beta.50`; beta.66 removed the `Service.asEffect()` accessor, so the tree no longer typechecked or ran against current Effect betas. Porting this is the prerequisite for any other Effect-era change from this fork.
-- **candidates:** `effect-upgrade` `effect-service-access` `dependency-pinning`
-- **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
-- **port-risk:** high — rewrites `bun.lock`, `package.json`, `web/package.json` and touches every host of a service tag (`src/cli.ts`, `src/localServer.ts`, `src/telemetry.test.ts`, `src/ui/loaders.ts`, `src/ui/aiState.ts`); it only compiles together with the exact beta.66 bump, so it collides with any other dependency change and with `yriveiro/motel`'s current Effect pin.
-
-## 2. Document the AI text-search key alias and pin it with a test
+## 1. Document the AI text-search key alias and pin it with a test
 
 - **diff-id:** `e4882042f4` · **area:** `docs` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (2):**
@@ -38,7 +26,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`ai-call-index`](../overlaps.md#ai-call-index) — also implemented in [aryasaatvik](./aryasaatvik.md)
 - **port-risk:** low — comment-only edits in `src/domain.ts` plus one test in `src/domain.test.ts`; collides only with a rewrite of those two comments or of the `AI_FTS_KEYS` block.
 
-## 3. Repair and version the FTS search indexes
+## 2. Repair and version the FTS search indexes
 
 - **diff-id:** `13a22ee251 (c1b5b79d) / 1152abeccb (fe7c610)` · **area:** `store` · **upstream check:** gap (17% of added lines already in upstream tree)
 - **commits (2):**
@@ -51,7 +39,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`fts-search-index`](../overlaps.md#fts-search-index) — also implemented in [UsefulSoftwareCo](./usefulsoftwareco.md), [msutkowski](./msutkowski.md)
 - **port-risk:** high — a 1147-line rewrite of `src/services/TelemetryStore.ts` that every other fork touching the store collides with; the `aiText` marker is derived from `AI_FTS_KEYS`, so it must land with entry 2's canonical-list comment context, and the new `src/services/searchIndexRepairWorker.ts` depends on Bun `Worker` + `config.otel.databasePath` being importable from the store.
 
-## 4. Drop the redundant span-attribute (trace_id, span_id) index
+## 3. Drop the redundant span-attribute (trace_id, span_id) index
 
 - **diff-id:** `9cc64f2a3a` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (2):**
@@ -64,7 +52,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`attribute-index`](../overlaps.md#attribute-index) — also implemented in [aryasaatvik](./aryasaatvik.md)
 - **port-risk:** low — one line inside the `db.exec` schema block of `src/services/TelemetryStore.ts`; self-contained, though that block is rewritten wholesale by entry 3's lineage and any store schema change must keep the `DROP` ordering after the table creation.
 
-## 5. Drop the redundant log-attribute (log_id) index
+## 4. Drop the redundant log-attribute (log_id) index
 
 - **diff-id:** `cd6620aff3` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (2):**
@@ -77,7 +65,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`attribute-index`](../overlaps.md#attribute-index) — also implemented in [aryasaatvik](./aryasaatvik.md)
 - **port-risk:** low — one line in the `src/services/TelemetryStore.ts` schema block, adjacent to entry 4's line; self-contained, same schema-block caveat.
 
-## 6. Merge origin/main (beta-66) into ai-search-key-alias-main
+## 5. Merge origin/main (beta-66) into ai-search-key-alias-main
 
 - **diff-id:** `EMPTY` · **area:** `deps` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -88,7 +76,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entry 1 directly.
 
-## 7. Merge ai-search-key-alias-main into search-index-repair-main
+## 6. Merge ai-search-key-alias-main into search-index-repair-main
 
 - **diff-id:** `EMPTY` · **area:** `store` · **upstream check:** likely-present (100% of added lines already in upstream tree)
 - **commits (1):**
@@ -99,7 +87,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entries 1-3.
 
-## 8. Merge search-index-repair-main into drop-span-attribute-index-main
+## 7. Merge search-index-repair-main into drop-span-attribute-index-main
 
 - **diff-id:** `EMPTY` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -110,7 +98,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entries 1-4.
 
-## 9. Merge drop-span branch into kayden/drop-log-attribute-index-main
+## 8. Merge drop-span branch into kayden/drop-log-attribute-index-main
 
 - **diff-id:** `EMPTY` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -121,7 +109,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entries 1-5.
 
-## 10. Merge PR #8 (drop log attribute index) onto the fork mainline
+## 9. Merge PR #8 (drop log attribute index) onto the fork mainline
 
 - **diff-id:** `EMPTY` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -132,3 +120,13 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entry 5 directly.
 
+<!-- removed-start -->
+## Removed — already implemented at the fork point
+
+Not port work: the base tree `3118621` already does this. Each row keeps its SHA and links to the evidence.
+
+| sha | change | why removed |
+| --- | --- | --- |
+| `00e107acfa` | Port Effect 4.0.0-beta.66 service-tag access | the base no longer uses beta-66 service-tag access |
+
+<!-- removed-end -->

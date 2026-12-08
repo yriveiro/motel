@@ -33,12 +33,15 @@ Skip: `notkadez`, `phall1` — both patch **beta.66** service-tag access, older 
 | --- | --- | --- |
 | [femitubosun](by-fork/femitubosun.md) | `9a79d602` | gzip OTLP bodies, with a daemon-level test. [phall1](by-fork/phall1.md) `634e074e` is the alternative — pick one, they collide in `readOtlpBody` |
 | [phall1](by-fork/phall1.md) | `77a674e6` | Typed ingest statuses: 415 with a protocol hint, 400 on parse failure, 500 otherwise. Upstream returns an untyped failure |
-| [DomiR](by-fork/domir.md) | `0df85ff6` | Base64 binary-ID tolerance. **Upstream already normalizes IDs** (`normalizeOtlpBinaryId`), so port only the base64 round-trip check and the mixed-case test if upstream's acceptance is narrower |
+| [DomiR](by-fork/domir.md) | — | **removed** — the base already accepts hex, mixed case and round-trip base64 in `normalizeOtlpBinaryId` |
+| [Actabl](by-fork/actabl.md) | `05c61ca1` | **kept as partial** — the base negotiates the request body, but the diff also encodes protobuf *responses* and returns 415 for unknown media types and 400 for malformed bodies |
 
 Do **not** port protobuf decoders: upstream `3118621` already ships `src/otlpProtobuf.ts`
 with `decodeProtobufTraces`/`decodeProtobufLogs` and content-type dispatch in
-`readOtlpBody`. The four forks that "add" it (Actabl `48019f56`, DomiR, phall1 `b07e851d`,
-sms-swe `06663d39`) are writing a second decoder against a tree that has one.
+`readOtlpBody`. Actabl `48019f56`, DomiR `0df85ff6`, phall1 `b07e851d` and sms-swe
+`06663d39` are second decoders against a tree that has one. What survives from them is
+documentation and decoder-level test coverage — see the salvage list in
+[removed.md](removed.md).
 
 ## 2. Size retention — three implementations of one problem
 
@@ -101,18 +104,17 @@ low-water acceptance tests, msutkowski's worker offload for the write path.
 | [julianarchila](by-fork/julianarchila.md) | `3e7f8c65` | AI-call detection across GenAI semconv variants — upstream detects `gen_ai.*` already, so read both before choosing |
 | [tim-smart](by-fork/tim-smart.md) | `f7ceb6aa` | CORS on the local HTTP server |
 
-## 7. Do not port — upstream already has it
+## 7. Do not port — already implemented at the fork point
 
-Verified in the `3118621` tree, not inferred:
+The authoritative list, with the base file:line evidence for each removal, is
+[removed.md](removed.md). Two examples of what it catches:
 
-| fork | commit | why |
-| --- | --- | --- |
-| stephanschubert | `aedc8ee6` | `explicitServiceName` precedence is already in `src/config.ts` and `src/ui/atoms.ts` (upstream `210a301`) |
-| endalk200 | `170809b3` | `severity_text = ? COLLATE NOCASE` and the nocase index are already in `TelemetryStore.ts` (upstream `1cd0065`) |
-| Actabl, DomiR, phall1, sms-swe | see §1 | protobuf ingest is already shipped: `src/otlpProtobuf.ts`, `readOtlpBody` |
-| notkadez, phall1 | `00e107ac`, `a300751b` | beta.66 service-tag access, and upstream is past it |
-| femitubosun | `01eb5299` | daemon spawn resolution superseded by upstream `5d50816` (`config.serverEntry`) |
-| phall1 | `dbe302d2` | `minDurationMs` already exists in `httpApi.ts`; only the sort half is new |
+- `stephanschubert aedc8ee6` and `femitubosun 01eb5299` are fully in the base.
+- `endalk200 170809b3` is **not** — the store half is, but the web badge still renders
+  severity raw, so it stays in the catalog as a partial.
+
+Anything a removed commit carries that the base does lack is listed there under
+*Salvage*, as a small standalone task.
 
 ## Evidence
 

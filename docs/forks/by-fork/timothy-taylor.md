@@ -1,11 +1,11 @@
 # timothy-taylor/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/timothy-taylor/motel
 - created 2026-10-19 · last push 2026-11-12
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -22,7 +22,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Upstream v0.2.8 is pinned to a pre-release Effect beta, so the codebase is stuck on `effect/unstable/*` paths that the stable 4.x line renames or removes. This lands the whole tree on published `4.0.1`, including the two real behavioural fixes the beta hid: worker RPC values containing `Date`/`undefined` now pass through the JSON codec intact via `StructuredClone`, and MCP stdio advertises explicit protocol versions.
 - **candidates:** `effect-upgrade` `effect-stable-import-paths` `rpc-json-codec` `worker-rpc-serialization` `mcp-stdio-protocols` `tagged-error-rename`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md)
 - **port-risk:** medium — touches the shared seams `src/httpApi.ts`, `src/localServer.ts`, `src/mcp.ts`, `src/services/{ingestRpc,queryRpc,AsyncIngest,TelemetryQuery,telemetryWorker,telemetryQueryWorker}.ts`, `src/ui/{atoms,aiState}.ts`, `web/src/api.ts` and the three `web/src/pages/*.tsx` imports, so any local edit to those files collides; the commit applies cleanly onto upstream `3118621` otherwise.
 
 ## 2. Bump Effect 4.0.1 to 4.0.5
@@ -34,6 +34,5 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Picks up four patch releases of the stable 4.x line past the migration landing point, and widens the `@effect/atom-react` scheduler peer range to `<0.29.0`, which unblocks `scheduler ^0.27.0` without a peer warning.
 - **candidates:** `effect-upgrade` `dependency-bump` `lockfile-refresh`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md)
 - **port-risk:** low — self-contained to `package.json`, `web/package.json` and `bun.lock`; depends on entry 1 having landed first, otherwise the lockfile and the `effect/unstable/*` imports disagree.
-

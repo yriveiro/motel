@@ -1,11 +1,11 @@
 # jyecusch/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/jyecusch/motel
 - created 2026-09-24 · last push 2026-09-24
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `daemon`, `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -34,6 +34,5 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** `@effect/platform-bun@4.0.0-beta.90` declares `^4.0.0-beta.90`, so a fresh install floats to a newer rc that requires a later `effect` than the repo pins, and motel failed at startup with `Cannot find module 'effect/ByteSize'`.
 - **candidates:** `effect-upgrade` `effect-pinning` `dependency-lockfile` `beta-version-lockstep`
 - **labels:** `deps/toolchain-pin`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** medium — collides with any other fork's Effect beta bump in `package.json` + `bun.lock`; the correct pinned version must be re-chosen against whatever `effect` version the target repo pins.
-

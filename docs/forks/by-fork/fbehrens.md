@@ -1,11 +1,11 @@
 # fbehrens/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/fbehrens/motel
 - created 2026-10-05 · last push 2026-11-21
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -22,7 +22,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Upstream HEAD (`3118621`, v0.2.8) is pinned to the `4.0.0-beta.90` prerelease line; this is the migration off the beta onto stable Effect 4.0, which is the precondition for every later `@effect/*` bump and for the JSON-codec worker RPC that stable 4.0 ships.
 - **candidates:** `effect-upgrade` `effect-stable-module-paths` `worker-rpc-json-codec` `mcp-stdio-protocols` `structured-clone-rpc-payload`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** medium — collides with any local work in `src/services/AsyncIngest.ts`, `TelemetryQuery.ts`, `ingestRpc.ts`, `queryRpc.ts`, both worker files, `src/mcp.ts`, `src/httpApi.ts`, `src/localServer.ts` and every `effect/unstable` import in `web/`; the changes are mechanical renames plus one behaviour-bearing piece (`rpcSchema.ts` and the msgpack removal), so a port must be replayed file by file rather than cherry-picked.
 
 ## 2. Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5
@@ -34,6 +34,5 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Carries the fork onto the current 4.1.5 line so it stays compatible with `@effect/atom-react`/`@effect/opentelemetry` peer ranges and gains the 0.87 language-service diagnostics; this is a straight baseline move, not a fix, and it presupposes entry 1 has landed.
 - **candidates:** `effect-upgrade` `effect-language-service` `dependency-lockfile-refresh`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** low — self-contained to `package.json`, `web/package.json` and `bun.lock`; must be applied after entry 1 and re-locked, since upstream at `3118621` is still on `4.0.0-beta.90`.
-

@@ -1,11 +1,11 @@
 # endalk200/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/endalk200/motel
 - created 2026-06-03 · last push 2026-06-03
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `store`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -35,4 +35,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **candidates:** `expandable-log-table` `trace-detail-url-state` `span-bottom-inspector` `responsive-waterfall-label` `log-deep-link`
 - **labels:** `ui/detail-layout`
 - **port-risk:** medium — rewrites `web/src/components/SpanDetail.tsx` and the body layout of `web/src/pages/TraceDetailPage.tsx`, edits `web/src/components/Waterfall.tsx` layout constants and `web/src/pages/LogsPage.tsx`, and adds `web/src/components/LogTable.tsx`; any other change to those four files (e.g. the fork's preceding Waterfall/react-hooks edits) conflicts textually. It depends on the pre-existing `@motel/domain` `TraceSpanItem` type, which upstream already has.
-

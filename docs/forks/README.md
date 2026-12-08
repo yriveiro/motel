@@ -12,8 +12,10 @@ everything here is work that exists only in a fork and could be ported onto that
 | forks with unique commits | **23** |
 | unique commits (not in upstream `main`) | **214** |
 | logical changes (commits with the same diff collapsed) | **158** |
-| capabilities implemented independently in ≥2 forks | **15** |
-| changes carrying a cross-fork overlap tag | **80** |
+| changes removed as already implemented at the fork point | **12** |
+| **changes still to port** | **146** |
+| capabilities implemented independently in ≥2 forks | **12** |
+| changes carrying a cross-fork overlap tag | **62** |
 
 ## Read in this order
 
@@ -31,41 +33,41 @@ everything here is work that exists only in a fork and could be ported onto that
 
 ## Fork roster
 
-| fork | unique commits | logical changes | top capabilities | last push | |
-| --- | ---: | ---: | --- | --- | --- |
-| [aryasaatvik](by-fork/aryasaatvik.md) | 114 | 71 | `release-automation`, `launchagent`, `effect-upgrade` | 2026-11-16 | |
-| [UsefulSoftwareCo](by-fork/usefulsoftwareco.md) | 35 | 26 | `retention`, `fts-search-index`, `ingest-bounding` | 2026-11-12 | |
-| [notkadez](by-fork/notkadez.md) | 14 | 10 | `attribute-index`, `effect-upgrade`, `ai-call-index` | 2026-05-19 | |
-| [msutkowski](by-fork/msutkowski.md) | 7 | 7 | `retention`, `fts-search-index`, `daemon-port-env` | 2026-10-10 | |
-| [phall1](by-fork/phall1.md) | 7 | 7 | `ingest-status-codes`, `otlp-protobuf`, `effect-upgrade` | 2026-06-03 | |
-| [tim-smart](by-fork/tim-smart.md) | 7 | 7 | `http-api-surface`, `async-ingest-worker`, `formatting` | 2026-04-23 | |
-| [Actabl](by-fork/actabl.md) | 6 | 6 | `otlp-protobuf`, `async-ingest-worker`, `ingest-http-body` | 2026-04-18 | |
-| [PepijnSenders](by-fork/pepijnsenders.md) | 2 | 2 | `web-live-updates`, `spa-permalinks` | 2026-07-04 | |
-| [chiefnoah](by-fork/chiefnoah.md) | 2 | 2 | `async-ingest-worker`, `missing-parent-span` | 2026-04-19 | |
-| [endalk200](by-fork/endalk200.md) | 2 | 2 | `log-severity`, `web-trace-detail` | 2026-06-03 | |
-| [fbehrens](by-fork/fbehrens.md) | 2 | 2 | `effect-upgrade` | 2026-11-21 | |
-| [femitubosun](by-fork/femitubosun.md) | 2 | 2 | `daemon-startup`, `ingest-http-body` | 2026-04-18 | |
-| [hynj](by-fork/hynj.md) | 2 | 2 | `async-ingest-worker`, `http-api-surface` | 2026-04-26 | |
-| [jyecusch](by-fork/jyecusch.md) | 2 | 2 | `daemon-registry`, `effect-upgrade` | 2026-09-24 | |
-| [timothy-taylor](by-fork/timothy-taylor.md) | 2 | 2 | `effect-upgrade` | 2026-11-12 | |
-| [DomiR](by-fork/domir.md) | 1 | 1 | `otlp-protobuf` | 2026-06-19 | |
-| [davemooreuws](by-fork/davemooreuws.md) | 1 | 1 | `windows-support` | 2026-09-23 | |
-| [isaac-renner](by-fork/isaac-renner.md) | 1 | 1 | `nix-packaging` | 2026-04-22 | |
-| [julianarchila](by-fork/julianarchila.md) | 1 | 1 | `ai-call-detection` | 2026-07-15 | |
-| [maxandron](by-fork/maxandron.md) | 1 | 1 | `effect-upgrade` | 2026-10-16 | |
-| [meeladdawood](by-fork/meeladdawood.md) | 1 | 1 | `effect-upgrade` | 2026-08-30 | |
-| [sms-swe](by-fork/sms-swe.md) | 1 | 1 | `otlp-protobuf` | 2026-04-24 | |
-| [stephanschubert](by-fork/stephanschubert.md) | 1 | 1 | `tui` | 2026-07-14 | |
-| yriveiro | 0 | 0 | — | 2026-10-26 | identical to upstream (0 behind) |
-| bryanbanda | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
-| ewgenius | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
-| guidefari | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
-| dakdevs | 0 | 0 | — | 2026-05-09 | readable, 0 own commits (9 behind) |
-| eersnington | 0 | 0 | — | 2026-06-26 | readable, 0 own commits (4 behind) |
-| shuv1337 | 0 | 0 | — | 2026-06-26 | readable, 0 own commits (4 behind) |
-| estilles | 0 | 0 | — | 2026-09-02 | readable, 0 own commits (0 behind) |
-| skoshx | 0 | 0 | — | 2026-04-18 | readable, 0 own commits (25 behind) |
-| idevelopyr1 | ? | ? | — | ? | **not clonable** — GitHub returns 404 while still listing the fork |
+| fork | unique commits | changes to port | removed | top capabilities | last push |
+| --- | ---: | ---: | ---: | --- | --- |
+| [aryasaatvik](by-fork/aryasaatvik.md) | 114 | 71 | 0 | `release-automation`, `launchagent`, `effect-upgrade` | 2026-11-16 |
+| [UsefulSoftwareCo](by-fork/usefulsoftwareco.md) | 35 | 26 | 0 | `retention`, `fts-search-index`, `ingest-bounding` | 2026-11-12 |
+| [notkadez](by-fork/notkadez.md) | 14 | 9 | 1 | `attribute-index`, `ai-call-index`, `fts-search-index` | 2026-05-19 |
+| [msutkowski](by-fork/msutkowski.md) | 7 | 7 | 0 | `retention`, `fts-search-index`, `daemon-port-env` | 2026-10-10 |
+| [phall1](by-fork/phall1.md) | 7 | 5 | 2 | `ingest-status-codes`, `ai-call-detection`, `log-severity` | 2026-06-03 |
+| [tim-smart](by-fork/tim-smart.md) | 7 | 5 | 2 | `http-api-surface`, `formatting`, `tui` | 2026-04-23 |
+| [Actabl](by-fork/actabl.md) | 6 | 4 | 2 | `ingest-http-body`, `otlp-protobuf` | 2026-04-18 |
+| [PepijnSenders](by-fork/pepijnsenders.md) | 2 | 2 | 0 | `web-live-updates`, `spa-permalinks` | 2026-07-04 |
+| [chiefnoah](by-fork/chiefnoah.md) | 2 | 1 | 1 | `missing-parent-span` | 2026-04-19 |
+| [endalk200](by-fork/endalk200.md) | 2 | 2 | 0 | `log-severity`, `web-trace-detail` | 2026-06-03 |
+| [fbehrens](by-fork/fbehrens.md) | 2 | 2 | 0 | `effect-upgrade` | 2026-11-21 |
+| [femitubosun](by-fork/femitubosun.md) | 2 | 1 | 1 | `ingest-http-body` | 2026-04-18 |
+| [hynj](by-fork/hynj.md) | 2 | 2 | 0 | `async-ingest-worker`, `http-api-surface` | 2026-04-26 |
+| [jyecusch](by-fork/jyecusch.md) | 2 | 2 | 0 | `daemon-registry`, `effect-upgrade` | 2026-09-24 |
+| [timothy-taylor](by-fork/timothy-taylor.md) | 2 | 2 | 0 | `effect-upgrade` | 2026-11-12 |
+| [DomiR](by-fork/domir.md) | 1 | 0 | 1 | — | 2026-06-19 |
+| [davemooreuws](by-fork/davemooreuws.md) | 1 | 1 | 0 | `windows-support` | 2026-09-23 |
+| [isaac-renner](by-fork/isaac-renner.md) | 1 | 1 | 0 | `nix-packaging` | 2026-04-22 |
+| [julianarchila](by-fork/julianarchila.md) | 1 | 1 | 0 | `ai-call-detection` | 2026-07-15 |
+| [maxandron](by-fork/maxandron.md) | 1 | 1 | 0 | `effect-upgrade` | 2026-10-16 |
+| [meeladdawood](by-fork/meeladdawood.md) | 1 | 1 | 0 | `effect-upgrade` | 2026-08-30 |
+| [sms-swe](by-fork/sms-swe.md) | 1 | 0 | 1 | — | 2026-04-24 |
+| [stephanschubert](by-fork/stephanschubert.md) | 1 | 0 | 1 | — | 2026-07-14 |
+| yriveiro | 0 | 0 | 0 | — | 2026-10-26 | identical to upstream (0 behind) |
+| bryanbanda | 0 | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
+| ewgenius | 0 | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
+| guidefari | 0 | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
+| dakdevs | 0 | 0 | 0 | — | 2026-05-09 | readable, 0 own commits (9 behind) |
+| eersnington | 0 | 0 | 0 | — | 2026-06-26 | readable, 0 own commits (4 behind) |
+| shuv1337 | 0 | 0 | 0 | — | 2026-06-26 | readable, 0 own commits (4 behind) |
+| estilles | 0 | 0 | 0 | — | 2026-09-02 | readable, 0 own commits (0 behind) |
+| skoshx | 0 | 0 | 0 | — | 2026-04-18 | readable, 0 own commits (25 behind) |
+| idevelopyr1 | ? | ? | ? | — | ? | **not clonable** — GitHub returns 404 while still listing the fork |
 
 Only one row above is unreadable. The nine "0 own commits" forks were fetched like every
 other fork and their branches are present in the bare clone. Their default branch simply sits
@@ -101,8 +103,8 @@ single exception: GitHub still lists it in the forks API, but the repository its
 
 The five capabilities with the most independent implementations:
 
-- **`effect-upgrade`** — 8 forks (aryasaatvik, fbehrens, jyecusch, maxandron, meeladdawood, notkadez, phall1, timothy-taylor) · 16 changes
-- **`async-ingest-worker`** — 6 forks (Actabl, UsefulSoftwareCo, aryasaatvik, chiefnoah, hynj, tim-smart) · 9 changes
-- **`otlp-protobuf`** — 4 forks (Actabl, DomiR, phall1, sms-swe) · 5 changes
+- **`effect-upgrade`** — 6 forks (aryasaatvik, fbehrens, jyecusch, maxandron, meeladdawood, timothy-taylor) · 14 changes
 - **`ingest-http-body`** — 4 forks (Actabl, UsefulSoftwareCo, femitubosun, phall1) · 4 changes
 - **`retention`** — 3 forks (UsefulSoftwareCo, aryasaatvik, msutkowski) · 14 changes
+- **`fts-search-index`** — 3 forks (UsefulSoftwareCo, msutkowski, notkadez) · 8 changes
+- **`async-ingest-worker`** — 3 forks (UsefulSoftwareCo, aryasaatvik, hynj) · 5 changes

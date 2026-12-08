@@ -1,11 +1,11 @@
 # Actabl/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/Actabl/motel
 - created 2026-04-18 · last push 2026-04-18
 - unique commits vs upstream `3118621`: **6**
-- logical changes: **6**
+- changes to port: **4** · removed as already implemented: **2**
 - areas: `ingest`, `tests`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -13,19 +13,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 
 ---
 
-## 1. Keep AsyncIngest worker in a dedicated child scope
-
-- **diff-id:** `a3603c0ed7` · **area:** `ingest` · **upstream check:** gap (24% of added lines already in upstream tree)
-- **commits (1):**
-  - `ed26859eb55f079dff7f4f267fb871d399c7a33f` · 2026-04-18 · Fix AsyncIngest worker scope lifetime · [diff](https://github.com/Actabl/motel/commit/ed26859eb55f079dff7f4f267fb871d399c7a33f)
-- **implements:** Rewrites `AsyncIngestLive` in `src/services/AsyncIngest.ts`: instead of `Effect.cached(RpcClient.make(IngestRpcs).pipe(Effect.provide(WorkerProtocol)))` plus a per-call `Effect.provideService(Scope.Scope, scope)` wrapper (`withScope`), it caches an `Effect.gen` that creates a dedicated `Scope.make()` child scope, builds `WorkerProtocol` with `Layer.buildWithScope(WorkerProtocol, workerScope)`, hands that same scope to `RpcClient.make` via `Effect.provideService(Scope.Scope, workerScope)`, registers `Scope.addFinalizer(serviceScope, closeWorkerScope)` so the worker lives until AsyncIngest shuts down, and closes the child scope on construction failure via `Effect.catchCause`. `ingestTraces`/`ingestLogs` now call the cached client directly with no scope juggling. Adds `src/services/AsyncIngest.test.ts`, which imports the layer behind a cache-busting query suffix under a fresh `MOTEL_OTEL_DB_PATH` and asserts `ingestTraces` returns `insertedSpans: 1`.
-- **solves:** The lazily created RPC client and the worker protocol's background fibers were being attached to the caller's scope, so the worker (and its SQLite connection) died with whichever request happened to create it, breaking subsequent ingests. Gives the worker one lifetime tied to the service instead of to a request.
-- **candidates:** `async-ingest-worker-scope` `ingest-worker-lifecycle` `worker-scope`
-- **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](../overlaps.md#async-ingest-worker) — also implemented in [UsefulSoftwareCo](./usefulsoftwareco.md), [aryasaatvik](./aryasaatvik.md), [chiefnoah](./chiefnoah.md), [hynj](./hynj.md), [tim-smart](./tim-smart.md)
-- **port-risk:** medium — collides with `src/services/AsyncIngest.ts`, which upstream `main` has already restructured (forked scope + TTL cache + `RpcClient.FromGroup` error types + `ingestRpc.ts`); the test file is the only part with no upstream counterpart.
-
-## 2. Merge PR #1 from Actabl/fix/async-ingest-worker-scope
+## 1. Merge PR #1 from Actabl/fix/async-ingest-worker-scope
 
 - **diff-id:** `EMPTY` · **area:** `ingest` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -36,19 +24,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; skip it and port entry 1 directly.
 
-## 3. Decode OTLP trace and log exports from protobuf
-
-- **diff-id:** `15cfb2c190` · **area:** `ingest` · **upstream check:** gap (3% of added lines already in upstream tree)
-- **commits (1):**
-  - `48019f56391941ec8b3722515fd17a037a28eb1e` · 2026-04-18 · Add OTLP protobuf decoder for trace and log payloads · [diff](https://github.com/Actabl/motel/commit/48019f56391941ec8b3722515fd17a037a28eb1e)
-- **implements:** Adds `src/otlpProtobuf.ts` with `decodeTraceExportRequestFromProtobuf`/`decodeLogExportRequestFromProtobuf`, which `require` `@opentelemetry/otlp-transformer/build/src/generated/root` (via `import x = require(...)`), call the generated `ExportTraceServiceRequest.decode` / `ExportLogsServiceRequest.decode`, then walk the message in hand-written normalizers (`normalizeResourceSpans`→`normalizeScopeSpans`→`normalizeSpan`→`normalizeSpanEvent`, and the log-side equivalents) that hex-encode `traceId`/`spanId` bytes (`bytesToHex`), stringify long fields (`normalizeLong`), and map `AnyValue` to Motel's `OtlpAnyValue` (base64 `bytesValue`, recursive `arrayValue`/`kvlistValue`). Adds `@opentelemetry/otlp-transformer@0.214.0` to `package.json` dependencies and `bun.lock`, plus `src/otlpProtobuf.test.ts`, which encodes fixtures with the generated types and asserts the normalized output, including `intValue` becoming the string `"42"` and dropped empty fields not appearing.
-- **solves:** Motel's `/v1/traces` and `/v1/logs` only understood JSON, so any OTLP exporter configured for `application/x-protobuf` (the default for several SDKs and collectors) could not deliver telemetry at all.
-- **candidates:** `otlp-protobuf` `otlp-transformer-dependency` `protobuf-normalization`
-- **labels:** `ingest/protobuf`
-- **Overlap:** [`otlp-protobuf`](../overlaps.md#otlp-protobuf) — also implemented in [DomiR](./domir.md), [phall1](./phall1.md), [sms-swe](./sms-swe.md)
-- **port-risk:** medium — `src/otlpProtobuf.ts` and the `package.json`/`bun.lock` dependency already exist on upstream `main` with a different design (ESM import of `build/esm`, `toObject` with `bytes`/`longs` string options, exported names `decodeProtobufTraces`/`decodeProtobufLogs`, plus a `protobufjs` override); only the `require`-based build path and the explicit normalizer are unique here.
-
-## 4. Negotiate protobuf vs JSON on OTLP HTTP ingest
+## 2. Negotiate protobuf vs JSON on OTLP HTTP ingest
 
 - **diff-id:** `4e0e4f8c2a` · **area:** `ingest` · **upstream check:** gap (8% of added lines already in upstream tree)
 - **commits (1):**
@@ -60,7 +36,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`ingest-http-body`](../overlaps.md#ingest-http-body) — also implemented in [UsefulSoftwareCo](./usefulsoftwareco.md), [femitubosun](./femitubosun.md), [phall1](./phall1.md)
 - **port-risk:** medium — rewrites the `ingestTraces`/`ingestLogs` `handleRaw` handlers and `respondRaw`-adjacent helpers in `src/localServer.ts`, which upstream `main` has since refactored around `readOtlpBody(..., decodeProtobuf)`; the 415/400 status mapping and protobuf error bodies have no upstream equivalent.
 
-## 5. Test protobuf and JSON ingest equivalence end to end
+## 3. Test protobuf and JSON ingest equivalence end to end
 
 - **diff-id:** `7dc07d33a4` · **area:** `tests` · **upstream check:** gap (22% of added lines already in upstream tree)
 - **commits (1):**
@@ -69,10 +45,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Nothing verified that the new protobuf path produced identical stored, queryable telemetry rather than merely decoding without throwing — this pins equivalence at both the store and the worker boundaries.
 - **candidates:** `protobuf-equivalence-tests` `otlp-protobuf` `ingest-test-coverage`
 - **labels:** `ingest/protobuf` `test/coverage`
-- **Overlap:** [`otlp-protobuf`](../overlaps.md#otlp-protobuf) — also implemented in [DomiR](./domir.md), [phall1](./phall1.md), [sms-swe](./sms-swe.md)
 - **port-risk:** low — test-only edits to `src/telemetry.test.ts` and `src/services/AsyncIngest.test.ts`; the latter does not exist on upstream `main`, and the assertions depend on the decoder API from entry 3.
 
-## 6. Merge PR #2 from Actabl/feature/http-protobuf-ingest
+## 4. Merge PR #2 from Actabl/feature/http-protobuf-ingest
 
 - **diff-id:** `EMPTY` · **area:** `ingest` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -83,3 +58,14 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; the three landed commits are entries 3-5.
 
+<!-- removed-start -->
+## Removed — already implemented at the fork point
+
+Not port work: the base tree `3118621` already does this. Each row keeps its SHA and links to the evidence.
+
+| sha | change | why removed |
+| --- | --- | --- |
+| `ed26859eb5` | Keep AsyncIngest worker in a dedicated child scope | base gives the worker a dedicated child scope |
+| `48019f5639` | Decode OTLP trace and log exports from protobuf | protobuf decode is in the base |
+
+<!-- removed-end -->

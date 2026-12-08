@@ -13,8 +13,10 @@ everything here is work that exists only in a fork and could be ported onto that
 | forks with unique commits | **23** |
 | unique commits (not in upstream `main`) | **214** |
 | logical changes (commits with the same diff collapsed) | **158** |
-| capabilities implemented independently in ≥2 forks | **15** |
-| changes carrying a cross-fork overlap tag | **80** |
+| changes removed as already implemented at the fork point | **12** |
+| **changes still to port** | **146** |
+| capabilities implemented independently in ≥2 forks | **12** |
+| changes carrying a cross-fork overlap tag | **62** |
 
 ## Contents
 
@@ -45,46 +47,47 @@ everything here is work that exists only in a fork and could be ported onto that
   - [tim-smart](#fork-tim-smart)
   - [timothy-taylor](#fork-timothy-taylor)
   - [usefulsoftwareco](#fork-usefulsoftwareco)
+- [Removed as already implemented](#removed) — what was dropped and the evidence
 - [Port backlog](#port-backlog) — what to port, in what order, and what to skip
 - [Data files](#data-files)
 
 ## Fork roster
 
-| fork | unique commits | logical changes | top capabilities | last push | |
-| --- | ---: | ---: | --- | --- | --- |
-| [aryasaatvik](#fork-aryasaatvik) | 114 | 71 | `release-automation`, `launchagent`, `effect-upgrade` | 2026-11-16 | |
-| [UsefulSoftwareCo](#fork-usefulsoftwareco) | 35 | 26 | `retention`, `fts-search-index`, `ingest-bounding` | 2026-11-12 | |
-| [notkadez](#fork-notkadez) | 14 | 10 | `attribute-index`, `effect-upgrade`, `ai-call-index` | 2026-05-19 | |
-| [msutkowski](#fork-msutkowski) | 7 | 7 | `retention`, `fts-search-index`, `daemon-port-env` | 2026-10-10 | |
-| [phall1](#fork-phall1) | 7 | 7 | `ingest-status-codes`, `otlp-protobuf`, `effect-upgrade` | 2026-06-03 | |
-| [tim-smart](#fork-tim-smart) | 7 | 7 | `http-api-surface`, `async-ingest-worker`, `formatting` | 2026-04-23 | |
-| [Actabl](#fork-actabl) | 6 | 6 | `otlp-protobuf`, `async-ingest-worker`, `ingest-http-body` | 2026-04-18 | |
-| [PepijnSenders](#fork-pepijnsenders) | 2 | 2 | `web-live-updates`, `spa-permalinks` | 2026-07-04 | |
-| [chiefnoah](#fork-chiefnoah) | 2 | 2 | `async-ingest-worker`, `missing-parent-span` | 2026-04-19 | |
-| [endalk200](#fork-endalk200) | 2 | 2 | `log-severity`, `web-trace-detail` | 2026-06-03 | |
-| [fbehrens](#fork-fbehrens) | 2 | 2 | `effect-upgrade` | 2026-11-21 | |
-| [femitubosun](#fork-femitubosun) | 2 | 2 | `daemon-startup`, `ingest-http-body` | 2026-04-18 | |
-| [hynj](#fork-hynj) | 2 | 2 | `async-ingest-worker`, `http-api-surface` | 2026-04-26 | |
-| [jyecusch](#fork-jyecusch) | 2 | 2 | `daemon-registry`, `effect-upgrade` | 2026-09-24 | |
-| [timothy-taylor](#fork-timothy-taylor) | 2 | 2 | `effect-upgrade` | 2026-11-12 | |
-| [DomiR](#fork-domir) | 1 | 1 | `otlp-protobuf` | 2026-06-19 | |
-| [davemooreuws](#fork-davemooreuws) | 1 | 1 | `windows-support` | 2026-09-23 | |
-| [isaac-renner](#fork-isaac-renner) | 1 | 1 | `nix-packaging` | 2026-04-22 | |
-| [julianarchila](#fork-julianarchila) | 1 | 1 | `ai-call-detection` | 2026-07-15 | |
-| [maxandron](#fork-maxandron) | 1 | 1 | `effect-upgrade` | 2026-10-16 | |
-| [meeladdawood](#fork-meeladdawood) | 1 | 1 | `effect-upgrade` | 2026-08-30 | |
-| [sms-swe](#fork-sms-swe) | 1 | 1 | `otlp-protobuf` | 2026-04-24 | |
-| [stephanschubert](#fork-stephanschubert) | 1 | 1 | `tui` | 2026-07-14 | |
-| yriveiro | 0 | 0 | — | 2026-10-26 | identical to upstream (0 behind) |
-| bryanbanda | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
-| ewgenius | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
-| guidefari | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
-| dakdevs | 0 | 0 | — | 2026-05-09 | readable, 0 own commits (9 behind) |
-| eersnington | 0 | 0 | — | 2026-06-26 | readable, 0 own commits (4 behind) |
-| shuv1337 | 0 | 0 | — | 2026-06-26 | readable, 0 own commits (4 behind) |
-| estilles | 0 | 0 | — | 2026-09-02 | readable, 0 own commits (0 behind) |
-| skoshx | 0 | 0 | — | 2026-04-18 | readable, 0 own commits (25 behind) |
-| idevelopyr1 | ? | ? | — | ? | **not clonable** — GitHub returns 404 while still listing the fork |
+| fork | unique commits | changes to port | removed | top capabilities | last push |
+| --- | ---: | ---: | ---: | --- | --- |
+| [aryasaatvik](#fork-aryasaatvik) | 114 | 71 | 0 | `release-automation`, `launchagent`, `effect-upgrade` | 2026-11-16 |
+| [UsefulSoftwareCo](#fork-usefulsoftwareco) | 35 | 26 | 0 | `retention`, `fts-search-index`, `ingest-bounding` | 2026-11-12 |
+| [notkadez](#fork-notkadez) | 14 | 9 | 1 | `attribute-index`, `ai-call-index`, `fts-search-index` | 2026-05-19 |
+| [msutkowski](#fork-msutkowski) | 7 | 7 | 0 | `retention`, `fts-search-index`, `daemon-port-env` | 2026-10-10 |
+| [phall1](#fork-phall1) | 7 | 5 | 2 | `ingest-status-codes`, `ai-call-detection`, `log-severity` | 2026-06-03 |
+| [tim-smart](#fork-tim-smart) | 7 | 5 | 2 | `http-api-surface`, `formatting`, `tui` | 2026-04-23 |
+| [Actabl](#fork-actabl) | 6 | 4 | 2 | `ingest-http-body`, `otlp-protobuf` | 2026-04-18 |
+| [PepijnSenders](#fork-pepijnsenders) | 2 | 2 | 0 | `web-live-updates`, `spa-permalinks` | 2026-07-04 |
+| [chiefnoah](#fork-chiefnoah) | 2 | 1 | 1 | `missing-parent-span` | 2026-04-19 |
+| [endalk200](#fork-endalk200) | 2 | 2 | 0 | `log-severity`, `web-trace-detail` | 2026-06-03 |
+| [fbehrens](#fork-fbehrens) | 2 | 2 | 0 | `effect-upgrade` | 2026-11-21 |
+| [femitubosun](#fork-femitubosun) | 2 | 1 | 1 | `ingest-http-body` | 2026-04-18 |
+| [hynj](#fork-hynj) | 2 | 2 | 0 | `async-ingest-worker`, `http-api-surface` | 2026-04-26 |
+| [jyecusch](#fork-jyecusch) | 2 | 2 | 0 | `daemon-registry`, `effect-upgrade` | 2026-09-24 |
+| [timothy-taylor](#fork-timothy-taylor) | 2 | 2 | 0 | `effect-upgrade` | 2026-11-12 |
+| [DomiR](#fork-domir) | 1 | 0 | 1 | — | 2026-06-19 |
+| [davemooreuws](#fork-davemooreuws) | 1 | 1 | 0 | `windows-support` | 2026-09-23 |
+| [isaac-renner](#fork-isaac-renner) | 1 | 1 | 0 | `nix-packaging` | 2026-04-22 |
+| [julianarchila](#fork-julianarchila) | 1 | 1 | 0 | `ai-call-detection` | 2026-07-15 |
+| [maxandron](#fork-maxandron) | 1 | 1 | 0 | `effect-upgrade` | 2026-10-16 |
+| [meeladdawood](#fork-meeladdawood) | 1 | 1 | 0 | `effect-upgrade` | 2026-08-30 |
+| [sms-swe](#fork-sms-swe) | 1 | 0 | 1 | — | 2026-04-24 |
+| [stephanschubert](#fork-stephanschubert) | 1 | 0 | 1 | — | 2026-07-14 |
+| yriveiro | 0 | 0 | 0 | — | 2026-10-26 | identical to upstream (0 behind) |
+| bryanbanda | 0 | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
+| ewgenius | 0 | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
+| guidefari | 0 | 0 | 0 | — | 2026-06-05 | readable, 0 own commits (7 behind) |
+| dakdevs | 0 | 0 | 0 | — | 2026-05-09 | readable, 0 own commits (9 behind) |
+| eersnington | 0 | 0 | 0 | — | 2026-06-26 | readable, 0 own commits (4 behind) |
+| shuv1337 | 0 | 0 | 0 | — | 2026-06-26 | readable, 0 own commits (4 behind) |
+| estilles | 0 | 0 | 0 | — | 2026-09-02 | readable, 0 own commits (0 behind) |
+| skoshx | 0 | 0 | 0 | — | 2026-04-18 | readable, 0 own commits (25 behind) |
+| idevelopyr1 | ? | ? | ? | — | ? | **not clonable** — GitHub returns 404 while still listing the fork |
 
 Only one row above is unreadable. The nine "0 own commits" forks were fetched like every
 other fork and their branches are present in the bare clone. Their default branch simply sits
@@ -105,11 +108,11 @@ single exception: GitHub still lists it in the forks API, but the repository its
 
 The five capabilities with the most independent implementations:
 
-- **`effect-upgrade`** — 8 forks (aryasaatvik, fbehrens, jyecusch, maxandron, meeladdawood, notkadez, phall1, timothy-taylor) · 16 changes
-- **`async-ingest-worker`** — 6 forks (Actabl, UsefulSoftwareCo, aryasaatvik, chiefnoah, hynj, tim-smart) · 9 changes
-- **`otlp-protobuf`** — 4 forks (Actabl, DomiR, phall1, sms-swe) · 5 changes
+- **`effect-upgrade`** — 6 forks (aryasaatvik, fbehrens, jyecusch, maxandron, meeladdawood, timothy-taylor) · 14 changes
 - **`ingest-http-body`** — 4 forks (Actabl, UsefulSoftwareCo, femitubosun, phall1) · 4 changes
 - **`retention`** — 3 forks (UsefulSoftwareCo, aryasaatvik, msutkowski) · 14 changes
+- **`fts-search-index`** — 3 forks (UsefulSoftwareCo, msutkowski, notkadez) · 8 changes
+- **`async-ingest-worker`** — 3 forks (UsefulSoftwareCo, aryasaatvik, hynj) · 5 changes
 
 <a id="by-fix"></a>
 ## Grouped by fix
@@ -125,9 +128,7 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 
 | label | what was wrong | changes | forks |
 | --- | --- | ---: | ---: |
-| [`deps/effect-upgrade`](#fix-deps-effect-upgrade) | the pinned Effect beta drifted from the API the code uses | 15 | 7 |
-| [`ingest/protobuf`](#fix-ingest-protobuf) | OTLP/HTTP protobuf bodies were rejected or decoded a second way | 6 | 4 |
-| [`ingest/worker-lifetime`](#fix-ingest-worker-lifetime) | the ingest worker or its RPC client died with the request that created it | 6 | 4 |
+| [`deps/effect-upgrade`](#fix-deps-effect-upgrade) | the pinned Effect beta drifted from the API the code uses | 13 | 5 |
 | [`test/coverage`](#fix-test-coverage) | tests only | 9 | 3 |
 | [`merge/upstream-sync`](#fix-merge-upstream-sync) | merge commit with no diff of its own | 8 | 3 |
 | [`store/size-eviction`](#fix-store-size-eviction) | the size cap was enforced once per export, so the store overshot it | 8 | 2 |
@@ -138,7 +139,6 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 | [`ingest/gzip`](#fix-ingest-gzip) | Content-Encoding: gzip bodies were rejected | 2 | 2 |
 | [`query/ai-semconv`](#fix-query-ai-semconv) | AI calls were missed when exporters used a different GenAI convention | 2 | 2 |
 | [`store/search-index-repair`](#fix-store-search-index-repair) | the FTS search indexes could drift, lose rows or fail to repair | 2 | 2 |
-| [`ui/service-selection`](#fix-ui-service-selection) | the TUI picked a service with no traces, or ignored an explicit one | 2 | 2 |
 | [`ui/severity-casing`](#fix-ui-severity-casing) | log severity was matched case-sensitively, so filters missed rows | 2 | 2 |
 | [`release/version-bump`](#fix-release-version-bump) | a release prep commit | 18 | 1 |
 | [`service/launchagent`](#fix-service-launchagent) | there was no managed macOS service, only a detached process | 8 | 1 |
@@ -149,17 +149,17 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 | [`api/surface`](#fix-api-surface) | the HTTP surface lacked typed schemas, CORS or stable handler wiring | 3 | 1 |
 | [`ingest/queue-bound`](#fix-ingest-queue-bound) | nothing bounded the ingest queue, in-flight exports or stored spans | 3 | 1 |
 | [`platform/workerd`](#fix-platform-workerd) | the collector could not run outside Bun, on workerd | 3 | 1 |
+| [`ingest/protobuf`](#fix-ingest-protobuf) | OTLP/HTTP protobuf bodies were rejected or decoded a second way | 2 | 1 |
 | [`ingest/readiness`](#fix-ingest-readiness) | there was no signal that ingest was ready, and the writer churned on startup | 2 | 1 |
+| [`ingest/worker-lifetime`](#fix-ingest-worker-lifetime) | the ingest worker or its RPC client died with the request that created it | 2 | 1 |
 | [`query/shared-objects`](#fix-query-shared-objects) | the query worker wire codec rejected spans that shared an object | 2 | 1 |
 | [`store/attribute-index`](#fix-store-attribute-index) | redundant attribute indexes cost write time and disk | 2 | 1 |
 | [`store/search-index-migration`](#fix-store-search-index-migration) | search index schema changes could not migrate or reopen safely | 2 | 1 |
 | [`store/sql-param-limit`](#fix-store-sql-param-limit) | large exports exceeded the SQLite statement parameter limit | 2 | 1 |
 | [`daemon/identity-locale`](#fix-daemon-identity-locale) | process identity depended on the caller's locale, so live daemons looked stale | 1 | 1 |
 | [`daemon/port-env`](#fix-daemon-port-env) | MOTEL_OTEL_PORT/HOST were ignored by the daemon path | 1 | 1 |
-| [`daemon/spawn-cwd`](#fix-daemon-spawn-cwd) | the daemon was spawned with the wrong working directory | 1 | 1 |
 | [`daemon/startup`](#fix-daemon-startup) | startup lifecycle logic lived inside the TUI module | 1 | 1 |
 | [`daemon/wrong-instance-stop`](#fix-daemon-wrong-instance-stop) | stop could kill a daemon registered on a different URL | 1 | 1 |
-| [`ingest/base64-ids`](#fix-ingest-base64-ids) | binary trace/span IDs arrived base64 and were stored verbatim | 1 | 1 |
 | [`ingest/diagnostics`](#fix-ingest-diagnostics) | the ingest RPC path gave no debug signal when it stalled | 1 | 1 |
 | [`ingest/shutdown-race`](#fix-ingest-shutdown-race) | the writer was closed before the worker handshake finished | 1 | 1 |
 | [`ingest/status-codes`](#fix-ingest-status-codes) | ingest failures returned an untyped error instead of 415/400/500 | 1 | 1 |
@@ -181,6 +181,7 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 | [`ui/detail-layout`](#fix-ui-detail-layout) | trace and log detail were cramped and lost state on navigation | 1 | 1 |
 | [`ui/lan-access`](#fix-ui-lan-access) | the web dev server bound to loopback only | 1 | 1 |
 | [`ui/live-refresh`](#fix-ui-live-refresh) | the web UI never updated without a reload | 1 | 1 |
+| [`ui/service-selection`](#fix-ui-service-selection) | the TUI picked a service with no traces, or ignored an explicit one | 1 | 1 |
 | [`ui/spa-deeplink`](#fix-ui-spa-deeplink) | /trace/:id returned the old HTML page instead of the SPA | 1 | 1 |
 
 <a id="fix-deps-effect-upgrade"></a>
@@ -189,7 +190,7 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 
 the pinned Effect beta drifted from the API the code uses
 
-15 changes in 7 forks: [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+13 changes in 5 forks: [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
@@ -204,44 +205,8 @@ the pinned Effect beta drifted from the API the code uses
 | fbehrens | Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5 | `6ff6de6433` | gap |
 | maxandron | Upgrade Effect from 4.0.0-beta.90 to 4.0.5 and migrate off `effect/unstable/*` | `7a24896e2c` | gap |
 | meeladdawood | Bump Effect from 4.0.0-beta.90 to 4.0.0-rc.112 and fix the API drift | `e3b6995bcc` | gap |
-| notkadez | Port Effect 4.0.0-beta.66 service-tag access | `00e107acfa` | likely-present |
-| phall1 | Support Effect beta 66 service access | `a300751b97` | likely-present |
 | timothy-taylor | Migrate Effect 4.0.0-beta.90 to stable 4.0.1 API surface | `fd73df1188` | gap |
 | timothy-taylor | Bump Effect 4.0.1 to 4.0.5 | `8949aa0f69` | gap |
-
-<a id="fix-ingest-protobuf"></a>
-
-### `ingest/protobuf`
-
-OTLP/HTTP protobuf bodies were rejected or decoded a second way
-
-6 changes in 4 forks: [Actabl](#fork-actabl), [DomiR](#fork-domir), [phall1](#fork-phall1), [sms-swe](#fork-sms-swe)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| Actabl | Decode OTLP trace and log exports from protobuf | `48019f5639` | gap |
-| Actabl | Negotiate protobuf vs JSON on OTLP HTTP ingest | `05c61ca1a8` | gap |
-| Actabl | Test protobuf and JSON ingest equivalence end to end | `f5b856eec6` | gap |
-| DomiR | Accept OTLP/HTTP protobuf ingest and normalize base64 IDs | `0df85ff68c` | likely-present |
-| phall1 | Decode OTLP protobuf bodies on ingest | `b07e851d70` | gap |
-| sms-swe | Accept OTLP protobuf bodies on the ingest endpoints | `06663d3955` | gap |
-
-<a id="fix-ingest-worker-lifetime"></a>
-
-### `ingest/worker-lifetime`
-
-the ingest worker or its RPC client died with the request that created it
-
-6 changes in 4 forks: [Actabl](#fork-actabl), [UsefulSoftwareCo](#fork-usefulsoftwareco), [chiefnoah](#fork-chiefnoah), [tim-smart](#fork-tim-smart)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| Actabl | Keep AsyncIngest worker in a dedicated child scope | `ed26859eb5` | gap |
-| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | gap |
-| UsefulSoftwareCo | Verify cancelled ingestion preserves concurrent writes | `6e30aee60a` | gap |
-| chiefnoah | Keep the ingest worker pool alive for the whole service lifetime | `b5c0029be0` | gap |
-| tim-smart | Recreate the ingest RPC client per acquisition via RcRef | `ad53592429` | gap |
-| tim-smart | Hold the ingest worker client in one scoped fiber | `40973ff293` | gap |
 
 <a id="fix-test-coverage"></a>
 
@@ -397,19 +362,6 @@ the FTS search indexes could drift, lose rows or fail to repair
 | --- | --- | --- | --- |
 | aryasaatvik | Bound span search replacement and legacy mapping repair | `61f8bca79f`, `893a297f42`, `876376b753` | gap |
 | notkadez | Repair and version the FTS search indexes | `c1b5b79de5`, `fe7c61092b` | gap |
-
-<a id="fix-ui-service-selection"></a>
-
-### `ui/service-selection`
-
-the TUI picked a service with no traces, or ignored an explicit one
-
-2 changes in 2 forks: [stephanschubert](#fork-stephanschubert), [tim-smart](#fork-tim-smart)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| stephanschubert | Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service | `aedc8ee644` | likely-present |
-| tim-smart | Select the first service that actually has traces | `32476c590a` | gap |
 
 <a id="fix-ui-severity-casing"></a>
 
@@ -582,6 +534,19 @@ the collector could not run outside Bun, on workerd
 | UsefulSoftwareCo | Build web and workerd assets before running tests | `03276c4011` | gap |
 | UsefulSoftwareCo | Test workerd memory, queue and retention bounds | `04c1d7156d`, `25cabff78c`, `9eeda59ba3` | gap |
 
+<a id="fix-ingest-protobuf"></a>
+
+### `ingest/protobuf`
+
+OTLP/HTTP protobuf bodies were rejected or decoded a second way
+
+2 changes in 1 forks: [Actabl](#fork-actabl)
+
+| fork | change | commits | upstream check |
+| --- | --- | --- | --- |
+| Actabl | Negotiate protobuf vs JSON on OTLP HTTP ingest | `05c61ca1a8` | gap |
+| Actabl | Test protobuf and JSON ingest equivalence end to end | `f5b856eec6` | gap |
+
 <a id="fix-ingest-readiness"></a>
 
 ### `ingest/readiness`
@@ -594,6 +559,19 @@ there was no signal that ingest was ready, and the writer churned on startup
 | --- | --- | --- | --- |
 | aryasaatvik | Wait for ingest readiness and stop churning the writer | `11fb1365b0`, `794435ca4a` | gap |
 | aryasaatvik | Expose cached ingest readiness and contention diagnostics | `c4f21cd66a`, `663fb0bdb1`, `ebd1908c5b`, `02a2e9f728` | gap |
+
+<a id="fix-ingest-worker-lifetime"></a>
+
+### `ingest/worker-lifetime`
+
+the ingest worker or its RPC client died with the request that created it
+
+2 changes in 1 forks: [UsefulSoftwareCo](#fork-usefulsoftwareco)
+
+| fork | change | commits | upstream check |
+| --- | --- | --- | --- |
+| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | gap |
+| UsefulSoftwareCo | Verify cancelled ingestion preserves concurrent writes | `6e30aee60a` | gap |
 
 <a id="fix-query-shared-objects"></a>
 
@@ -671,18 +649,6 @@ MOTEL_OTEL_PORT/HOST were ignored by the daemon path
 | --- | --- | --- | --- |
 | msutkowski | Honor MOTEL_OTEL_PORT/HOST and adopt a running daemon's URL | `7f27eaba4b` | gap |
 
-<a id="fix-daemon-spawn-cwd"></a>
-
-### `daemon/spawn-cwd`
-
-the daemon was spawned with the wrong working directory
-
-1 changes in 1 forks: [femitubosun](#fork-femitubosun)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| femitubosun | Fix daemon spawn to resolve server entry from repo root | `01eb5299f8` | likely-present |
-
 <a id="fix-daemon-startup"></a>
 
 ### `daemon/startup`
@@ -706,18 +672,6 @@ stop could kill a daemon registered on a different URL
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
 | msutkowski | Only stop the daemon registered on our own URL | `f89d77d775` | likely-present |
-
-<a id="fix-ingest-base64-ids"></a>
-
-### `ingest/base64-ids`
-
-binary trace/span IDs arrived base64 and were stored verbatim
-
-1 changes in 1 forks: [DomiR](#fork-domir)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| DomiR | Accept OTLP/HTTP protobuf ingest and normalize base64 IDs | `0df85ff68c` | likely-present |
 
 <a id="fix-ingest-diagnostics"></a>
 
@@ -971,6 +925,18 @@ the web UI never updated without a reload
 | --- | --- | --- | --- |
 | PepijnSenders | Add decaying live polling to the web trace list and detail pages | `6ad9a6cdf0` | check |
 
+<a id="fix-ui-service-selection"></a>
+
+### `ui/service-selection`
+
+the TUI picked a service with no traces, or ignored an explicit one
+
+1 changes in 1 forks: [tim-smart](#fork-tim-smart)
+
+| fork | change | commits | upstream check |
+| --- | --- | --- | --- |
+| tim-smart | Select the first service that actually has traces | `32476c590a` | gap |
+
 <a id="fix-ui-spa-deeplink"></a>
 
 ### `ui/spa-deeplink`
@@ -997,31 +963,6 @@ Every entry below also carries the tag inline in its fork document.
 
 ## Shared capabilities
 
-<a id="effect-upgrade"></a>
-
-#### `effect-upgrade` — Effect upgrade: deps, module paths, API renames, layer composition
-
-Implemented in 8 forks: [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| aryasaatvik | Upgrade Effect beta.101 to 4.0.0-rc.110 | `da2ce0d280`, `b0659fb2ea` | gap |
-| aryasaatvik | Upgrade Effect rc.112 to 4.0.0-rc.117 | `bf4e9d45ba`, `1a52e70347` | gap |
-| aryasaatvik | Upgrade Effect rc.117 to stable 4.0.0 | `4df88a85a4`, `d8d927cc87` | gap |
-| aryasaatvik | Require Bun 1.4.4 for tooling and runtime | `ed96dbb645` | gap |
-| aryasaatvik | Upgrade Effect family 4.0.0 to 4.1.2 | `1322d0e948`, `09d705328f` | gap |
-| aryasaatvik | Accept compatible Effect 4.x releases with ^4.1.2 | `fce2bd16a9` | gap |
-| aryasaatvik | Pin @effect/platform-node-shared in the packaged dependency set | `deca1e99a3`, `a5ebbcceec` | gap |
-| fbehrens | Bump Effect from 4.0.0-beta.90 to 4.0.1 and migrate to stable module paths | `d506917d2c` | gap |
-| fbehrens | Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5 | `6ff6de6433` | gap |
-| jyecusch | Pin @effect/platform-node-shared to the pinned effect beta | `61b78ba2e1` | gap |
-| maxandron | Upgrade Effect from 4.0.0-beta.90 to 4.0.5 and migrate off `effect/unstable/*` | `7a24896e2c` | gap |
-| meeladdawood | Bump Effect from 4.0.0-beta.90 to 4.0.0-rc.112 and fix the API drift | `e3b6995bcc` | gap |
-| notkadez | Port Effect 4.0.0-beta.66 service-tag access | `00e107acfa` | likely-present |
-| phall1 | Support Effect beta 66 service access | `a300751b97` | likely-present |
-| timothy-taylor | Migrate Effect 4.0.0-beta.90 to stable 4.0.1 API surface | `fd73df1188` | gap |
-| timothy-taylor | Bump Effect 4.0.1 to 4.0.5 | `8949aa0f69` | gap |
-
 <a id="retention"></a>
 
 #### `retention` — Size retention: low-water eviction, oldest-first, batches, repair, orphan sweep
@@ -1045,23 +986,28 @@ Implemented in 3 forks: [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik
 | msutkowski | Move retention into the ingest worker and bound each pass | `f2258b9766` | gap |
 | msutkowski | Evict from 95% down to 90% of the size cap | `3d03f89082` | gap |
 
-<a id="async-ingest-worker"></a>
+<a id="effect-upgrade"></a>
 
-#### `async-ingest-worker` — AsyncIngest worker scope, lifecycle and RPC client
+#### `effect-upgrade` — Effect upgrade: deps, module paths, API renames, layer composition
 
-Implemented in 6 forks: [Actabl](#fork-actabl), [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik](#fork-aryasaatvik), [chiefnoah](#fork-chiefnoah), [hynj](#fork-hynj), [tim-smart](#fork-tim-smart)
+Implemented in 6 forks: [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
-| Actabl | Keep AsyncIngest worker in a dedicated child scope | `ed26859eb5` | gap |
-| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | gap |
-| UsefulSoftwareCo | Verify cancelled ingestion preserves concurrent writes | `6e30aee60a` | gap |
-| aryasaatvik | Wait for ingest readiness and stop churning the writer | `11fb1365b0`, `794435ca4a` | gap |
-| aryasaatvik | Wait for the worker handshake before closing the writer | `a77d4efa3a` | gap |
-| chiefnoah | Keep the ingest worker pool alive for the whole service lifetime | `b5c0029be0` | gap |
-| hynj | Add debug logging across the worker RPC ingest paths | `6f00b71a1d` | gap |
-| tim-smart | Recreate the ingest RPC client per acquisition via RcRef | `ad53592429` | gap |
-| tim-smart | Hold the ingest worker client in one scoped fiber | `40973ff293` | gap |
+| aryasaatvik | Upgrade Effect beta.101 to 4.0.0-rc.110 | `da2ce0d280`, `b0659fb2ea` | gap |
+| aryasaatvik | Upgrade Effect rc.112 to 4.0.0-rc.117 | `bf4e9d45ba`, `1a52e70347` | gap |
+| aryasaatvik | Upgrade Effect rc.117 to stable 4.0.0 | `4df88a85a4`, `d8d927cc87` | gap |
+| aryasaatvik | Require Bun 1.4.4 for tooling and runtime | `ed96dbb645` | gap |
+| aryasaatvik | Upgrade Effect family 4.0.0 to 4.1.2 | `1322d0e948`, `09d705328f` | gap |
+| aryasaatvik | Accept compatible Effect 4.x releases with ^4.1.2 | `fce2bd16a9` | gap |
+| aryasaatvik | Pin @effect/platform-node-shared in the packaged dependency set | `deca1e99a3`, `a5ebbcceec` | gap |
+| fbehrens | Bump Effect from 4.0.0-beta.90 to 4.0.1 and migrate to stable module paths | `d506917d2c` | gap |
+| fbehrens | Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5 | `6ff6de6433` | gap |
+| jyecusch | Pin @effect/platform-node-shared to the pinned effect beta | `61b78ba2e1` | gap |
+| maxandron | Upgrade Effect from 4.0.0-beta.90 to 4.0.5 and migrate off `effect/unstable/*` | `7a24896e2c` | gap |
+| meeladdawood | Bump Effect from 4.0.0-beta.90 to 4.0.0-rc.112 and fix the API drift | `e3b6995bcc` | gap |
+| timothy-taylor | Migrate Effect 4.0.0-beta.90 to stable 4.0.1 API surface | `fd73df1188` | gap |
+| timothy-taylor | Bump Effect 4.0.1 to 4.0.5 | `8949aa0f69` | gap |
 
 <a id="fts-search-index"></a>
 
@@ -1080,33 +1026,19 @@ Implemented in 3 forks: [UsefulSoftwareCo](#fork-usefulsoftwareco), [msutkowski]
 | msutkowski | Rebuild trace summaries in a single transaction | `0e2ed659f7` | gap |
 | notkadez | Repair and version the FTS search indexes | `c1b5b79de5`, `fe7c61092b` | gap |
 
-<a id="otlp-protobuf"></a>
+<a id="async-ingest-worker"></a>
 
-#### `otlp-protobuf` — OTLP protobuf ingest + binary ID normalization
+#### `async-ingest-worker` — AsyncIngest worker scope, lifecycle and RPC client
 
-Implemented in 4 forks: [Actabl](#fork-actabl), [DomiR](#fork-domir), [phall1](#fork-phall1), [sms-swe](#fork-sms-swe)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| Actabl | Decode OTLP trace and log exports from protobuf | `48019f5639` | gap |
-| Actabl | Test protobuf and JSON ingest equivalence end to end | `f5b856eec6` | gap |
-| DomiR | Accept OTLP/HTTP protobuf ingest and normalize base64 IDs | `0df85ff68c` | likely-present |
-| phall1 | Decode OTLP protobuf bodies on ingest | `b07e851d70` | gap |
-| sms-swe | Accept OTLP protobuf bodies on the ingest endpoints | `06663d3955` | gap |
-
-<a id="daemon-startup"></a>
-
-#### `daemon-startup` — Daemon spawn, repo-root resolution, startup lock
-
-Implemented in 2 forks: [aryasaatvik](#fork-aryasaatvik), [femitubosun](#fork-femitubosun)
+Implemented in 3 forks: [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik](#fork-aryasaatvik), [hynj](#fork-hynj)
 
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
-| aryasaatvik | Route TUI conflict recovery through the service | `750de55667` | gap |
-| aryasaatvik | Fail closed when service inspection errors | `38623be0a9` | gap |
-| aryasaatvik | Move startup lifecycle helpers out of the TUI module | `6576d6d51e` | check |
-| aryasaatvik | Refuse recovery while a service definition exists | `54cc2faa2b` | gap |
-| femitubosun | Fix daemon spawn to resolve server entry from repo root | `01eb5299f8` | likely-present |
+| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | gap |
+| UsefulSoftwareCo | Verify cancelled ingestion preserves concurrent writes | `6e30aee60a` | gap |
+| aryasaatvik | Wait for ingest readiness and stop churning the writer | `11fb1365b0`, `794435ca4a` | gap |
+| aryasaatvik | Wait for the worker handshake before closing the writer | `a77d4efa3a` | gap |
+| hynj | Add debug logging across the worker RPC ingest paths | `6f00b71a1d` | gap |
 
 <a id="ingest-http-body"></a>
 
@@ -1201,17 +1133,6 @@ Implemented in 2 forks: [jyecusch](#fork-jyecusch), [msutkowski](#fork-msutkowsk
 | jyecusch | Pin LC_ALL=C when reading daemon process identity via ps | `954c8c85c6` | gap |
 | msutkowski | Only stop the daemon registered on our own URL | `f89d77d775` | likely-present |
 
-<a id="tui"></a>
-
-#### `tui` — TUI: service selection, data loading, polling
-
-Implemented in 2 forks: [stephanschubert](#fork-stephanschubert), [tim-smart](#fork-tim-smart)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| stephanschubert | Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service | `aedc8ee644` | likely-present |
-| tim-smart | Select the first service that actually has traces | `32476c590a` | gap |
-
 ## Exact duplicates
 
 #### Across forks
@@ -1261,7 +1182,7 @@ the SHAs are listed together and none is dropped.
 <a id="commit-catalog"></a>
 ## Commit catalog
 
-158 logical changes across 23 forks. Each entry keeps every commit SHA that carries the change.
+146 logical changes across 23 forks. Each entry keeps every commit SHA that carries the change.
 
 <a id="fork-actabl"></a>
 
@@ -1270,7 +1191,7 @@ the SHAs are listed together and none is dropped.
 - fork: https://github.com/Actabl/motel
 - created 2026-04-18 · last push 2026-04-18
 - unique commits vs upstream `3118621`: **6**
-- logical changes: **6**
+- changes to port: **4** · removed as already implemented: **2**
 - areas: `ingest`, `tests`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -1278,19 +1199,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 
 ---
 
-#### 1. Keep AsyncIngest worker in a dedicated child scope
-
-- **diff-id:** `a3603c0ed7` · **area:** `ingest` · **upstream check:** gap (24% of added lines already in upstream tree)
-- **commits (1):**
-  - `ed26859eb55f079dff7f4f267fb871d399c7a33f` · 2026-04-18 · Fix AsyncIngest worker scope lifetime · [diff](https://github.com/Actabl/motel/commit/ed26859eb55f079dff7f4f267fb871d399c7a33f)
-- **implements:** Rewrites `AsyncIngestLive` in `src/services/AsyncIngest.ts`: instead of `Effect.cached(RpcClient.make(IngestRpcs).pipe(Effect.provide(WorkerProtocol)))` plus a per-call `Effect.provideService(Scope.Scope, scope)` wrapper (`withScope`), it caches an `Effect.gen` that creates a dedicated `Scope.make()` child scope, builds `WorkerProtocol` with `Layer.buildWithScope(WorkerProtocol, workerScope)`, hands that same scope to `RpcClient.make` via `Effect.provideService(Scope.Scope, workerScope)`, registers `Scope.addFinalizer(serviceScope, closeWorkerScope)` so the worker lives until AsyncIngest shuts down, and closes the child scope on construction failure via `Effect.catchCause`. `ingestTraces`/`ingestLogs` now call the cached client directly with no scope juggling. Adds `src/services/AsyncIngest.test.ts`, which imports the layer behind a cache-busting query suffix under a fresh `MOTEL_OTEL_DB_PATH` and asserts `ingestTraces` returns `insertedSpans: 1`.
-- **solves:** The lazily created RPC client and the worker protocol's background fibers were being attached to the caller's scope, so the worker (and its SQLite connection) died with whichever request happened to create it, breaking subsequent ingests. Gives the worker one lifetime tied to the service instead of to a request.
-- **candidates:** `async-ingest-worker-scope` `ingest-worker-lifecycle` `worker-scope`
-- **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik](#fork-aryasaatvik), [chiefnoah](#fork-chiefnoah), [hynj](#fork-hynj), [tim-smart](#fork-tim-smart)
-- **port-risk:** medium — collides with `src/services/AsyncIngest.ts`, which upstream `main` has already restructured (forked scope + TTL cache + `RpcClient.FromGroup` error types + `ingestRpc.ts`); the test file is the only part with no upstream counterpart.
-
-#### 2. Merge PR #1 from Actabl/fix/async-ingest-worker-scope
+#### 1. Merge PR #1 from Actabl/fix/async-ingest-worker-scope
 
 - **diff-id:** `EMPTY` · **area:** `ingest` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -1301,19 +1210,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; skip it and port entry 1 directly.
 
-#### 3. Decode OTLP trace and log exports from protobuf
-
-- **diff-id:** `15cfb2c190` · **area:** `ingest` · **upstream check:** gap (3% of added lines already in upstream tree)
-- **commits (1):**
-  - `48019f56391941ec8b3722515fd17a037a28eb1e` · 2026-04-18 · Add OTLP protobuf decoder for trace and log payloads · [diff](https://github.com/Actabl/motel/commit/48019f56391941ec8b3722515fd17a037a28eb1e)
-- **implements:** Adds `src/otlpProtobuf.ts` with `decodeTraceExportRequestFromProtobuf`/`decodeLogExportRequestFromProtobuf`, which `require` `@opentelemetry/otlp-transformer/build/src/generated/root` (via `import x = require(...)`), call the generated `ExportTraceServiceRequest.decode` / `ExportLogsServiceRequest.decode`, then walk the message in hand-written normalizers (`normalizeResourceSpans`→`normalizeScopeSpans`→`normalizeSpan`→`normalizeSpanEvent`, and the log-side equivalents) that hex-encode `traceId`/`spanId` bytes (`bytesToHex`), stringify long fields (`normalizeLong`), and map `AnyValue` to Motel's `OtlpAnyValue` (base64 `bytesValue`, recursive `arrayValue`/`kvlistValue`). Adds `@opentelemetry/otlp-transformer@0.214.0` to `package.json` dependencies and `bun.lock`, plus `src/otlpProtobuf.test.ts`, which encodes fixtures with the generated types and asserts the normalized output, including `intValue` becoming the string `"42"` and dropped empty fields not appearing.
-- **solves:** Motel's `/v1/traces` and `/v1/logs` only understood JSON, so any OTLP exporter configured for `application/x-protobuf` (the default for several SDKs and collectors) could not deliver telemetry at all.
-- **candidates:** `otlp-protobuf` `otlp-transformer-dependency` `protobuf-normalization`
-- **labels:** `ingest/protobuf`
-- **Overlap:** [`otlp-protobuf`](#otlp-protobuf) — also implemented in [DomiR](#fork-domir), [phall1](#fork-phall1), [sms-swe](#fork-sms-swe)
-- **port-risk:** medium — `src/otlpProtobuf.ts` and the `package.json`/`bun.lock` dependency already exist on upstream `main` with a different design (ESM import of `build/esm`, `toObject` with `bytes`/`longs` string options, exported names `decodeProtobufTraces`/`decodeProtobufLogs`, plus a `protobufjs` override); only the `require`-based build path and the explicit normalizer are unique here.
-
-#### 4. Negotiate protobuf vs JSON on OTLP HTTP ingest
+#### 2. Negotiate protobuf vs JSON on OTLP HTTP ingest
 
 - **diff-id:** `4e0e4f8c2a` · **area:** `ingest` · **upstream check:** gap (8% of added lines already in upstream tree)
 - **commits (1):**
@@ -1325,7 +1222,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`ingest-http-body`](#ingest-http-body) — also implemented in [UsefulSoftwareCo](#fork-usefulsoftwareco), [femitubosun](#fork-femitubosun), [phall1](#fork-phall1)
 - **port-risk:** medium — rewrites the `ingestTraces`/`ingestLogs` `handleRaw` handlers and `respondRaw`-adjacent helpers in `src/localServer.ts`, which upstream `main` has since refactored around `readOtlpBody(..., decodeProtobuf)`; the 415/400 status mapping and protobuf error bodies have no upstream equivalent.
 
-#### 5. Test protobuf and JSON ingest equivalence end to end
+#### 3. Test protobuf and JSON ingest equivalence end to end
 
 - **diff-id:** `7dc07d33a4` · **area:** `tests` · **upstream check:** gap (22% of added lines already in upstream tree)
 - **commits (1):**
@@ -1334,10 +1231,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Nothing verified that the new protobuf path produced identical stored, queryable telemetry rather than merely decoding without throwing — this pins equivalence at both the store and the worker boundaries.
 - **candidates:** `protobuf-equivalence-tests` `otlp-protobuf` `ingest-test-coverage`
 - **labels:** `ingest/protobuf` `test/coverage`
-- **Overlap:** [`otlp-protobuf`](#otlp-protobuf) — also implemented in [DomiR](#fork-domir), [phall1](#fork-phall1), [sms-swe](#fork-sms-swe)
 - **port-risk:** low — test-only edits to `src/telemetry.test.ts` and `src/services/AsyncIngest.test.ts`; the latter does not exist on upstream `main`, and the assertions depend on the decoder API from entry 3.
 
-#### 6. Merge PR #2 from Actabl/feature/http-protobuf-ingest
+#### 4. Merge PR #2 from Actabl/feature/http-protobuf-ingest
 
 - **diff-id:** `EMPTY` · **area:** `ingest` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -1355,7 +1251,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/aryasaatvik/motel
 - created 2026-07-23 · last push 2026-11-16
 - unique commits vs upstream `3118621`: **114**
-- logical changes: **71**
+- changes to port: **71** · removed as already implemented: **0**
 - areas: `cli`, `daemon`, `deps`, `docs`, `ingest`, `platform`, `query`, `release`, `search`, `store`, `tests`, `tui`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -1530,7 +1426,6 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** The startup conflict screen used to signal whatever PID owned the port, which for a KeepAlive-managed child meant killing a process launchd would respawn; the loaded job is now stopped through launchd.
 - **candidates:** `launchagent` `tui-startup-gate` `conflict-recovery`
 - **labels:** `service/fail-closed`
-- **Overlap:** [`daemon-startup`](#daemon-startup) — also implemented in [femitubosun](#fork-femitubosun)
 - **port-risk:** medium — `src/StartupGate.tsx` is the TUI bootstrap path; conflicts with any StartupGate change.
 
 #### 16. Fail closed when service inspection errors
@@ -1542,7 +1437,6 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** An unreadable plist or failing `launchctl print` used to be treated as "not supervised", so conflict recovery signalled a PID it could not prove it owned.
 - **candidates:** `launchagent` `fail-closed-routing` `tui-startup-gate`
 - **labels:** `service/fail-closed`
-- **Overlap:** [`daemon-startup`](#daemon-startup) — also implemented in [femitubosun](#fork-femitubosun)
 - **port-risk:** low — six lines in `src/StartupGate.tsx` plus a test.
 
 #### 17. Move startup lifecycle helpers out of the TUI module
@@ -1554,7 +1448,6 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** `bun test` importing a `.tsx` module pulled in `@opentui/react` and the whole App tree for four pure helpers; tests now load a JSX-free module.
 - **candidates:** `tui-startup-gate` `module-split` `test-isolation`
 - **labels:** `daemon/startup`
-- **Overlap:** [`daemon-startup`](#daemon-startup) — also implemented in [femitubosun](#fork-femitubosun)
 - **port-risk:** low — pure move, but any branch touching `src/StartupGate.tsx` conflicts on the deleted block.
 
 #### 18. Treat unknown launchctl state as an error
@@ -1577,7 +1470,6 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** A present-but-unloaded definition was still treated as absent, letting the TUI kill a detached daemon that launchd would take over on the next load.
 - **candidates:** `launchagent` `conflict-recovery` `fail-closed-routing`
 - **labels:** `service/fail-closed`
-- **Overlap:** [`daemon-startup`](#daemon-startup) — also implemented in [femitubosun](#fork-femitubosun)
 - **port-risk:** low — three lines in `src/startupLifecycle.ts` plus tests.
 
 #### 20. Land the Effect CLI branch as PR #2 (squash merge)
@@ -1710,7 +1602,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** A managed service reported success before it could ingest, and a storm of aborted client requests could invalidate a newer cached worker and orphan its SQLite writer/maintenance fibers; a writer starting during lock contention also continued with a half-initialised store.
 - **candidates:** `ingest-readiness` `launchagent` `sqlite-busy-timeout` `worker-lifecycle`
 - **labels:** `ingest/readiness`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [Actabl](#fork-actabl), [UsefulSoftwareCo](#fork-usefulsoftwareco), [chiefnoah](#fork-chiefnoah), [hynj](#fork-hynj), [tim-smart](#fork-tim-smart)
+- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [UsefulSoftwareCo](#fork-usefulsoftwareco), [hynj](#fork-hynj)
 - **port-risk:** medium — spread across `src/launchAgent.ts`, two RPC service modules and `TelemetryStore.ts`; the `Effect.cached` change alters retry behaviour and collides with store work.
 
 #### 31. Pin @effect/platform-node-shared in the packaged dependency set
@@ -1723,7 +1615,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** The package resolved a transitive `@effect/platform-node-shared` by hoisting, so a packed/installed binary could load a different Effect runtime generation than the rest of the tree.
 - **candidates:** `dependency-bump` `effect-upgrade` `packaged-binary`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** low — two dependency lines, but the version must match whatever Effect beta the fork uses.
 
 #### 32. Upgrade Effect beta.101 to 4.0.0-rc.110
@@ -1736,7 +1628,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Leaves the beta line for published RC APIs — tagged errors, defaulted optional CLI booleans, and the MCP protocol adapter — that the CLI and MCP server had been working around.
 - **candidates:** `effect-upgrade` `tagged-error` `mcp-protocol` `cli-flags`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** medium — touches `src/mcp.ts`, `src/motel.ts`, `src/services/{ingestRpc,queryRpc}.ts`; the tagged-error and MCP protocol changes collide with any upstream Effect bump.
 
 #### 33. Release Motel 0.3.3 (Effect 4 RC)
@@ -1883,7 +1775,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Hosts overriding `effect` to rc.113+ crashed at startup with `Argument.string is not a function`; MCP logs were being written to stdout and corrupting the stdio protocol.
 - **candidates:** `effect-upgrade` `cli-constructors` `mcp-logging` `rpc-serialization`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** high — `src/cli.ts`, `src/motel.ts`, `src/mcp.ts` and both RPC service files; any upstream port that also renames CLI arguments or fixes MCP logging will conflict, and the `AsyncIngest` hunk overlaps another slice's commit.
 
 #### 45. Release Motel 0.5.0 (rc.117)
@@ -1906,7 +1798,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Effect's worker close message is only delivered after the platform handshake, so a shutdown during worker startup dropped it and the finalizer waited five seconds before killing the worker. Shutdown now waits for the handshake and closes the writer gracefully.
 - **candidates:** `writer-handshake` `worker-shutdown` `graceful-stop`
 - **labels:** `ingest/shutdown-race`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [Actabl](#fork-actabl), [UsefulSoftwareCo](#fork-usefulsoftwareco), [chiefnoah](#fork-chiefnoah), [hynj](#fork-hynj), [tim-smart](#fork-tim-smart)
+- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [UsefulSoftwareCo](#fork-usefulsoftwareco), [hynj](#fork-hynj)
 - **port-risk:** low — a single `AsyncIngest.ts` edit, though that file already diverges upstream in the same function.
 
 #### 47. Upgrade Effect rc.117 to stable 4.0.0
@@ -1919,7 +1811,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Ends the `unstable/` import surface and the pinned-RC install story; stable v4 moves those modules to top-level paths, so the fork would not typecheck against the release otherwise.
 - **candidates:** `effect-upgrade` `effect-module-paths` `stable-v4`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** high — 21 files of import rewrites across `src/` and `web/src/`; every upstream file that still imports `effect/unstable/*` collides.
 
 #### 48. Release Motel 0.5.1 (stable Effect v4)
@@ -1967,7 +1859,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** CI, release and the documented install command could each run a different Bun, so a Bun 1.4.4-only behaviour could pass locally and fail in CI; the manifest now pins one version for all three.
 - **candidates:** `bun-version-pin` `engines-field` `ci-toolchain`
 - **labels:** `deps/toolchain-pin`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** medium — `package.json` `engines`/`packageManager`, both workflows and `README.md` install docs; collides with any port that keeps `setup-bun: latest`.
 
 #### 52. Document every motel environment variable and URL resolution
@@ -2146,7 +2038,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Picks up the 4.1 fix line for the runtime, OTEL integration and web client after the 4.0.0 stable pin.
 - **candidates:** `effect-upgrade` `effect-4-1`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** low — three manifests and the lockfile.
 
 #### 67. Release Motel 0.5.9 (Effect 4.1.2)
@@ -2180,7 +2072,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** A consumer that installed Motel and moved to a later Effect patch got a second nested `effect` copy (or had to add `overrides`) because the exact pin could not satisfy both; caret ranges let Bun/hoisting share the consumer's copy.
 - **candidates:** `effect-upgrade` `dependency-ranges` `dedupe`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** low — dependency specifiers only; note that widening to `^` means an upstream type break in a later 4.x reaches consumers without a Motel release.
 
 #### 70. Release Motel 0.5.10 (Effect caret ranges)
@@ -2213,27 +2105,15 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/chiefnoah/motel
 - created 2026-04-19 · last push 2026-04-19
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
-- areas: `ingest`, `store`
+- changes to port: **1** · removed as already implemented: **1**
+- areas: `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
 
 ---
 
-#### 1. Keep the ingest worker pool alive for the whole service lifetime
-
-- **diff-id:** `3a61e9774e` · **area:** `ingest` · **upstream check:** gap (0% of added lines already in upstream tree)
-- **commits (1):**
-  - `b5c0029be0b2aaee823ef8cba8b6f5bbf00bafe3` · 2026-04-19 · Fix AsyncIngest worker scope closing prematurely · [diff](https://github.com/chiefnoah/motel/commit/b5c0029be0b2aaee823ef8cba8b6f5bbf00bafe3)
-- **implements:** Rewrites `AsyncIngestLive` in `src/services/AsyncIngest.ts`: allocates its own `Scope.make()`, ties that scope to the layer scope with `Scope.addFinalizer(outerScope, Scope.close(workerScope, ...))`, builds the `WorkerProtocol` layer through `Layer.buildWithScope(WorkerProtocol, workerScope)`, and hands the resulting context to `RpcClient.make(IngestRpcs)` in place of `Effect.provide(WorkerProtocol)`. The `Effect.cached` lazy-client and `withScope` helper are kept, with `withScope` now injecting the outer scope.
-- **solves:** `POST /v1/traces` and `POST /v1/logs` returned 503 with `InterruptError: All fibers interrupted` because `Effect.provide(WorkerProtocol)` built the worker pool in a temporary scope that closed as soon as the client was constructed, finalizing the pool before any RPC could run (fork issue #5).
-- **candidates:** `async-ingest-scope` `worker-pool-lifetime` `otlp-ingest-503` `lazy-rpc-client`
-- **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [Actabl](#fork-actabl), [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik](#fork-aryasaatvik), [hynj](#fork-hynj), [tim-smart](#fork-tim-smart)
-- **port-risk:** high — collides with `src/services/AsyncIngest.ts`; upstream v0.2.8 already rewrote `AsyncIngestLive` to build `WorkerProtocol` in a `Scope.fork(scope, "sequential")` child scope with `Effect.cachedInvalidateWithTTL` and an eager warm-up, so the defect this commit fixes is already absent upstream and the patch will not apply.
-
-#### 2. Persist an empty OTLP parent span id as NULL
+#### 1. Persist an empty OTLP parent span id as NULL
 
 - **diff-id:** `54ef730991` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -2251,7 +2131,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/davemooreuws/motel
 - created 2026-09-23 · last push 2026-09-23
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `daemon`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2277,25 +2157,13 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/DomiR/motel
 - created 2026-05-01 · last push 2026-06-19
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
-- areas: `ingest`
+- changes to port: **0** · removed as already implemented: **1**
+- areas: 
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
 
 ---
-
-#### 1. Accept OTLP/HTTP protobuf ingest and normalize base64 IDs
-
-- **diff-id:** `3fb7e22a2d` · **area:** `ingest` · **upstream check:** likely-present (55% of added lines already in upstream tree)
-- **commits (1):**
-  - `0df85ff68ce56b51b5145b6ea410629a9c1490c2` · 2026-06-20 · feat(ingest): accept OTLP/HTTP protobuf and tolerate base64 binary IDs · [diff](https://github.com/DomiR/motel/commit/0df85ff68ce56b51b5145b6ea410629a9c1490c2)
-- **implements:** Adds `src/otlpProtobuf.ts`, which imports the protobufjs root from `@opentelemetry/otlp-transformer/build/esm/generated/root.js`, grabs `opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest` and `…logs.v1.ExportLogsServiceRequest`, and returns `Type.toObject(Type.decode(bytes), { bytes: String, longs: String, defaults: false, enums: Number, arrays: true, objects: true })` — i.e. `bytes` IDs as base64 strings and `uint64` times as strings, the same plain shape JSON ingest already produces. `src/localServer.ts` gains `readOtlpBody(request, decodeProtobuf)`, which lowercases `content-type` and routes to `request.arrayBuffer` + the protobuf decoder when it contains `application/x-protobuf` or `application/protobuf`, otherwise falls back to `request.json`, and both `handleRaw("ingestTraces")` / `handleRaw("ingestLogs")` now go through it (the `payload: Schema.Unknown` endpoint definitions in `src/httpApi.ts` are untouched). `src/otlp.ts` adds `normalizeOtlpBinaryId(value, 8 | 16)`: null/empty → `null`, exact-length lowercase hex passes through, exact-length mixed-case hex is lowercased, otherwise it tries `Buffer.from(value, "base64")` and accepts the result only if `bytes.length === expectedBytes` AND `bytes.toString("base64") === value` (canonical round-trip), anything else is stored verbatim. `src/services/TelemetryStore.ts` calls it for `span.traceId`/`span.spanId`/`span.parentSpanId` before `insertSpan`/`deleteSpanAttributes`/`insertSpanAttributesMany`, `continue`s on a span with no usable trace or span ID, and uses it on log trace/span IDs sourced from `attributes.traceId | trace_id | record.traceId`. `src/otlp.test.ts` (new, 87 lines) covers null/empty, hex passthrough, mixed-case lowercasing, base64→hex, the `ai-stream-1` / `ai-stream-2` / `trace-ai` collision case, unknown-shape passthrough, and encode→decode round-trips for traces and logs. `@opentelemetry/otlp-transformer` `^0.214.0` is promoted from transitive to a direct dependency in `package.json`/`bun.lock` so the deep `build/esm/generated/root.js` import is declared rather than relying on hoisting.
-- **solves:** Motel's `POST /v1/traces` and `/v1/logs` only spoke OTLP/JSON, so SDKs whose default transport is OTLP/HTTP+protobuf had their bodies fed to `request.json` and failed; and JSON exporters built on `google.protobuf.json_format` emit base64 `bytes` (proto3 JSON default) where the OTLP/JSON spec mandates hex, producing ID-shaped garbage in the store. This accepts both wire formats without changing the downstream pipeline, and converts base64 IDs to hex at insert time so trace/span correlation keeps working across mixed exporter fleets.
-- **candidates:** `otlp-protobuf` `otlp-content-negotiation` `base64-binary-ids` `otlp-ingest` `binary-id-normalization`
-- **labels:** `ingest/protobuf` `ingest/base64-ids`
-- **Overlap:** [`otlp-protobuf`](#otlp-protobuf) — also implemented in [Actabl](#fork-actabl), [phall1](#fork-phall1), [sms-swe](#fork-sms-swe)
-- **port-risk:** low — self-contained to `src/otlpProtobuf.ts` + `src/otlp.ts` (+ `src/otlp.test.ts`), with small call-site edits in `src/localServer.ts` (`readOtlpBody` around `handleRaw`) and `src/services/TelemetryStore.ts` (span/log ID resolution in `ingestTraces`/`ingestLogs`); the `bun.lock` hunk means deps must be re-resolved. Note: this exact code already exists in the local `yriveiro/motel` checkout (`src/otlpProtobuf.ts`, `src/otlp.ts` `normalizeOtlpBinaryId`, `src/localServer.ts` content-type branch, and a `daemon.test.ts` x-protobuf case the fork commit does not have), so porting is a verify-and-reconcile rather than a re-apply.
 
 <a id="fork-endalk200"></a>
 
@@ -2304,7 +2172,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/endalk200/motel
 - created 2026-06-03 · last push 2026-06-03
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `store`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2342,7 +2210,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/fbehrens/motel
 - created 2026-10-05 · last push 2026-11-21
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2359,7 +2227,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Upstream HEAD (`3118621`, v0.2.8) is pinned to the `4.0.0-beta.90` prerelease line; this is the migration off the beta onto stable Effect 4.0, which is the precondition for every later `@effect/*` bump and for the JSON-codec worker RPC that stable 4.0 ships.
 - **candidates:** `effect-upgrade` `effect-stable-module-paths` `worker-rpc-json-codec` `mcp-stdio-protocols` `structured-clone-rpc-payload`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** medium — collides with any local work in `src/services/AsyncIngest.ts`, `TelemetryQuery.ts`, `ingestRpc.ts`, `queryRpc.ts`, both worker files, `src/mcp.ts`, `src/httpApi.ts`, `src/localServer.ts` and every `effect/unstable` import in `web/`; the changes are mechanical renames plus one behaviour-bearing piece (`rpcSchema.ts` and the msgpack removal), so a port must be replayed file by file rather than cherry-picked.
 
 #### 2. Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5
@@ -2371,7 +2239,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Carries the fork onto the current 4.1.5 line so it stays compatible with `@effect/atom-react`/`@effect/opentelemetry` peer ranges and gains the 0.87 language-service diagnostics; this is a straight baseline move, not a fix, and it presupposes entry 1 has landed.
 - **candidates:** `effect-upgrade` `effect-language-service` `dependency-lockfile-refresh`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** low — self-contained to `package.json`, `web/package.json` and `bun.lock`; must be applied after entry 1 and re-locked, since upstream at `3118621` is still on `4.0.0-beta.90`.
 
 <a id="fork-femitubosun"></a>
@@ -2381,27 +2249,15 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/femitubosun/motel
 - created 2026-04-18 · last push 2026-04-18
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
-- areas: `daemon`, `ingest`
+- changes to port: **1** · removed as already implemented: **1**
+- areas: `ingest`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
 
 ---
 
-#### 1. Fix daemon spawn to resolve server entry from repo root
-
-- **diff-id:** `a8b37e8448` · **area:** `daemon` · **upstream check:** likely-present (50% of added lines already in upstream tree)
-- **commits (1):**
-  - `01eb5299f854d0f98e813cdef73d21f1f13a6e6f` · 2026-04-18 · fix: configure repo root in Bun.spawn · [diff](https://github.com/femitubosun/motel/commit/01eb5299f854d0f98e813cdef73d21f1f13a6e6f)
-- **implements:** Rewrites the `Bun.spawn` call inside `createDaemonManager().ensure()` in `src/daemon.ts`. `cmd` changes from `[process.execPath, "run", "src/server.ts"]` to `[process.execPath, "run", path.join(config.repoRoot, "src/server.ts")]`, and `cwd` changes from `config.repoRoot` to `process.cwd()`; the surrounding block is also re-indented one tab shallower. Nothing else in the file changes.
-- **solves:** `bun run src/server.ts` resolved the script relative to the spawn cwd, so a daemon started from any directory other than the repo root could fail to find `src/server.ts` (or run the wrong one); an absolute entry path makes startup cwd-independent.
-- **candidates:** `daemon-spawn` `daemon-startup` `repo-root-resolution`
-- **labels:** `daemon/spawn-cwd`
-- **Overlap:** [`daemon-startup`](#daemon-startup) — also implemented in [aryasaatvik](#fork-aryasaatvik)
-- **port-risk:** low — only `src/daemon.ts` collides, and upstream already superseded it: commit 5d50816 ("Harden daemon startup and shutdown") added `config.serverEntry = path.join(repoRoot, "src/server.ts")` and spawns with `cwd: config.workdir`, which is strictly better than this fork's `cwd: process.cwd()`.
-
-#### 2. Accept gzip-compressed OTLP ingest bodies
+#### 1. Accept gzip-compressed OTLP ingest bodies
 
 - **diff-id:** `e0b4986bd8` · **area:** `ingest` · **upstream check:** gap (17% of added lines already in upstream tree)
 - **commits (1):**
@@ -2420,7 +2276,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/hynj/motel
 - created 2026-04-20 · last push 2026-04-26
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `ingest`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2437,7 +2293,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Makes ingest-time 503s traceable: the logs show whether the RPC protocol connected, whether the main thread dispatched a payload (and how big), whether the worker received it, and the pretty-printed cause at each failure site. Note the diff adds no scoping or functional fix despite the subject line — it is instrumentation only.
 - **candidates:** `ingest-rpc-diagnostics` `worker-rpc-connection-hooks` `otlp-payload-summary` `debug-log-annotations`
 - **labels:** `ingest/diagnostics`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [Actabl](#fork-actabl), [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik](#fork-aryasaatvik), [chiefnoah](#fork-chiefnoah), [tim-smart](#fork-tim-smart)
+- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik](#fork-aryasaatvik)
 - **port-risk:** medium — `src/services/AsyncIngest.ts` at upstream `3118621` has since replaced the `Effect.cached` lazy client with `Effect.cachedInvalidateWithTTL` plus per-call `Scope.fork`/`invalidateClient` handling, so the main-thread half needs rework; `src/services/telemetryWorker.ts` is byte-identical to upstream, so that half applies as-is.
 
 #### 2. Expose the Vite web dev server on all interfaces
@@ -2459,7 +2315,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/isaac-renner/motel
 - created 2026-04-22 · last push 2026-04-22
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `platform`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2485,7 +2341,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/julianarchila/motel
 - created 2026-07-15 · last push 2026-07-15
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2512,7 +2368,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/jyecusch/motel
 - created 2026-09-24 · last push 2026-09-24
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `daemon`, `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2541,7 +2397,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** `@effect/platform-bun@4.0.0-beta.90` declares `^4.0.0-beta.90`, so a fresh install floats to a newer rc that requires a later `effect` than the repo pins, and motel failed at startup with `Cannot find module 'effect/ByteSize'`.
 - **candidates:** `effect-upgrade` `effect-pinning` `dependency-lockfile` `beta-version-lockstep`
 - **labels:** `deps/toolchain-pin`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** medium — collides with any other fork's Effect beta bump in `package.json` + `bun.lock`; the correct pinned version must be re-chosen against whatever `effect` version the target repo pins.
 
 <a id="fork-maxandron"></a>
@@ -2551,7 +2407,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/maxandron/motel
 - created 2026-10-16 · last push 2026-10-16
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2568,7 +2424,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Closes the gap between motel and a released Effect 4.0.x line — everything pinned at `4.0.0-beta.90` is otherwise frozen out of upstream fixes, and once the pre-release `unstable` namespace was dissolved, bumping any `@effect/*` package alone broke typecheck on removed module paths and on `RpcSerialization.layerMsgPack`, which the worker RPC boundary had been relying on for payload encoding.
 - **candidates:** `effect-upgrade` `effect-import-paths` `worker-rpc-serialization` `structured-clone-schema` `mcp-protocol-versions` `mcp-stderr-logging`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [meeladdawood](#fork-meeladdawood), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** medium — the fork's parent is exactly `3118621` (upstream head) and the target tree is identical there, so the patch applies without conflict, but it spans 22 files over the whole Effect surface (`src/httpApi.ts`, `src/localServer.ts`, both RPC groups and all four worker layers, `src/mcp.ts`, `src/ui/atoms.ts`, `web/src/api.ts`, three web pages) plus both `package.json` files and `bun.lock`, and it is a beta→stable jump that must be re-verified with `bun run typecheck` and `bun run test` rather than cherry-picked blind; `src/services/ingestRpc.ts` imports `./workerSchema.ts` while `queryRpc.ts` imports `./workerSchema.js` (harmless under Bun, worth normalising on port).
 
 <a id="fork-meeladdawood"></a>
@@ -2578,7 +2434,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/meeladdawood/motel
 - created 2026-08-30 · last push 2026-08-30
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2595,7 +2451,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Unblocks the codebase from the final Effect v4 pre-release line: `McpServer.layerStdio` in rc.112 requires an explicit protocol list, the `TaggedErrorClass` constructor was renamed to `TaggedError`, and `Schema.Unknown` no longer round-trips non-JSON values across the query worker RPC (previously Date/undefined results from `TelemetryQuery` calls would fail decoding).
 - **candidates:** `effect-upgrade` `mcp-protocol-negotiation` `schema-tagged-error-migration` `worker-rpc-schema-any`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [notkadez](#fork-notkadez), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [timothy-taylor](#fork-timothy-taylor)
 - **port-risk:** medium — bumps `package.json`/`web/package.json`/`bun.lock` repo-wide and collides with every file still on beta.90 APIs beyond the three patched here (`src/mcp.ts`, `src/services/ingestRpc.ts`, `src/services/queryRpc.ts` are the minimum, not necessarily the full blast radius of a beta.90→rc.112 jump).
 
 <a id="fork-msutkowski"></a>
@@ -2605,7 +2461,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/msutkowski/motel
 - created 2026-05-20 · last push 2026-10-10
 - unique commits vs upstream `3118621`: **7**
-- logical changes: **7**
+- changes to port: **7** · removed as already implemented: **0**
 - areas: `daemon`, `search`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2703,7 +2559,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/notkadez/motel
 - created 2026-05-15 · last push 2026-05-19
 - unique commits vs upstream `3118621`: **14**
-- logical changes: **10**
+- changes to port: **9** · removed as already implemented: **1**
 - areas: `deps`, `docs`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2711,19 +2567,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 
 ---
 
-#### 1. Port Effect 4.0.0-beta.66 service-tag access
-
-- **diff-id:** `6c1f2af65d` · **area:** `deps` · **upstream check:** likely-present (51% of added lines already in upstream tree)
-- **commits (1):**
-  - `00e107acfa774968603e13abf7011d78c52153f3` · 2026-05-15 · fix(effect): support beta 66 service access · [diff](https://github.com/notkadez/motel/commit/00e107acfa774968603e13abf7011d78c52153f3)
-- **implements:** Bumps `effect`, `@effect/atom-react` and `@effect/opentelemetry` from `^4.0.0-beta.49` and `@effect/platform-bun` from `^4.0.0-beta.50` to exact `4.0.0-beta.66` in `package.json`, `web/package.json` and the corresponding `bun.lock` entries (the `@effect/opentelemetry` lock entry also gains `@opentelemetry/api-logs` as an optional peer). Then replaces 73 `Effect.flatMap(Tag.asEffect(), f)` call sites with `Effect.flatMap(Tag, f)` — `Tag` itself is the Effect in beta.66 — across `src/cli.ts`, `src/localServer.ts` (`withStore`/`withTraceQuery`/`withLogQuery`, the OTLP ingest handlers), `src/ui/loaders.ts`, `src/ui/aiState.ts`, `src/telemetry.test.ts`, `src/ui/{traceSortNav,waterfallNav}.repro.seed.ts` and `scripts/bench-{ingest-logs,ingest-traces,search-spans}.ts`.
-- **solves:** Upstream was pinned to `beta.49`/`beta.50`; beta.66 removed the `Service.asEffect()` accessor, so the tree no longer typechecked or ran against current Effect betas. Porting this is the prerequisite for any other Effect-era change from this fork.
-- **candidates:** `effect-upgrade` `effect-service-access` `dependency-pinning`
-- **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [phall1](#fork-phall1), [timothy-taylor](#fork-timothy-taylor)
-- **port-risk:** high — rewrites `bun.lock`, `package.json`, `web/package.json` and touches every host of a service tag (`src/cli.ts`, `src/localServer.ts`, `src/telemetry.test.ts`, `src/ui/loaders.ts`, `src/ui/aiState.ts`); it only compiles together with the exact beta.66 bump, so it collides with any other dependency change and with `yriveiro/motel`'s current Effect pin.
-
-#### 2. Document the AI text-search key alias and pin it with a test
+#### 1. Document the AI text-search key alias and pin it with a test
 
 - **diff-id:** `e4882042f4` · **area:** `docs` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (2):**
@@ -2736,7 +2580,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`ai-call-index`](#ai-call-index) — also implemented in [aryasaatvik](#fork-aryasaatvik)
 - **port-risk:** low — comment-only edits in `src/domain.ts` plus one test in `src/domain.test.ts`; collides only with a rewrite of those two comments or of the `AI_FTS_KEYS` block.
 
-#### 3. Repair and version the FTS search indexes
+#### 2. Repair and version the FTS search indexes
 
 - **diff-id:** `13a22ee251 (c1b5b79d) / 1152abeccb (fe7c610)` · **area:** `store` · **upstream check:** gap (17% of added lines already in upstream tree)
 - **commits (2):**
@@ -2749,7 +2593,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`fts-search-index`](#fts-search-index) — also implemented in [UsefulSoftwareCo](#fork-usefulsoftwareco), [msutkowski](#fork-msutkowski)
 - **port-risk:** high — a 1147-line rewrite of `src/services/TelemetryStore.ts` that every other fork touching the store collides with; the `aiText` marker is derived from `AI_FTS_KEYS`, so it must land with entry 2's canonical-list comment context, and the new `src/services/searchIndexRepairWorker.ts` depends on Bun `Worker` + `config.otel.databasePath` being importable from the store.
 
-#### 4. Drop the redundant span-attribute (trace_id, span_id) index
+#### 3. Drop the redundant span-attribute (trace_id, span_id) index
 
 - **diff-id:** `9cc64f2a3a` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (2):**
@@ -2762,7 +2606,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`attribute-index`](#attribute-index) — also implemented in [aryasaatvik](#fork-aryasaatvik)
 - **port-risk:** low — one line inside the `db.exec` schema block of `src/services/TelemetryStore.ts`; self-contained, though that block is rewritten wholesale by entry 3's lineage and any store schema change must keep the `DROP` ordering after the table creation.
 
-#### 5. Drop the redundant log-attribute (log_id) index
+#### 4. Drop the redundant log-attribute (log_id) index
 
 - **diff-id:** `cd6620aff3` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (2):**
@@ -2775,7 +2619,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`attribute-index`](#attribute-index) — also implemented in [aryasaatvik](#fork-aryasaatvik)
 - **port-risk:** low — one line in the `src/services/TelemetryStore.ts` schema block, adjacent to entry 4's line; self-contained, same schema-block caveat.
 
-#### 6. Merge origin/main (beta-66) into ai-search-key-alias-main
+#### 5. Merge origin/main (beta-66) into ai-search-key-alias-main
 
 - **diff-id:** `EMPTY` · **area:** `deps` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -2786,7 +2630,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entry 1 directly.
 
-#### 7. Merge ai-search-key-alias-main into search-index-repair-main
+#### 6. Merge ai-search-key-alias-main into search-index-repair-main
 
 - **diff-id:** `EMPTY` · **area:** `store` · **upstream check:** likely-present (100% of added lines already in upstream tree)
 - **commits (1):**
@@ -2797,7 +2641,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entries 1-3.
 
-#### 8. Merge search-index-repair-main into drop-span-attribute-index-main
+#### 7. Merge search-index-repair-main into drop-span-attribute-index-main
 
 - **diff-id:** `EMPTY` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -2808,7 +2652,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entries 1-4.
 
-#### 9. Merge drop-span branch into kayden/drop-log-attribute-index-main
+#### 8. Merge drop-span branch into kayden/drop-log-attribute-index-main
 
 - **diff-id:** `EMPTY` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -2819,7 +2663,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `merge/upstream-sync`
 - **port-risk:** low — no content; port entries 1-5.
 
-#### 10. Merge PR #8 (drop log attribute index) onto the fork mainline
+#### 9. Merge PR #8 (drop log attribute index) onto the fork mainline
 
 - **diff-id:** `EMPTY` · **area:** `store` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -2837,7 +2681,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/PepijnSenders/motel
 - created 2026-07-04 · last push 2026-07-04
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `query`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2874,8 +2718,8 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/phall1/motel
 - created 2026-04-22 · last push 2026-06-03
 - unique commits vs upstream `3118621`: **7**
-- logical changes: **7**
-- areas: `deps`, `ingest`, `platform`, `search`, `store`
+- changes to port: **5** · removed as already implemented: **2**
+- areas: `ingest`, `platform`, `search`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
@@ -2893,31 +2737,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `ingest/status-codes`
 - **port-risk:** high — the commit is cut from v0.2.5 era `src/localServer.ts` (branch `better-500-errors-on-ingest` is 13 commits behind `3118621`); upstream handlers now go through `parseListParams`/`readOtlpBody`/`respondRaw` and already accept protobuf, so only the 415/400 classification survives and it has to be re-expressed around `readOtlpBody`.
 
-#### 2. Decode OTLP protobuf bodies on ingest
-
-- **diff-id:** `21e783fada` · **area:** `ingest` · **upstream check:** gap (15% of added lines already in upstream tree)
-- **commits (1):**
-  - `b07e851d707ee0f8b62707dd1b33857a31588375` · 2026-04-23 · Add OTLP protobuf ingest support · [diff](https://github.com/phall1/motel/commit/b07e851d707ee0f8b62707dd1b33857a31588375)
-- **implements:** Adds `src/otlpProtobuf.ts` (`decodeTraceProtobuf` / `decodeLogProtobuf` over `@opentelemetry/otlp-transformer`'s generated `root`, using `toObject(..., { bytes: Array, longs: String })` then `normalizeProtobufJson` to turn `traceId`/`spanId`/`parentSpanId` byte arrays into hex and `bytesValue` into base64, i.e. protobuf-JSON shape). `src/localServer.ts` gains `isProtobufContentType` (`application/x-protobuf` | `application/protobuf`) and `otlpRequestBody`, which reads `arrayBuffer` for protobuf and `request.json` otherwise; both ingest handlers use it. Adds the `@opentelemetry/otlp-transformer@0.214.0` dependency and updates README, `skills/motel-debug/SKILL.md`, `src/httpApi.ts` descriptions and `src/instructions.ts`. `src/otlpProtobuf.test.ts` round-trips an encoded trace and log request.
-- **solves:** Exporters that default to OTLP/HTTP protobuf (the OTel spec default for the Go/Java/Collector paths) were rejected by the JSON-only ingest endpoint.
-- **candidates:** `otlp-protobuf` `otlp-json-normalization`
-- **labels:** `ingest/protobuf`
-- **Overlap:** [`otlp-protobuf`](#otlp-protobuf) — also implemented in [Actabl](#fork-actabl), [DomiR](#fork-domir), [sms-swe](#fork-sms-swe)
-- **port-risk:** high — upstream `main` already ships `src/otlpProtobuf.ts` (`decodeProtobufTraces` / `decodeProtobufLogs`, `bytes: String`) plus `readOtlpBody` in `src/localServer.ts`; this is a parallel implementation of an already-landed capability and only its hex/base64 choice differs, so porting means reconciling two modules rather than applying this one.
-
-#### 3. Support Effect beta 66 service access
-
-- **diff-id:** `6aa1416bae` · **area:** `deps` · **upstream check:** likely-present (51% of added lines already in upstream tree)
-- **commits (1):**
-  - `a300751b97336a53467877fc6f8737e52eb32a6a` · 2026-05-15 · fix(effect): support beta 66 service access · [diff](https://github.com/phall1/motel/commit/a300751b97336a53467877fc6f8737e52eb32a6a)
-- **implements:** Pins `effect`, `@effect/atom-react` and `@effect/opentelemetry` to `4.0.0-beta.66` and `@effect/platform-bun` to `4.0.0-beta.66` in `package.json`, `web/package.json` and `bun.lock` (was `^4.0.0-beta.49` / beta.50, now exact). Mechanically rewrites every `Effect.flatMap(Service.asEffect(), f)` to `Effect.flatMap(Service, f)` across `src/localServer.ts`, `src/cli.ts`, `src/ui/loaders.ts`, `src/ui/aiState.ts`, `src/telemetry.test.ts`, `scripts/bench-*.ts` and the two `*.repro.seed.ts` files.
-- **solves:** beta.66 removed `Context.Service#asEffect`, so the pinned beta.66 packages would not typecheck or run until the service references were updated.
-- **candidates:** `effect-upgrade` `effect-service-access`
-- **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [timothy-taylor](#fork-timothy-taylor)
-- **port-risk:** high — upstream `main` is already on `4.0.0-beta.90` and carries zero `.asEffect()` call sites, so this is a version downgrade plus a no-op rewrite, not a port.
-
-#### 4. Support OTel GenAI semconv in AI call queries
+#### 2. Support OTel GenAI semconv in AI call queries
 
 - **diff-id:** `fe780b3ff6` · **area:** `store` · **upstream check:** gap (1% of added lines already in upstream tree)
 - **commits (1):**
@@ -2929,7 +2749,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`ai-call-detection`](#ai-call-detection) — also implemented in [julianarchila](#fork-julianarchila)
 - **port-risk:** high — `src/services/TelemetryStore.ts` is the fork's most-diverged file relative to upstream (which kept `AI_ATTR_MAP` at `main:src/domain.ts:121` and still filters on `operation_name LIKE 'ai.%'`), so this needs a careful re-apply rather than a cherry-pick.
 
-#### 5. Fix clipboard, ID-scoped log lookback and severity fallback
+#### 3. Fix clipboard, ID-scoped log lookback and severity fallback
 
 - **diff-id:** `0af84abaa8` · **area:** `platform` · **upstream check:** gap (10% of added lines already in upstream tree)
 - **commits (1):**
@@ -2941,7 +2761,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`log-severity`](#log-severity) — also implemented in [endalk200](#fork-endalk200)
 - **port-risk:** medium — `src/ui/format.ts` and `src/otlp.ts` are still near-identical upstream, but the log handlers were refactored into `loadLogsPage(params, filters)` + `parseListParams`, so part (b) needs re-siting while (a) and (c) apply almost verbatim.
 
-#### 6. Add duration filter and sort to span search
+#### 4. Add duration filter and sort to span search
 
 - **diff-id:** `b8b589533f` · **area:** `search` · **upstream check:** check (36% of added lines already in upstream tree)
 - **commits (1):**
@@ -2952,7 +2772,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `query/span-filters`
 - **port-risk:** medium — the store predicate/ORDER BY change is small, but upstream now decodes span query params through `src/httpListPolicy.ts` (`parseListParams`, `SPAN_LIST`), a file this commit predates, so the new params and their OpenAPI annotations have to move there.
 
-#### 7. Accept gzip-compressed OTLP bodies
+#### 5. Accept gzip-compressed OTLP bodies
 
 - **diff-id:** `637ac6d17d` · **area:** `ingest` · **upstream check:** gap (0% of added lines already in upstream tree)
 - **commits (1):**
@@ -2971,25 +2791,13 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/sms-swe/motel
 - created 2026-04-24 · last push 2026-04-24
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
-- areas: `ingest`
+- changes to port: **0** · removed as already implemented: **1**
+- areas: 
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
 
 ---
-
-#### 1. Accept OTLP protobuf bodies on the ingest endpoints
-
-- **diff-id:** `21e783fada` · **area:** `ingest` · **upstream check:** gap (15% of added lines already in upstream tree)
-- **commits (1):**
-  - `06663d3955adad5e28758a9bd8f37ffdcbc46386` · 2026-04-23 · Add OTLP protobuf ingest support · [diff](https://github.com/sms-swe/motel/commit/06663d3955adad5e28758a9bd8f37ffdcbc46386)
-- **implements:** Adds `src/otlpProtobuf.ts` exporting `decodeTraceProtobuf` / `decodeLogProtobuf`, which run the generated `ExportTraceServiceRequest` / `ExportLogsServiceRequest` descriptors from `@opentelemetry/otlp-transformer/build/esm/generated/root.js` through `decode` + `toObject({ bytes: Array, longs: String })`, then pass the result through a recursive `normalizeProtobufJson` that hex-encodes `traceId`/`spanId`/`parentSpanId` byte arrays and base64-encodes `bytesValue` arrays into protobuf-JSON shape. `src/localServer.ts` gains `isProtobufContentType` (matches `application/x-protobuf` and `application/protobuf`, ignoring parameters/case), an `OtlpHttpRequest` type and `otlpRequestBody()`, and the `ingestTraces` / `ingestLogs` `handleRaw` handlers now call `otlpRequestBody(request, decodeTrace|LogProtobuf)` instead of `request.json`. Pins `@opentelemetry/otlp-transformer` at `0.214.0` in `package.json`/`bun.lock`, updates the OpenAPI descriptions in `src/httpApi.ts`, and documents the second content type in `README.md`, `src/instructions.ts` and `skills/motel-debug/SKILL.md`. `src/otlpProtobuf.test.ts` encodes a trace and a log request with the generated encoders and asserts hex ids, string longs and base64 `bytesValue`.
-- **solves:** OTLP/HTTP exporters that emit `Content-Type: application/x-protobuf` (the default for several OTel SDK HTTP exporters) were fed through `request.json` and failed to ingest on `/v1/traces` and `/v1/logs`; the endpoint now dispatches on content type and accepts both protobuf-JSON and binary protobuf.
-- **candidates:** `otlp-protobuf` `content-type-dispatch` `otlp-json-normalization`
-- **labels:** `ingest/protobuf`
-- **Overlap:** [`otlp-protobuf`](#otlp-protobuf) — also implemented in [Actabl](#fork-actabl), [DomiR](#fork-domir), [phall1](#fork-phall1)
-- **port-risk:** medium — rewrites the ingest handlers in `src/localServer.ts` and adds a hard-pinned `@opentelemetry/otlp-transformer` dep in `package.json`/`bun.lock`, and upstream `3118621` already ships this capability as `decodeProtobufTraces`/`decodeProtobufLogs` + `readOtlpBody` (landed in `d449ac3`), so a port would replace that implementation rather than add to it.
 
 <a id="fork-stephanschubert"></a>
 
@@ -2998,25 +2806,13 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/stephanschubert/motel
 - created 2026-07-14 · last push 2026-07-14
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
-- areas: `tui`
+- changes to port: **0** · removed as already implemented: **1**
+- areas: 
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
 
 ---
-
-#### 1. Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service
-
-- **diff-id:** `599a0df2f7` · **area:** `tui` · **upstream check:** likely-present (75% of added lines already in upstream tree)
-- **commits (1):**
-  - `aedc8ee644dca0a65f87aa3077017469fb14e9a9` · 2026-07-14 · Let explicit MOTEL_OTEL_SERVICE_NAME override the remembered TUI service · [diff](https://github.com/stephanschubert/motel/commit/aedc8ee644dca0a65f87aa3077017469fb14e9a9)
-- **implements:** Adds `explicitServiceName` to `src/config.ts` (`process.env.MOTEL_OTEL_SERVICE_NAME?.trim() || null`, `null` for unset or blank) and reuses it for `config.otel.serviceName`, so the default `"motel-otel-tui"` only fills in afterwards. `src/ui/atoms.ts` reorders the `selectedTraceServiceAtom` initializer from `readLastService() ?? config.otel.serviceName` to `explicitServiceName ?? readLastService() ?? config.otel.serviceName`. `AGENTS.md` documents the new precedence in the `MOTEL_OTEL_SERVICE_NAME` env-var line.
-- **solves:** Closes the gap where `last-service.txt` written by `readLastService()`/`writeLastService()` overrode a service the user named explicitly on the command line for that run, so `MOTEL_OTEL_SERVICE_NAME=foo bun run dev` opened on whatever service was last browsed.
-- **candidates:** `explicit-service-name-precedence` `tui-service-selection` `env-override` `last-service-persistence`
-- **labels:** `ui/service-selection`
-- **Overlap:** [`tui`](#tui) — also implemented in [tim-smart](#fork-tim-smart)
-- **port-risk:** low — self-contained in `src/config.ts` and `src/ui/atoms.ts` (plus one AGENTS.md line), but ALREADY UPSTREAM: `yriveiro/motel` @ `3118621` carries the identical mechanism from upstream commit `210a301` ("fix(tui): prioritize an explicitly requested service"), which also adds `src/ui/serviceSelection.test.ts`; this fork commit (2026-07-14, based on the fork's `Release 0.2.6` parent `c49ab0f`) predates it and differs only in comment wording and in having no regression tests. Nothing left to port.
 
 <a id="fork-tim-smart"></a>
 
@@ -3025,39 +2821,15 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/tim-smart/motel
 - created 2026-04-20 · last push 2026-04-23
 - unique commits vs upstream `3118621`: **7**
-- logical changes: **7**
-- areas: `ingest`, `platform`, `query`, `tui`
+- changes to port: **5** · removed as already implemented: **2**
+- areas: `platform`, `query`, `tui`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
 
 ---
 
-#### 1. Recreate the ingest RPC client per acquisition via RcRef
-
-- **diff-id:** `57b1ef4cae` · **area:** `ingest` · **upstream check:** gap (6% of added lines already in upstream tree)
-- **commits (1):**
-  - `ad53592429936f2faa53e1e165d355c8ebaa6475` · 2026-04-20 · fix ingest client scoping · [diff](https://github.com/tim-smart/motel/commit/ad53592429936f2faa53e1e165d355c8ebaa6475)
-- **implements:** Rewrites `AsyncIngestLive` in `src/services/AsyncIngest.ts` to wrap `RpcClient.make(IngestRpcs)` in `RcRef.make({ acquire, idleTimeToLive: Duration.minutes(5) })`, where acquire does `Layer.build(WorkerProtocol)` (BunWorker running `telemetryWorker.ts` over msgpack RPC) and provides that context to the client; `ingestTraces`/`ingestLogs` go through `RcRef.get(...)` + `Effect.scoped` instead of the old `Effect.cached` client created via `Effect.provide(WorkerProtocol)`. The same commit drops `Effect.fn("DaemonManager.*")()` wrappers in `src/daemon.ts` for `Effect.tryPromise(...).pipe(Effect.withSpan(...))`, adds `prettier` + `.prettierrc.json` (`semi: false`, `useTabs: true`), gitignores `.direnv`, and bumps `effect`, `@effect/atom-react`, `@effect/opentelemetry`, `@effect/platform-bun` from 4.0.0-beta.49 to 4.0.0-beta.52.
-- **solves:** The cached client outlived the worker scope: the layer supplied by `Effect.provide(WorkerProtocol)` inside `Effect.cached` was finalized once the first acquisition completed, so a later ingest call held a client whose worker was gone. RcRef keeps the worker alive across calls and releases it after 5 idle minutes.
-- **candidates:** `ingest-rpc-client` `async-ingest-worker` `effect-beta-52` `prettier-tooling` `daemon-span-naming`
-- **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [Actabl](#fork-actabl), [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik](#fork-aryasaatvik), [chiefnoah](#fork-chiefnoah), [hynj](#fork-hynj)
-- **port-risk:** medium — collides in `src/services/AsyncIngest.ts` and `src/daemon.ts`, and the bundled effect beta.49→beta.52 bump in `package.json`/`bun.lock` conflicts with any other dependency work.
-
-#### 2. Hold the ingest worker client in one scoped fiber
-
-- **diff-id:** `5e783175fc` · **area:** `ingest` · **upstream check:** gap (0% of added lines already in upstream tree)
-- **commits (1):**
-  - `40973ff29355c5efd84d3261ad8d20ea2576ef23` · 2026-04-20 · just use a fiber · [diff](https://github.com/tim-smart/motel/commit/40973ff29355c5efd84d3261ad8d20ea2576ef23)
-- **implements:** In `src/services/AsyncIngest.ts`, replaces the `RcRef`/`Duration` machinery from the previous commit with `Effect.forkScoped({ startImmediately: true })` over the `Layer.build(WorkerProtocol)` + `RpcClient.make(IngestRpcs)` body, and serves each request through `Fiber.join(client).pipe(Effect.flatMap(f))`. The worker protocol and client are now built exactly once, on layer construction, and torn down with the layer scope.
-- **solves:** Removes the lazy-acquire plus idle-TTL bookkeeping and the 5-minute stall/rebuild window; the daemon pays one worker spawn at startup and every ingest reuses the same live client fiber.
-- **candidates:** `ingest-rpc-client` `async-ingest-worker` `scoped-fiber`
-- **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [Actabl](#fork-actabl), [UsefulSoftwareCo](#fork-usefulsoftwareco), [aryasaatvik](#fork-aryasaatvik), [chiefnoah](#fork-chiefnoah), [hynj](#fork-hynj)
-- **port-risk:** low — self-contained rewrite of one `Layer.effect` body in `src/services/AsyncIngest.ts`; supersedes entry 1's RcRef approach, so port only the final shape.
-
-#### 3. Serve CORS headers from the local HTTP server
+#### 1. Serve CORS headers from the local HTTP server
 
 - **diff-id:** `882c2b2e22` · **area:** `query` · **upstream check:** gap (19% of added lines already in upstream tree)
 - **commits (1):**
@@ -3069,7 +2841,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`http-api-surface`](#http-api-surface) — also implemented in [hynj](#fork-hynj)
 - **port-risk:** medium — `src/localServer.ts` is the file every other HTTP-API change touches; the substantive change is one line, so it can be cherry-picked onto a different `ServerLive` body, but the dropped tracer middleware should be re-evaluated rather than copied.
 
-#### 4. Reformat the whole repo with prettier
+#### 2. Reformat the whole repo with prettier
 
 - **diff-id:** `5da100d0bf` · **area:** `platform` · **upstream check:** check (32% of added lines already in upstream tree)
 - **commits (1):**
@@ -3080,7 +2852,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `tooling/formatting`
 - **port-risk:** high — touches essentially every source file in `src/`, so it collides with any other port and should only be applied as the last step (or skipped and re-run locally with `prettier --write`).
 
-#### 5. Select the first service that actually has traces
+#### 3. Select the first service that actually has traces
 
 - **diff-id:** `acb4ae0659` · **area:** `tui` · **upstream check:** gap (15% of added lines already in upstream tree)
 - **commits (1):**
@@ -3089,10 +2861,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** An empty selection no longer lands on a service with no rows — the TUI polls every known service and settles on the first one with data, which fixes the "blank trace list until you switch services" case on a fresh database or a multi-service machine.
 - **candidates:** `service-auto-select` `tui-data-loading` `poll-until-data` `effect-observability-api`
 - **labels:** `ui/service-selection`
-- **Overlap:** [`tui`](#tui) — also implemented in [stephanschubert](#fork-stephanschubert)
 - **port-risk:** medium — the polling loop is in `src/ui/app/useTraceScreenData.ts` next to the atom wiring, and the same commit also edits `src/services/TelemetryStore.ts`, `src/services/TraceQueryService.ts`, `src/motelClient.ts` and `web/src/api.ts`; the web package bump to beta.52 is entangled with it.
 
-#### 6. Resolve services once in the HTTP API group builder
+#### 4. Resolve services once in the HTTP API group builder
 
 - **diff-id:** `1476023fa4` · **area:** `query` · **upstream check:** check (37% of added lines already in upstream tree)
 - **commits (1):**
@@ -3104,7 +2875,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **Overlap:** [`http-api-surface`](#http-api-surface) — also implemented in [hynj](#fork-hynj)
 - **port-risk:** medium — one file (`src/localServer.ts`) but it rewrites every handler body, so it conflicts with any other `localServer.ts` port; note the leftover commented-out helper block that entry 7 deletes.
 
-#### 7. Decode query params and errors through HttpApi schemas
+#### 5. Decode query params and errors through HttpApi schemas
 
 - **diff-id:** `ef8420e85b` · **area:** `query` · **upstream check:** gap (4% of added lines already in upstream tree)
 - **commits (1):**
@@ -3123,7 +2894,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/timothy-taylor/motel
 - created 2026-10-19 · last push 2026-11-12
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -3140,7 +2911,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Upstream v0.2.8 is pinned to a pre-release Effect beta, so the codebase is stuck on `effect/unstable/*` paths that the stable 4.x line renames or removes. This lands the whole tree on published `4.0.1`, including the two real behavioural fixes the beta hid: worker RPC values containing `Date`/`undefined` now pass through the JSON codec intact via `StructuredClone`, and MCP stdio advertises explicit protocol versions.
 - **candidates:** `effect-upgrade` `effect-stable-import-paths` `rpc-json-codec` `worker-rpc-serialization` `mcp-stdio-protocols` `tagged-error-rename`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood)
 - **port-risk:** medium — touches the shared seams `src/httpApi.ts`, `src/localServer.ts`, `src/mcp.ts`, `src/services/{ingestRpc,queryRpc,AsyncIngest,TelemetryQuery,telemetryWorker,telemetryQueryWorker}.ts`, `src/ui/{atoms,aiState}.ts`, `web/src/api.ts` and the three `web/src/pages/*.tsx` imports, so any local edit to those files collides; the commit applies cleanly onto upstream `3118621` otherwise.
 
 #### 2. Bump Effect 4.0.1 to 4.0.5
@@ -3152,7 +2923,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Picks up four patch releases of the stable 4.x line past the migration landing point, and widens the `@effect/atom-react` scheduler peer range to `<0.29.0`, which unblocks `scheduler ^0.27.0` without a peer warning.
 - **candidates:** `effect-upgrade` `dependency-bump` `lockfile-refresh`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood), [notkadez](#fork-notkadez), [phall1](#fork-phall1)
+- **Overlap:** [`effect-upgrade`](#effect-upgrade) — also implemented in [aryasaatvik](#fork-aryasaatvik), [fbehrens](#fork-fbehrens), [jyecusch](#fork-jyecusch), [maxandron](#fork-maxandron), [meeladdawood](#fork-meeladdawood)
 - **port-risk:** low — self-contained to `package.json`, `web/package.json` and `bun.lock`; depends on entry 1 having landed first, otherwise the lockfile and the `effect/unstable/*` imports disagree.
 
 <a id="fork-usefulsoftwareco"></a>
@@ -3162,7 +2933,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/UsefulSoftwareCo/motel
 - created 2026-06-12 · last push 2026-11-12
 - unique commits vs upstream `3118621`: **35**
-- logical changes: **26**
+- changes to port: **26** · removed as already implemented: **0**
 - areas: `ingest`, `platform`, `query`, `release`, `store`, `tests`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -3237,7 +3008,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** A cancelled or invalid ingest request (client disconnect, malformed export) killed the ingest/query worker for every later request, so one bad caller could stall the collector until it respawned.
 - **candidates:** `ingest-cancellation` `worker-rpc-client` `scope-invalidation`
 - **labels:** `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [Actabl](#fork-actabl), [aryasaatvik](#fork-aryasaatvik), [chiefnoah](#fork-chiefnoah), [hynj](#fork-hynj), [tim-smart](#fork-tim-smart)
+- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [aryasaatvik](#fork-aryasaatvik), [hynj](#fork-hynj)
 - **port-risk:** medium — `src/services/AsyncIngestBun.ts` and `src/services/TelemetryQuery.ts`; both were introduced by the workerd refactor, so it lands on top of entry 3.
 
 #### 7. Verify cancelled ingestion preserves concurrent writes
@@ -3249,7 +3020,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Pins that a cancelled request does not kill the shared ingest worker or block other callers' writes, and leaves a reusable real-collector fixture for transport integration tests.
 - **candidates:** `ingest-cancellation` `collector-fixtures` `concurrent-writes`
 - **labels:** `test/coverage` `ingest/worker-lifetime`
-- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [Actabl](#fork-actabl), [aryasaatvik](#fork-aryasaatvik), [chiefnoah](#fork-chiefnoah), [hynj](#fork-hynj), [tim-smart](#fork-tim-smart)
+- **Overlap:** [`async-ingest-worker`](#async-ingest-worker) — also implemented in [aryasaatvik](#fork-aryasaatvik), [hynj](#fork-hynj)
 - **port-risk:** low — two new files; needs `ServerLive`/`localServer.ts` as it exists in the fork.
 
 #### 8. Bound collector memory, ingest queue and stored spans
@@ -3482,6 +3253,55 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **labels:** `ingest/queue-bound`
 - **port-risk:** high — changes store options and both ingest functions in `src/services/TelemetryStore.ts` plus most of the fork-only `src/workerd.ts`; depends on the whole `15d8fbd`→`5d94641`→`770fe2c` stack.
 
+<a id="removed"></a>
+## Removed as already implemented
+
+
+Baseline: `3118621`, which is both the upstream tip and the commit `yriveiro/motel` forked.
+An entry is removed only when the base tree already contains an equivalent implementation,
+or when the base has moved past the fork's approach. Everything else is kept, including
+changes the base partly covers — those list what is still missing under `still missing`.
+
+12 changes removed, 146 kept.
+
+| fork | change | commits | verdict | evidence | still missing from base |
+| --- | --- | --- | --- | --- | --- |
+| Actabl | Keep AsyncIngest worker in a dedicated child scope | `ed26859eb5` | implemented — the base already does this | src/services/AsyncIngest.ts:58-70 cachedInvalidateWithTTL + forkScoped + Scope.fork + buildWithScope | salvage: src/services/AsyncIngest.test.ts, the base has no AsyncIngest test at all |
+| Actabl | Decode OTLP trace and log exports from protobuf | `48019f5639` | implemented — the base already does this | src/otlpProtobuf.ts:31/:34 decoders, src/otlp.test.ts:37 covers both signals | salvage: src/otlpProtobuf.test.ts pins events, bytesValue->base64, kvlist/array values, parentSpanId and status.message, which the base's otlp.test.ts never asserts |
+| chiefnoah | Keep the ingest worker pool alive for the whole service lifetime | `b5c0029be0` | implemented — the base already does this | src/services/AsyncIngest.ts:59-65 Scope.fork child scope, plus :74/:78 error invalidation the diff lacks | none |
+| DomiR | Accept OTLP/HTTP protobuf ingest and normalize base64 IDs | `0df85ff68c` | implemented — the base already does this | src/otlpProtobuf.ts + src/otlp.ts:normalizeOtlpBinaryId (accepts hex, mixed-case, round-trip base64) | none |
+| femitubosun | Fix daemon spawn to resolve server entry from repo root | `01eb5299f8` | implemented — the base already does this | src/daemon.ts:108 resolves workdir, :385 `cwd: config.workdir` | none |
+| phall1 | Decode OTLP protobuf bodies on ingest | `b07e851d70` | implemented — the base already does this | src/localServer.ts:62/:71 plus src/otlpProtobuf.ts:31/:34 | salvage: protobuf is undocumented in base README, skills/motel-debug/SKILL.md:19, src/instructions.ts:10 and the two OpenAPI ingest descriptions; also carries otlpProtobuf.test.ts |
+| sms-swe | Accept OTLP protobuf bodies on the ingest endpoints | `06663d3955` | implemented — the base already does this | src/localServer.ts:62 readOtlpBody; exact duplicate of b07e851d by patch-id | salvage: same docs and otlpProtobuf.test.ts as b07e851d |
+| stephanschubert | Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service | `aedc8ee644` | implemented — the base already does this | src/config.ts:26 explicitServiceName; src/ui/atoms.ts:80 uses it first | none |
+| tim-smart | Hold the ingest worker client in one scoped fiber | `40973ff293` | implemented — the base already does this | src/services/AsyncIngest.ts:70 forkScoped getClient, :72/:76 flatMap(getClient) | none |
+| notkadez | Port Effect 4.0.0-beta.66 service-tag access | `00e107acfa` | superseded — the base moved past it | `git grep 'asEffect()' 3118621 -- src` returns nothing | none |
+| phall1 | Support Effect beta 66 service access | `a300751b97` | superseded — the base moved past it | `git grep 'asEffect()' 3118621 -- src` returns nothing | none |
+| tim-smart | Recreate the ingest RPC client per acquisition via RcRef | `ad53592429` | superseded — the base moved past it | src/services/AsyncIngest.ts:70 forkScoped getClient; no RcRef in base | salvage: prettier config + devDependency, .direnv ignore, Effect.fn -> Effect.withSpan in daemon.ts (base still has Effect.fn at :459/:468/:474) |
+
+### Kept despite partial overlap
+
+The base implements the headline, but the diff also carries work the base lacks.
+These stay in the catalog; the extra work is named so it is not lost when the port is done.
+
+| fork | change | commits | base already has | still missing from base |
+| --- | --- | --- | --- | --- |
+| Actabl | Negotiate protobuf vs JSON on OTLP HTTP ingest | `05c61ca1a8` | content-type negotiation is in the base, the response side is not | protobuf success/error response encoding, 415 for unknown media types, 400 for malformed bodies, exact media-type parsing |
+| endalk200 | Normalize log severity casing across store queries and web badges | `170809b325` | store-side NOCASE is in the base, the web badge normalization is not | web SeverityBadge still needs case normalization |
+| phall1 | Add duration filter and sort to span search | `dbe302d29a` | minDurationMs is already in the base; the duration sort is not | sort=duration_desc\|start_desc end to end (httpApi, localServer, mcp, motelClient, TelemetryStore) |
+
+### Salvage — work inside a removed change that the base lacks
+
+These changes are not port work, but their diff carries something real. Each line is a
+small standalone task, not a reason to port the whole commit.
+
+- **Actabl ed26859e** — src/services/AsyncIngest.test.ts, the base has no AsyncIngest test at all
+- **Actabl 48019f56** — src/otlpProtobuf.test.ts pins events, bytesValue->base64, kvlist/array values, parentSpanId and status.message, which the base's otlp.test.ts never asserts
+- **phall1 b07e851d** — protobuf is undocumented in base README, skills/motel-debug/SKILL.md:19, src/instructions.ts:10 and the two OpenAPI ingest descriptions; also carries otlpProtobuf.test.ts
+- **sms-swe 06663d39** — same docs and otlpProtobuf.test.ts as b07e851d
+- **tim-smart ad535924** — prettier config + devDependency, .direnv ignore, Effect.fn -> Effect.withSpan in daemon.ts (base still has Effect.fn at :459/:468/:474)
+
+
 <a id="port-backlog"></a>
 ## Port backlog
 
@@ -3518,12 +3338,15 @@ Skip: `notkadez`, `phall1` — both patch **beta.66** service-tag access, older 
 | --- | --- | --- |
 | [femitubosun](#fork-femitubosun) | `9a79d602` | gzip OTLP bodies, with a daemon-level test. [phall1](#fork-phall1) `634e074e` is the alternative — pick one, they collide in `readOtlpBody` |
 | [phall1](#fork-phall1) | `77a674e6` | Typed ingest statuses: 415 with a protocol hint, 400 on parse failure, 500 otherwise. Upstream returns an untyped failure |
-| [DomiR](#fork-domir) | `0df85ff6` | Base64 binary-ID tolerance. **Upstream already normalizes IDs** (`normalizeOtlpBinaryId`), so port only the base64 round-trip check and the mixed-case test if upstream's acceptance is narrower |
+| [DomiR](#fork-domir) | — | **removed** — the base already accepts hex, mixed case and round-trip base64 in `normalizeOtlpBinaryId` |
+| [Actabl](#fork-actabl) | `05c61ca1` | **kept as partial** — the base negotiates the request body, but the diff also encodes protobuf *responses* and returns 415 for unknown media types and 400 for malformed bodies |
 
 Do **not** port protobuf decoders: upstream `3118621` already ships `src/otlpProtobuf.ts`
 with `decodeProtobufTraces`/`decodeProtobufLogs` and content-type dispatch in
-`readOtlpBody`. The four forks that "add" it (Actabl `48019f56`, DomiR, phall1 `b07e851d`,
-sms-swe `06663d39`) are writing a second decoder against a tree that has one.
+`readOtlpBody`. Actabl `48019f56`, DomiR `0df85ff6`, phall1 `b07e851d` and sms-swe
+`06663d39` are second decoders against a tree that has one. What survives from them is
+documentation and decoder-level test coverage — see the salvage list in
+[removed.md](removed.md).
 
 ### 2. Size retention — three implementations of one problem
 
@@ -3586,18 +3409,17 @@ low-water acceptance tests, msutkowski's worker offload for the write path.
 | [julianarchila](#fork-julianarchila) | `3e7f8c65` | AI-call detection across GenAI semconv variants — upstream detects `gen_ai.*` already, so read both before choosing |
 | [tim-smart](#fork-tim-smart) | `f7ceb6aa` | CORS on the local HTTP server |
 
-### 7. Do not port — upstream already has it
+### 7. Do not port — already implemented at the fork point
 
-Verified in the `3118621` tree, not inferred:
+The authoritative list, with the base file:line evidence for each removal, is
+[removed.md](removed.md). Two examples of what it catches:
 
-| fork | commit | why |
-| --- | --- | --- |
-| stephanschubert | `aedc8ee6` | `explicitServiceName` precedence is already in `src/config.ts` and `src/ui/atoms.ts` (upstream `210a301`) |
-| endalk200 | `170809b3` | `severity_text = ? COLLATE NOCASE` and the nocase index are already in `TelemetryStore.ts` (upstream `1cd0065`) |
-| Actabl, DomiR, phall1, sms-swe | see §1 | protobuf ingest is already shipped: `src/otlpProtobuf.ts`, `readOtlpBody` |
-| notkadez, phall1 | `00e107ac`, `a300751b` | beta.66 service-tag access, and upstream is past it |
-| femitubosun | `01eb5299` | daemon spawn resolution superseded by upstream `5d50816` (`config.serverEntry`) |
-| phall1 | `dbe302d2` | `minDurationMs` already exists in `httpApi.ts`; only the sort half is new |
+- `stephanschubert aedc8ee6` and `femitubosun 01eb5299` are fully in the base.
+- `endalk200 170809b3` is **not** — the store half is, but the web badge still renders
+  severity raw, so it stays in the catalog as a partial.
+
+Anything a removed commit carries that the base does lack is listed there under
+*Salvage*, as a small standalone task.
 
 ### Evidence
 

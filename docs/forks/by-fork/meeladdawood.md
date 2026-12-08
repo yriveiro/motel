@@ -1,11 +1,11 @@
 # meeladdawood/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/meeladdawood/motel
 - created 2026-08-30 · last push 2026-08-30
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -22,6 +22,5 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Unblocks the codebase from the final Effect v4 pre-release line: `McpServer.layerStdio` in rc.112 requires an explicit protocol list, the `TaggedErrorClass` constructor was renamed to `TaggedError`, and `Schema.Unknown` no longer round-trips non-JSON values across the query worker RPC (previously Date/undefined results from `TelemetryQuery` calls would fail decoding).
 - **candidates:** `effect-upgrade` `mcp-protocol-negotiation` `schema-tagged-error-migration` `worker-rpc-schema-any`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [maxandron](./maxandron.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** medium — bumps `package.json`/`web/package.json`/`bun.lock` repo-wide and collides with every file still on beta.90 APIs beyond the three patched here (`src/mcp.ts`, `src/services/ingestRpc.ts`, `src/services/queryRpc.ts` are the minimum, not necessarily the full blast radius of a beta.90→rc.112 jump).
-

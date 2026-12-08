@@ -1,11 +1,11 @@
 # PepijnSenders/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/PepijnSenders/motel
 - created 2026-07-04 · last push 2026-07-04
 - unique commits vs upstream `3118621`: **2**
-- logical changes: **2**
+- changes to port: **2** · removed as already implemented: **0**
 - areas: `query`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -34,4 +34,3 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **candidates:** `spa-trace-permalinks` `trace-page-endpoint-removal` `static-spa-fallback` `permalink-routing`
 - **labels:** `ui/spa-deeplink`
 - **port-risk:** low — `git apply --check` is clean against upstream `3118621` (v0.2.8); only `src/httpApi.ts` and `src/localServer.ts`, and it is safe only because that version already has `HttpStaticServer` SPA fallback — on a branch without the static layer `/trace/:id` would become a plain 404.
-

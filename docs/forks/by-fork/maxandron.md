@@ -1,11 +1,11 @@
 # maxandron/motel — commit catalog
 
-[← catalog index](../README.md) · [overlaps](../overlaps.md)
+[← catalog index](../README.md) · [overlaps](../overlaps.md) · [removed ledger](../removed.md)
 
 - fork: https://github.com/maxandron/motel
 - created 2026-10-16 · last push 2026-10-16
 - unique commits vs upstream `3118621`: **1**
-- logical changes: **1**
+- changes to port: **1** · removed as already implemented: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -22,6 +22,5 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **solves:** Closes the gap between motel and a released Effect 4.0.x line — everything pinned at `4.0.0-beta.90` is otherwise frozen out of upstream fixes, and once the pre-release `unstable` namespace was dissolved, bumping any `@effect/*` package alone broke typecheck on removed module paths and on `RpcSerialization.layerMsgPack`, which the worker RPC boundary had been relying on for payload encoding.
 - **candidates:** `effect-upgrade` `effect-import-paths` `worker-rpc-serialization` `structured-clone-schema` `mcp-protocol-versions` `mcp-stderr-logging`
 - **labels:** `deps/effect-upgrade`
-- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [meeladdawood](./meeladdawood.md), [notkadez](./notkadez.md), [phall1](./phall1.md), [timothy-taylor](./timothy-taylor.md)
+- **Overlap:** [`effect-upgrade`](../overlaps.md#effect-upgrade) — also implemented in [aryasaatvik](./aryasaatvik.md), [fbehrens](./fbehrens.md), [jyecusch](./jyecusch.md), [meeladdawood](./meeladdawood.md), [timothy-taylor](./timothy-taylor.md)
 - **port-risk:** medium — the fork's parent is exactly `3118621` (upstream head) and the target tree is identical there, so the patch applies without conflict, but it spans 22 files over the whole Effect surface (`src/httpApi.ts`, `src/localServer.ts`, both RPC groups and all four worker layers, `src/mcp.ts`, `src/ui/atoms.ts`, `web/src/api.ts`, three web pages) plus both `package.json` files and `bun.lock`, and it is a beta→stable jump that must be re-verified with `bun run typecheck` and `bun run test` rather than cherry-picked blind; `src/services/ingestRpc.ts` imports `./workerSchema.ts` while `queryRpc.ts` imports `./workerSchema.js` (harmless under Bun, worth normalising on port).
-
