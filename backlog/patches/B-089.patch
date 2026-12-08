@@ -1,0 +1,251 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index b664034..715c72a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,22 +8,22 @@
+ - Start the background daemon only: `bun run daemon` (same as `motel start`)
+ - Stop the managed daemon: `bun run stop`
+ - Daemon status JSON: `bun run status`
+-- Restart daemon + relaunch TUI: `bun run restart`
++- Restart the managed daemon only: `bun run restart`
+ - Run the local server in the foreground (no daemon, no TUI): `bun run server`
+ - Run tests: `bun run test`
+-- Query services via CLI: `bun run cli services`
+-- Query traces via CLI: `bun run cli traces <service> [limit]`
+-- Query a span via CLI: `bun run cli span <span-id>`
+-- Query spans for one trace: `bun run cli trace-spans <trace-id>`
+-- Search spans via CLI: `bun run cli search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]`
+-- Search traces via CLI: `bun run cli search-traces <service> [operation] [attr.key=value ...]`
+-- Query trace stats via CLI: `bun run cli trace-stats <groupBy> <agg> [service] [attr.key=value ...]`
+-- Query logs via CLI: `bun run cli logs <service>`
+-- Search logs via CLI: `bun run cli search-logs <service> [body] [attr.key=value ...]`
+-- Query log stats via CLI: `bun run cli log-stats <groupBy> [service] [attr.key=value ...]`
+-- Query logs for one trace: `bun run cli trace-logs <trace-id>`
+-- Query logs for one span: `bun run cli span-logs <span-id>`
+-- Query facets via CLI: `bun run cli facets <traces|logs> <field>`
++- Query services via CLI: `motel services`
++- Query traces via CLI: `motel traces <service> [limit]`
++- Query a span via CLI: `motel span <span-id>`
++- Query spans for one trace: `motel trace-spans <trace-id>`
++- Search spans via CLI: `motel search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]`
++- Search traces via CLI: `motel search-traces [service] [operation] [attr.key=value ...]`
++- Query trace stats via CLI: `motel trace-stats <groupBy> <agg> [service] [attr.key=value ...]`
++- Query logs via CLI: `motel logs <service>`
++- Search logs via CLI: `motel search-logs [service] [body] [attr.key=value ...]`
++- Query log stats via CLI: `motel log-stats <groupBy> [service] [attr.key=value ...]`
++- Query logs for one trace: `motel trace-logs <trace-id>`
++- Query logs for one span: `motel span-logs <span-id>`
++- Query facets via CLI: `motel facets <traces|logs> <field>`
+ - Print Effect setup instructions: `bun run instructions`
+ - Build the web UI: `bun run web:build`
+ - Dev the web UI (with hot reload): `bun run web:dev`
+@@ -47,7 +47,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+ 
+ ## Verification
+ - The built-in verification step is `bun run typecheck`.
+-- For runtime verification, start the TUI or server once, then query `http://127.0.0.1:27686/api/services`, `http://127.0.0.1:27686/api/spans/<span-id>`, `http://127.0.0.1:27686/openapi.json`, and `bun run cli logs motel-otel-tui`.
++- For runtime verification, start the TUI or server once, then query `http://127.0.0.1:27686/api/services`, `http://127.0.0.1:27686/api/spans/<span-id>`, `http://127.0.0.1:27686/openapi.json`, and `motel logs motel-otel-tui`.
+ - For span-centric debugging, use `http://127.0.0.1:27686/api/spans/search?...`, `http://127.0.0.1:27686/api/spans/<span-id>/logs`, and `http://127.0.0.1:27686/api/traces/<trace-id>/spans`.
+ 
+ ## API Notes
+@@ -89,7 +89,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+   `src/ui/SpanDetail.tsx` below a header that owns the span identity.
+ - `src/ui/useKeyboardNav.ts` centralises the keyboard handlers and
+   cross-pane navigation state transitions.
+-- `src/cli.ts` exposes trace and log queries through a small local CLI wrapper.
++- `src/motel.ts` composes and runs the public Effect command tree; `src/cli.ts` exports typed telemetry query leaves and handlers.
+ - `src/runtime.ts` wires the Effect beta runtime and OTEL trace + log exporters.
+ - `src/localServer.ts` starts the local Bun OTLP/query server.
+ - `src/httpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
+diff --git a/package.json b/package.json
+index f01bbfa..20b2569 100644
+--- a/package.json
++++ b/package.json
+@@ -63,17 +63,17 @@
+     "server": "bun run src/motel.ts server",
+     "mcp": "bun run src/mcp.ts",
+     "test": "bun test",
+-    "cli": "bun run src/cli.ts",
+-    "instructions": "bun run src/cli.ts instructions",
+-    "services": "bun run src/cli.ts services",
+-    "logs": "bun run src/cli.ts logs",
+-    "trace-logs": "bun run src/cli.ts trace-logs",
+-    "span-logs": "bun run src/cli.ts span-logs",
+-    "span": "bun run src/cli.ts span",
+-    "trace-spans": "bun run src/cli.ts trace-spans",
+-    "search-spans": "bun run src/cli.ts search-spans",
+-    "trace-stats": "bun run src/cli.ts trace-stats",
+-    "log-stats": "bun run src/cli.ts log-stats",
++    "cli": "bun run src/motel.ts",
++    "instructions": "bun run src/motel.ts instructions",
++    "services": "bun run src/motel.ts services",
++    "logs": "bun run src/motel.ts logs",
++    "trace-logs": "bun run src/motel.ts trace-logs",
++    "span-logs": "bun run src/motel.ts span-logs",
++    "span": "bun run src/motel.ts span",
++    "trace-spans": "bun run src/motel.ts trace-spans",
++    "search-spans": "bun run src/motel.ts search-spans",
++    "trace-stats": "bun run src/motel.ts trace-stats",
++    "log-stats": "bun run src/motel.ts log-stats",
+     "web:dev": "bun run --cwd web dev",
+     "web:build": "bun run --cwd web build",
+     "story:chat": "bun run src/storybook/aiChatStory.tsx",
+diff --git a/src/motel.ts b/src/motel.ts
+index db750ff..f126da0 100755
+--- a/src/motel.ts
++++ b/src/motel.ts
+@@ -1,96 +1,72 @@
+ #!/usr/bin/env bun
+ 
+-import { Effect } from "effect"
++import { BunRuntime, BunServices } from "@effect/platform-bun"
++import { Console, Effect } from "effect"
++import { CliOutput, Command } from "effect/unstable/cli"
++import packageJson from "../package.json" with { type: "json" }
++import { queryCommands } from "./cli.js"
+ import { applyManagedDaemonEnv, ensureManagedDaemon, getManagedDaemonStatus, stopManagedDaemon } from "./daemon.js"
+ 
+-const [command, ...args] = process.argv.slice(2)
++const json = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
+ 
+-const run = <A>(effect: Effect.Effect<A, Error>) => Effect.runPromise(effect)
++const tui = Command.make("tui", {}, () =>
++	Effect.gen(function*() {
++		yield* applyManagedDaemonEnv
++		yield* Effect.promise(() => import("./index.js"))
++	}),
++).pipe(Command.withDescription("Launch the telemetry TUI"))
+ 
+-switch (command) {
+-case undefined:
+-case "tui":
+-case "ui": {
+-	await run(applyManagedDaemonEnv)
+-	await import("./index.js")
+-	break
+-}
++const daemon = Command.make("daemon", {}, () =>
++	ensureManagedDaemon.pipe(Effect.andThen(json)),
++).pipe(
++	Command.withAlias("start"),
++	Command.withDescription("Ensure the managed telemetry daemon is running"),
++)
+ 
+-case "daemon":
+-case "start": {
+-	const status = await run(ensureManagedDaemon)
+-	console.log(JSON.stringify(status, null, 2))
+-	break
+-}
++const status = Command.make("status", {}, () =>
++	getManagedDaemonStatus.pipe(Effect.andThen(json)),
++).pipe(Command.withDescription("Print managed daemon status"))
+ 
+-case "status": {
+-	const status = await run(getManagedDaemonStatus)
+-	console.log(JSON.stringify(status, null, 2))
+-	break
+-}
++const stop = Command.make("stop", {}, () =>
++	stopManagedDaemon.pipe(Effect.andThen(json)),
++).pipe(Command.withDescription("Stop the managed telemetry daemon"))
+ 
+-case "stop": {
+-	const status = await run(stopManagedDaemon)
+-	console.log(JSON.stringify(status, null, 2))
+-	break
+-}
++const restart = Command.make("restart", {}, () =>
++	Effect.gen(function*() {
++		yield* stopManagedDaemon
++		yield* ensureManagedDaemon.pipe(Effect.andThen(json))
++	}),
++).pipe(Command.withDescription("Restart only the managed telemetry daemon"))
+ 
+-case "restart": {
+-	// Stop any running managed daemon, then start a fresh one + launch the
+-	// TUI. Handy during local development when you've rebuilt the server
+-	// and want the TUI to reconnect to the new binary in one command.
+-	await run(stopManagedDaemon)
+-	await run(applyManagedDaemonEnv)
+-	await import("./index.js")
+-	break
+-}
++const server = Command.make("server", {}, () =>
++	Effect.gen(function*() {
++		yield* applyManagedDaemonEnv
++		yield* Effect.promise(() => import("./server.js"))
++	}),
++).pipe(Command.withDescription("Run the telemetry server in the foreground"))
+ 
+-case "server": {
+-	await run(applyManagedDaemonEnv)
+-	await import("./server.js")
+-	break
+-}
++const mcp = Command.make("mcp", {}, () =>
++	Effect.promise(() => import("./mcp.js")),
++).pipe(Command.withDescription("Run the Motel MCP server over stdio"))
+ 
+-case "mcp": {
+-	await import("./mcp.js")
+-	break
+-}
++const motel = Command.make("motel", {}, () =>
++	Effect.gen(function*() {
++		yield* applyManagedDaemonEnv
++		yield* Effect.promise(() => import("./index.js"))
++	}),
++).pipe(
++	Command.withDescription("Local OpenTelemetry ingest and inspection"),
++	Command.withSubcommands([tui, daemon, status, stop, restart, server, mcp, ...queryCommands]),
++)
+ 
+-case "help":
+-case "--help":
+-case "-h": {
+-	console.log(`Usage:
+-	motel
+-	motel tui
+-	motel daemon
+-	motel status
+-	motel stop
+-	motel restart
+-	motel server
+-	motel mcp
+-	motel services
+-	motel traces [service] [limit]
+-	motel trace <trace-id>
+-	motel span <span-id>
+-	motel trace-spans <trace-id>
+-	motel search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]
+-	motel search-traces [service] [operation] [attr.key=value ...]
+-	motel trace-stats <groupBy> <agg> [service] [attr.key=value ...]
+-	motel logs [service]
+-	motel search-logs [service] [body] [attr.key=value ...]
+-	motel log-stats <groupBy> [service] [attr.key=value ...]
+-	motel trace-logs <trace-id>
+-	motel span-logs <span-id>
+-	motel facets <traces|logs> <field>
+-	motel instructions
+-	motel endpoints`)
+-	break
+-}
++const defaultFormatter = CliOutput.defaultFormatter()
++const output = CliOutput.layer({
++	...defaultFormatter,
++	formatVersion: (_, version) => version,
++})
+ 
+-default: {
+-	await run(applyManagedDaemonEnv)
+-	process.argv = [process.argv[0]!, process.argv[1]!, command, ...args]
+-	await import("./cli.js")
+-	break
+-}
+-}
++Command.run(motel, { version: packageJson.version }).pipe(
++	Effect.provide(BunServices.layer),
++	Effect.provide(output),
++	BunRuntime.runMain,
++)

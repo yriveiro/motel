@@ -1,0 +1,193 @@
+diff --git a/src/httpApi.ts b/src/httpApi.ts
+index 27c2afd..3b911fc 100644
+--- a/src/httpApi.ts
++++ b/src/httpApi.ts
+@@ -226,13 +226,19 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						operation: Schema.optionalKey(Schema.String),
+ 						parentOperation: Schema.optionalKey(Schema.String),
+ 						status: Schema.optionalKey(TraceSpanStatus),
++						minDurationMs: Schema.optionalKey(Schema.Number).pipe(
++							Schema.annotateKey({ description: "Only return spans at least this many ms in duration." }),
++						),
++						sort: Schema.optionalKey(Schema.Literals(["duration_desc", "start_desc"])).pipe(
++							Schema.annotateKey({ description: "Sort order. duration_desc = slowest first; default start_desc = newest first." }),
++						),
+ 						lookback: LookbackParam,
+ 						limit: LimitParam,
+ 					},
+ 					success: PaginatedSpanList,
+ 				})
+ 					.annotate(OpenApi.Summary, "Search spans directly")
+-					.annotate(OpenApi.Description, "Search spans directly instead of root traces. Supports service, traceId, operation, parentOperation, status, lookback, limit, attr.<key>=<value> (exact match), and attrContains.<key>=<substring> (case-insensitive substring search inside attribute values) in the query string."),
++					.annotate(OpenApi.Description, "Search spans directly instead of root traces. Supports service, traceId, operation, parentOperation, status, minDurationMs, sort (duration_desc|start_desc), lookback, limit, attr.<key>=<value> (exact match), and attrContains.<key>=<substring> (case-insensitive substring search inside attribute values). Use minDurationMs + sort=duration_desc to find the slowest spans in a trace or service."),
+ 
+ 				HttpApiEndpoint.get("logs", "/api/logs", {
+ 					query: {
+diff --git a/src/localServer.ts b/src/localServer.ts
+index a2cfac1..e4b3a25 100644
+--- a/src/localServer.ts
++++ b/src/localServer.ts
+@@ -412,6 +412,10 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 					const attributeContainsFilters = attributeContainsFiltersFromQuery(url)
+ 					const limit = parseBoundedLimit(url.searchParams.get("limit"), SPAN_DEFAULT_LIMIT, SPAN_MAX_LIMIT)
+ 					const lookbackMinutes = parseBoundedLookbackMinutes(url.searchParams.get("lookback"), TRACE_DEFAULT_LOOKBACK, TRACE_MAX_LOOKBACK)
++					const minDurationRaw = url.searchParams.get("minDurationMs")
++					const minDurationMs = minDurationRaw != null && Number.isFinite(Number(minDurationRaw)) ? Number(minDurationRaw) : null
++					const sortParam = url.searchParams.get("sort")
++					const sort = sortParam === "duration_desc" || sortParam === "start_desc" ? sortParam : null
+ 					const data = yield* withTraceQuery((store) =>
+ 						store.searchSpans({
+ 							serviceName: url.searchParams.get("service"),
+@@ -419,6 +423,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 							operation: url.searchParams.get("operation"),
+ 							parentOperation: url.searchParams.get("parentOperation"),
+ 							status: (url.searchParams.get("status") as "ok" | "error" | null) ?? null,
++							minDurationMs,
++							sort,
+ 							attributeFilters,
+ 							attributeContainsFilters,
+ 							limit: limit + 1,
+diff --git a/src/mcp.ts b/src/mcp.ts
+index 28cd16e..ddc3337 100755
+--- a/src/mcp.ts
++++ b/src/mcp.ts
+@@ -160,6 +160,12 @@ const SearchSpansTool = Tool.make("motel_search_spans", {
+ 			Schema.String.annotate({ description: "Substring match on parent operation name." }),
+ 		),
+ 		status: Status,
++		minDurationMs: Schema.optional(
++			Schema.Number.annotate({ description: "Only return spans at least this many ms in duration — use to find slow spans." }),
++		),
++		sort: Schema.optional(
++			Schema.Literals(["duration_desc", "start_desc"]).annotate({ description: "Sort order. duration_desc = slowest first (pair with minDurationMs to triage latency); default start_desc = newest first." }),
++		),
+ 		attributes: Attributes,
+ 		attributeContains: AttributeContains,
+ 		lookback: Lookback,
+diff --git a/src/motelClient.ts b/src/motelClient.ts
+index 35843e8..ef434f0 100644
+--- a/src/motelClient.ts
++++ b/src/motelClient.ts
+@@ -56,6 +56,8 @@ export type SearchSpansInput = {
+ 	readonly operation?: string
+ 	readonly parentOperation?: string
+ 	readonly status?: "ok" | "error"
++	readonly minDurationMs?: number
++	readonly sort?: "duration_desc" | "start_desc"
+ 	readonly lookback?: string
+ 	readonly limit?: number
+ 	readonly attributes?: AttributeFilters
+@@ -219,6 +221,8 @@ export const MotelClientLive = Layer.effect(
+ 					operation: input.operation,
+ 					parentOperation: input.parentOperation,
+ 					status: input.status,
++					minDurationMs: input.minDurationMs,
++					sort: input.sort,
+ 					lookback: input.lookback,
+ 					limit: input.limit,
+ 				}, input.attributes, input.attributeContains),
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index 066819a..72112ae 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -79,6 +79,8 @@ interface SpanSearch {
+ 	readonly operation?: string | null
+ 	readonly parentOperation?: string | null
+ 	readonly status?: "ok" | "error" | null
++	readonly minDurationMs?: number | null
++	readonly sort?: "duration_desc" | "start_desc" | null
+ 	readonly lookbackMinutes?: number
+ 	readonly limit?: number
+ 	readonly attributeFilters?: Readonly<Record<string, string>>
+@@ -1478,6 +1480,10 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 					clauses.push("s.status = ?")
+ 					params.push(input.status)
+ 				}
++				if (input.minDurationMs != null) {
++					clauses.push("s.duration_ms >= ?")
++					params.push(input.minDurationMs)
++				}
+ 
+ 				const exactAttrMatch = buildExactAttributeMatchSubquery("span_attributes", ["trace_id", "span_id"], input.attributeFilters)
+ 				if (exactAttrMatch) {
+@@ -1491,11 +1497,15 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 					params.push(...containsAttrMatch.params)
+ 				}
+ 
++				// Order in the CANDIDATE query so the intended top-N survive the
++				// candidateLimit cap (e.g. for duration_desc, the slowest spans must
++				// not be dropped before we slice to `limit`).
++				const orderBy = input.sort === "duration_desc" ? "s.duration_ms DESC, s.start_time_ms DESC" : "s.start_time_ms DESC"
+ 				const rows = db.query(`
+ 					SELECT *
+ 					${fromSql}
+ 					WHERE ${clauses.join(" AND ")}
+-					ORDER BY s.start_time_ms DESC
++					ORDER BY ${orderBy}
+ 					LIMIT ?
+ 				`).all(...joinParams, ...params, candidateLimit) as SpanRow[]
+ 
+diff --git a/src/services/TraceQueryService.ts b/src/services/TraceQueryService.ts
+index 8eb151e..f0b66aa 100644
+--- a/src/services/TraceQueryService.ts
++++ b/src/services/TraceQueryService.ts
+@@ -16,7 +16,7 @@ export class TraceQueryService extends Context.Service<
+ 		readonly getSpan: (spanId: string) => Effect.Effect<SpanItem | null, Error>
+ 		readonly getAiCall: (spanId: string) => Effect.Effect<AiCallDetail | null, Error>
+ 		readonly listTraceSpans: (traceId: string) => Effect.Effect<readonly SpanItem[], Error>
+-		readonly searchSpans: (input: { readonly serviceName?: string | null; readonly traceId?: string | null; readonly operation?: string | null; readonly parentOperation?: string | null; readonly status?: "ok" | "error" | null; readonly lookbackMinutes?: number; readonly limit?: number; readonly attributeFilters?: Readonly<Record<string, string>>; readonly attributeContainsFilters?: Readonly<Record<string, string>> }) => Effect.Effect<readonly SpanItem[], Error>
++		readonly searchSpans: (input: { readonly serviceName?: string | null; readonly traceId?: string | null; readonly operation?: string | null; readonly parentOperation?: string | null; readonly status?: "ok" | "error" | null; readonly minDurationMs?: number | null; readonly sort?: "duration_desc" | "start_desc" | null; readonly lookbackMinutes?: number; readonly limit?: number; readonly attributeFilters?: Readonly<Record<string, string>>; readonly attributeContainsFilters?: Readonly<Record<string, string>> }) => Effect.Effect<readonly SpanItem[], Error>
+ 	}
+ >()("motel/TraceQueryService") {}
+ 
+diff --git a/src/telemetry.test.ts b/src/telemetry.test.ts
+index b9f2933..ffad0c5 100644
+--- a/src/telemetry.test.ts
++++ b/src/telemetry.test.ts
+@@ -852,4 +852,46 @@ describe("motel telemetry store", () => {
+ 		expect(motelOpenApiSpec.paths["/api/ai/calls/{spanId}"]).toBeDefined()
+ 		expect(motelOpenApiSpec.paths["/api/ai/stats"]).toBeDefined()
+ 	})
++
++	it("searches spans by minDurationMs and sorts slowest-first", async () => {
++		// Dedicated trace so it cannot perturb earlier count assertions.
++		const nowNanos = BigInt(Date.now()) * 1_000_000n
++		const ms = 1_000_000n
++		const span = (spanId: string, name: string, durMs: bigint) => ({
++			traceId: "spanperftrace000000000000000000a",
++			spanId,
++			name,
++			kind: 2,
++			startTimeUnixNano: String(nowNanos),
++			endTimeUnixNano: String(nowNanos + durMs * ms),
++			attributes: [],
++		})
++		await storeRuntime.runPromise(
++			Effect.flatMap(TelemetryStore, (store) =>
++				store.ingestTraces({
++					resourceSpans: [{
++						resource: { attributes: [{ key: "service.name", value: { stringValue: "spanperf" } }] },
++						scopeSpans: [{
++							scope: { name: "t" },
++							spans: [span("spanperffast0001", "fast", 10n), span("spanperfslow0001", "slow", 200n), span("spanperfmid00001", "mid", 50n)],
++						}],
++					}],
++				}),
++			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
++		)
++
++		const sorted = await storeRuntime.runPromise(
++			Effect.flatMap(TelemetryStore, (store) => store.searchSpans({ serviceName: "spanperf", sort: "duration_desc" })).pipe(
++				Effect.provideService(References.MinimumLogLevel, "None"),
++			),
++		)
++		expect(sorted.map((s) => s.span.operationName)).toEqual(["slow", "mid", "fast"])
++
++		const slowOnly = await storeRuntime.runPromise(
++			Effect.flatMap(TelemetryStore, (store) => store.searchSpans({ serviceName: "spanperf", minDurationMs: 100 })).pipe(
++				Effect.provideService(References.MinimumLogLevel, "None"),
++			),
++		)
++		expect(slowOnly.map((s) => s.span.operationName)).toEqual(["slow"])
++	})
+ })

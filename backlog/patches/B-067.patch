@@ -1,0 +1,1042 @@
+diff --git a/bun.lock b/bun.lock
+index ca70423..3dd9ffd 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -11,6 +11,7 @@
+         "@opentelemetry/api": "^1.9.0",
+         "@opentelemetry/exporter-logs-otlp-http": "^0.214.0",
+         "@opentelemetry/exporter-trace-otlp-http": "^0.211.0",
++        "@opentelemetry/otlp-transformer": "0.214.0",
+         "@opentelemetry/sdk-logs": "^0.214.0",
+         "@opentelemetry/sdk-node": "^0.214.0",
+         "@opentelemetry/sdk-trace-base": "^2.5.0",
+diff --git a/package.json b/package.json
+index 2bffbd5..ad2ea1e 100644
+--- a/package.json
++++ b/package.json
+@@ -88,6 +88,7 @@
+     "@opentelemetry/api": "^1.9.0",
+     "@opentelemetry/exporter-logs-otlp-http": "^0.214.0",
+     "@opentelemetry/exporter-trace-otlp-http": "^0.211.0",
++    "@opentelemetry/otlp-transformer": "0.214.0",
+     "@opentelemetry/sdk-logs": "^0.214.0",
+     "@opentelemetry/sdk-node": "^0.214.0",
+     "@opentelemetry/sdk-trace-base": "^2.5.0",
+diff --git a/src/App.tsx b/src/App.tsx
+index 38ab1a2..a81b43a 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -2,7 +2,8 @@ import { RGBA, TextAttributes } from "@opentui/core"
+ import { useAtom } from "@effect/atom-react"
+ import { useTerminalDimensions } from "@opentui/react"
+ import { useCallback, useEffect, useMemo, useRef } from "react"
+-import { formatTimestamp } from "./ui/format.ts"
++import { formatBytes, formatTimestamp } from "./ui/format.ts"
++import { loadDatabaseStats } from "./ui/loaders.ts"
+ import { Divider, FooterHints, HelpModal, PlainLine, SplitDivider, TextLine } from "./ui/primitives.tsx"
+ import { useAppLayout } from "./ui/app/useAppLayout.ts"
+ import { useTraceScreenData } from "./ui/app/useTraceScreenData.ts"
+@@ -16,6 +17,7 @@ import {
+ 	attrFacetStateAtom,
+ 	chatDetailChunkIdAtom,
+ 	chatDetailScrollOffsetAtom,
++	dbStatsAtom,
+ 	noticeAtom,
+ 	persistSelectedTheme,
+ 	selectedAttrIndexAtom,
+@@ -43,6 +45,7 @@ const buildHeaderModel = ({
+ 	autoRefresh,
+ 	fetchedAt,
+ 	status,
++	dbStats,
+ }: {
+ 	readonly headerFooterWidth: number
+ 	readonly selectedTraceService: string | null
+@@ -51,17 +54,24 @@ const buildHeaderModel = ({
+ 	readonly autoRefresh: boolean
+ 	readonly fetchedAt: Date | null
+ 	readonly status: string
++	readonly dbStats: { readonly effectiveBytes: number; readonly maxDbSizeMb: number } | null
+ }) => {
+ 	const serviceLabel = selectedTraceService ?? "none"
+ 	const autoLabel = autoRefresh ? "● live" : "○ paused"
+ 	const attrFilterLabel = activeAttrKey && activeAttrValue
+ 		? `  [${activeAttrKey}=${activeAttrValue.length > 20 ? `${activeAttrValue.slice(0, 19)}…` : activeAttrValue}]`
+ 		: ""
+-	const right = fetchedAt
++	// Show effective (post-freelist) size, not on-disk file size — the
++	// freelist headroom is what vacuum will reclaim anyway, so users
++	// care about the data footprint when deciding to reset.
++	const dbLabel = dbStats ? `db ${formatBytes(dbStats.effectiveBytes)}` : ""
++	const dbOverCap = dbStats !== null && dbStats.effectiveBytes > dbStats.maxDbSizeMb * 1024 * 1024
++	const timingRight = fetchedAt
+ 		? `${autoLabel}  ${formatTimestamp(fetchedAt)}`
+ 		: status === "loading"
+ 			? "loading traces..."
+ 			: ""
++	const right = dbLabel && timingRight ? `${dbLabel}  ${timingRight}` : (dbLabel || timingRight)
+ 	const leftLength = "MOTEL".length + SEPARATOR.length + serviceLabel.length + attrFilterLabel.length
+ 	const gap = Math.max(2, headerFooterWidth - leftLength - right.length)
+ 
+@@ -70,6 +80,9 @@ const buildHeaderModel = ({
+ 		attrFilterLabel,
+ 		right,
+ 		gap,
++		dbLabel,
++		dbOverCap,
++		timingRight,
+ 	} as const
+ }
+ 
+@@ -77,12 +90,17 @@ const AppHeader = ({
+ 	serviceLabel,
+ 	attrFilterLabel,
+ 	gap,
+-	right,
++	dbLabel,
++	dbOverCap,
++	timingRight,
+ }: {
+ 	readonly serviceLabel: string
+ 	readonly attrFilterLabel: string
+ 	readonly gap: number
+ 	readonly right: string
++	readonly dbLabel: string
++	readonly dbOverCap: boolean
++	readonly timingRight: string
+ }) => (
+ 	<box paddingLeft={1} paddingRight={1} flexDirection="column">
+ 		<TextLine>
+@@ -91,7 +109,9 @@ const AppHeader = ({
+ 			<span fg={colors.muted}>{serviceLabel}</span>
+ 			{attrFilterLabel ? <span fg={colors.accent} attributes={TextAttributes.BOLD}>{attrFilterLabel}</span> : null}
+ 			<span fg={colors.muted}>{" ".repeat(gap)}</span>
+-			<span fg={colors.muted} attributes={TextAttributes.BOLD}>{right}</span>
++			{dbLabel ? <span fg={dbOverCap ? colors.error : colors.muted} attributes={TextAttributes.BOLD}>{dbLabel}</span> : null}
++			{dbLabel && timingRight ? <span fg={colors.muted}>{"  "}</span> : null}
++			<span fg={colors.muted} attributes={TextAttributes.BOLD}>{timingRight}</span>
+ 		</TextLine>
+ 	</box>
+ )
+@@ -269,6 +289,22 @@ export const App = () => {
+ 		startupBenchMark("app_effects_committed")
+ 	}, [])
+ 
++	// DB-size indicator. Refreshes every 5s on its own cadence — the
++	// underlying queries are PRAGMA + COUNT(*), but they still hit the
++	// reader lock, so don't piggy-back on the per-tick trace refresh.
++	const [dbStats, setDbStats] = useAtom(dbStatsAtom)
++	useEffect(() => {
++		let cancelled = false
++		const tick = () => {
++			loadDatabaseStats()
++				.then((stats) => { if (!cancelled) setDbStats(stats) })
++				.catch(() => { /* daemon may be restarting; leave the last reading in place */ })
++		}
++		tick()
++		const handle = setInterval(tick, 5000)
++		return () => { cancelled = true; clearInterval(handle) }
++	}, [setDbStats])
++
+ 	const { spanNavActive } = useKeyboardNav({
+ 		selectedTrace,
+ 		filteredTraces,
+@@ -289,6 +325,7 @@ export const App = () => {
+ 		autoRefresh,
+ 		fetchedAt: traceState.fetchedAt,
+ 		status: traceState.status,
++		dbStats,
+ 	})
+ 
+ 	const selectTraceById = useCallback((traceId: string) => {
+diff --git a/src/daemon.ts b/src/daemon.ts
+index 318e80d..c3c0e4d 100644
+--- a/src/daemon.ts
++++ b/src/daemon.ts
+@@ -2,11 +2,10 @@ import * as fs from "node:fs"
+ import { promises as fsp } from "node:fs"
+ import * as path from "node:path"
+ import { Effect } from "effect"
++import { config } from "./config.js"
+ import { isAlive, listAliveEntries, motelStateDir, MOTEL_SERVICE_ID, MOTEL_VERSION, type RegistryEntry } from "./registry.js"
+ 
+ const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")
+-const DEFAULT_HOST = "127.0.0.1"
+-const DEFAULT_PORT = 27686
+ const START_TIMEOUT_MS = 30_000
+ const STOP_TIMEOUT_MS = 10_000
+ const LOCK_TIMEOUT_MS = 10_000
+@@ -102,8 +101,8 @@ const resolveConfig = (options: DaemonOptions = {}): DaemonConfig => {
+ 	const workdir = path.resolve(options.workdir ?? process.cwd())
+ 	const runtimeDir = path.resolve(options.runtimeDir ?? motelStateDir())
+ 	const databasePath = path.resolve(options.databasePath ?? path.join(runtimeDir, "telemetry.sqlite"))
+-	const host = options.host ?? DEFAULT_HOST
+-	const port = options.port ?? DEFAULT_PORT
++	const host = options.host ?? config.otel.host
++	const port = options.port ?? config.otel.port
+ 	return {
+ 		repoRoot,
+ 		serverEntry: path.join(repoRoot, "src/server.ts"),
+@@ -558,3 +557,30 @@ export const applyManagedDaemonEnv = Effect.suspend(() => createDaemonManager().
+ export const getManagedDaemonStatus = Effect.suspend(() => createDaemonManager().getStatus)
+ export const ensureManagedDaemon = Effect.suspend(() => createDaemonManager().ensure)
+ export const stopManagedDaemon = Effect.suspend(() => createDaemonManager().stop)
++
++/**
++ * Wipe the local telemetry SQLite database and restart the managed
++ * daemon on a fresh file. Used by `motel reset` when the DB has grown
++ * past what retention can keep up with (or just to start clean).
++ *
++ * Sequence: stop the daemon → delete `telemetry.sqlite` + `-wal` +
++ * `-shm` → start a fresh daemon. If the stop step fails (commonly: the
++ * daemon is wedged and ignoring SIGTERM), bail without deleting; the
++ * user needs to SIGKILL the wedged pid manually, otherwise the surviving
++ * process has the old DB mmap'd and a fresh start would race over the
++ * shared port.
++ */
++export const resetManagedDaemon = Effect.gen(function* () {
++	const manager = createDaemonManager()
++	const config = resolveConfig()
++	yield* manager.stop
++	yield* Effect.sync(() => {
++		for (const suffix of ["", "-wal", "-shm"]) {
++			try { fs.unlinkSync(`${config.databasePath}${suffix}`) } catch (error) {
++				const errno = error as NodeJS.ErrnoException
++				if (errno.code !== "ENOENT") throw error
++			}
++		}
++	})
++	return yield* manager.ensure
++})
+diff --git a/src/httpApi.ts b/src/httpApi.ts
+index 277408f..26a506f 100644
+--- a/src/httpApi.ts
++++ b/src/httpApi.ts
+@@ -28,6 +28,21 @@ const Health = Schema.Struct({
+ })
+ const IngestTraceResponse = Schema.Struct({ insertedSpans: Schema.Number })
+ const IngestLogResponse = Schema.Struct({ insertedLogs: Schema.Number })
++const DbStats = Schema.Struct({
++	databasePath: Schema.String,
++	fileBytes: Schema.Number,
++	walBytes: Schema.Number,
++	pageCount: Schema.Number,
++	freelistPages: Schema.Number,
++	pageSizeBytes: Schema.Number,
++	effectiveBytes: Schema.Number,
++	traceCount: Schema.Number,
++	spanCount: Schema.Number,
++	logCount: Schema.Number,
++	oldestTraceStartedAtMs: Schema.NullOr(Schema.Number),
++	retentionHours: Schema.Number,
++	maxDbSizeMb: Schema.Number,
++}).annotate({ identifier: "DbStats" })
+ const DocIndex = Schema.Struct({
+ 	docs: Schema.Array(Schema.Struct({
+ 		name: Schema.String.pipe(Schema.annotateKey({ description: "Document identifier used in the URL path" })),
+@@ -79,6 +94,10 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 					.annotate(OpenApi.Summary, "Health check and identity handshake")
+ 					.annotate(OpenApi.Description, "Returns liveness plus identity fields (pid, url, workdir, startedAt, version). Doubles as the MCP discovery handshake: clients compare the returned pid against a registry entry to detect stale registrations that now point at an impostor process on the same port."),
+ 
++				HttpApiEndpoint.get("dbStats", "/api/db-stats", { success: DbStats })
++					.annotate(OpenApi.Summary, "Database size and row counts")
++					.annotate(OpenApi.Description, "Returns on-disk file size, WAL size, SQLite page accounting, per-table row counts, and the configured retention/size caps. Use this to monitor whether vacuum is keeping up with ingest or whether retention should be tightened."),
++
+ 				HttpApiEndpoint.post("ingestTraces", "/v1/traces", {
+ 					payload: Schema.Unknown,
+ 					success: IngestTraceResponse,
+diff --git a/src/localServer.ts b/src/localServer.ts
+index bc274fe..f238a10 100644
+--- a/src/localServer.ts
++++ b/src/localServer.ts
+@@ -17,6 +17,7 @@ import { TelemetryStore, TelemetryStoreLive, TelemetryStoreReadonlyLive } from "
+ import { TraceQueryService, TraceQueryServiceLive } from "./services/TraceQueryService.js"
+ import type { LogItem, TraceItem, TraceSummaryItem } from "./domain.js"
+ import { lifecycleLabel } from "./ui/format.js"
++import { decodeLogsExportRequest, decodeTraceExportRequest, isGzipContentEncoding, isProtobufContentType, maybeGunzip } from "./otlpProto.js"
+ 
+ // Set by the RegistryLayer acquisition once the Bun socket has bound.
+ // Both /api/health and the registry entry read from here so they agree
+@@ -57,6 +58,35 @@ const respondRaw = <R>(effect: Effect.Effect<ReturnType<typeof jsonResponse>, un
+ 		onSuccess: (value) => value,
+ 	})
+ 
++type OtlpRequest = {
++	readonly headers: Record<string, string | undefined>
++	readonly arrayBuffer: Effect.Effect<ArrayBuffer, unknown>
++	readonly json: Effect.Effect<unknown, unknown>
++}
++
++/**
++ * Resolve an incoming OTLP/HTTP body to a JS payload, honoring both the
++ * content type (JSON vs protobuf) and `Content-Encoding: gzip`. Most
++ * non-JS exporters (Erlang/Elixir, the OTel Node SDK above ~1KB) gzip
++ * by default; without this, those requests fail with `Unexpected token`
++ * from `JSON.parse` or a protobuf decode error.
++ */
++const readOtlpBody = <A>(
++	request: OtlpRequest,
++	decodeProto: (bytes: Uint8Array) => A,
++): Effect.Effect<unknown, unknown> => {
++	const contentType = request.headers["content-type"]
++	const contentEncoding = request.headers["content-encoding"]
++	const readBytes = Effect.map(request.arrayBuffer, (buf) => maybeGunzip(new Uint8Array(buf), contentEncoding))
++	if (isProtobufContentType(contentType)) {
++		return Effect.map(readBytes, (bytes) => decodeProto(bytes) as unknown)
++	}
++	if (isGzipContentEncoding(contentEncoding)) {
++		return Effect.map(readBytes, (bytes) => JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown)
++	}
++	return request.json
++}
++
+ const parseLimit = (value: string | null, fallback: number) => parsePositiveInt(value ?? undefined, fallback)
+ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
+ const parseBoundedLimit = (value: string | null, fallback: number, max: number) => clamp(parseLimit(value, fallback), 1, max)
+@@ -278,7 +308,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 	(handlers) =>
+ 		handlers
+ 			.handleRaw("root", () =>
+-				Effect.succeed(textResponse("motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n")),
++				Effect.succeed(textResponse("motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/health\nGET /api/db-stats\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n")),
+ 			)
+ 			.handle("health", () =>
+ 				Effect.succeed({
+@@ -292,27 +322,32 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 					version: MOTEL_VERSION,
+ 				}),
+ 			)
++			.handle("dbStats", () => Effect.orDie(withTraceQuery((store) => store.databaseStats)))
+ 			// OTLP ingest is routed to the worker thread via AsyncIngest
+ 			// so the main event loop stays free during heavy SQLite writes.
+ 			// Everything else still uses the direct TelemetryStore — reads
+ 			// are fast enough that IPC overhead isn't worth paying.
+ 			.handleRaw("ingestTraces", ({ request }) =>
+ 				respondRaw(
+-					Effect.flatMap(request.json, (payload) =>
+-						Effect.map(
+-							Effect.flatMap(AsyncIngest.asEffect(), (ingest) => ingest.ingestTraces({ payload })),
+-							(result) => jsonResponse(result),
+-						),
++					Effect.flatMap(
++						readOtlpBody(request, decodeTraceExportRequest),
++						(payload) =>
++							Effect.map(
++								Effect.flatMap(AsyncIngest.asEffect(), (ingest) => ingest.ingestTraces({ payload: payload as never })),
++								(result) => jsonResponse(result),
++							),
+ 					),
+ 				),
+ 			)
+ 			.handleRaw("ingestLogs", ({ request }) =>
+ 				respondRaw(
+-					Effect.flatMap(request.json, (payload) =>
+-						Effect.map(
+-							Effect.flatMap(AsyncIngest.asEffect(), (ingest) => ingest.ingestLogs({ payload })),
+-							(result) => jsonResponse(result),
+-						),
++					Effect.flatMap(
++						readOtlpBody(request, decodeLogsExportRequest),
++						(payload) =>
++							Effect.map(
++								Effect.flatMap(AsyncIngest.asEffect(), (ingest) => ingest.ingestLogs({ payload: payload as never })),
++								(result) => jsonResponse(result),
++							),
+ 					),
+ 				),
+ 			)
+diff --git a/src/motel.importOrder.test.ts b/src/motel.importOrder.test.ts
+new file mode 100644
+index 0000000..6c0e04c
+--- /dev/null
++++ b/src/motel.importOrder.test.ts
+@@ -0,0 +1,33 @@
++/**
++ * Guards the load-bearing import order in `src/motel.ts`.
++ *
++ * `./registryEnvBootstrap.js` must run before anything that transitively
++ * imports `./config.js`, because `./config.js` snapshots
++ * `MOTEL_OTEL_BASE_URL` (and friends) into top-level consts at module
++ * evaluation. If a future edit slides another relative import above the
++ * bootstrap, URL helpers in the TUI silently revert to the default port
++ * and `o` / `O` / `c` start pointing at a port nothing is listening on.
++ *
++ * This is a static text check rather than a runtime smoke test on
++ * purpose: the failure mode is import ordering, which is decided at
++ * parse time and is faithfully reflected in the source text.
++ */
++import { describe, expect, test } from "bun:test"
++import { readFileSync } from "node:fs"
++import * as path from "node:path"
++
++const motelEntry = path.join(import.meta.dir, "motel.ts")
++
++const relativeImportLines = (source: string): string[] =>
++	source
++		.split("\n")
++		.filter((line) => /^\s*import\s+.*from\s+["']\.{1,2}\//.test(line) || /^\s*import\s+["']\.{1,2}\//.test(line))
++
++describe("motel.ts import order", () => {
++	test("./registryEnvBootstrap.js is the very first relative import", () => {
++		const source = readFileSync(motelEntry, "utf8")
++		const relImports = relativeImportLines(source)
++		expect(relImports.length).toBeGreaterThan(0)
++		expect(relImports[0]).toContain("./registryEnvBootstrap.js")
++	})
++})
+diff --git a/src/motel.ts b/src/motel.ts
+index db750ff..7369ac9 100755
+--- a/src/motel.ts
++++ b/src/motel.ts
+@@ -1,7 +1,13 @@
+ #!/usr/bin/env bun
+ 
++// MUST come before any import that transitively pulls in ./config.js
++// (e.g. ./daemon.js below). The bootstrap fills MOTEL_OTEL_* env from
++// the live daemon registry so URL helpers in the TUI point at the
++// actually-running daemon, not the default port.
++import "./registryEnvBootstrap.js"
++
+ import { Effect } from "effect"
+-import { applyManagedDaemonEnv, ensureManagedDaemon, getManagedDaemonStatus, stopManagedDaemon } from "./daemon.js"
++import { applyManagedDaemonEnv, ensureManagedDaemon, getManagedDaemonStatus, resetManagedDaemon, stopManagedDaemon } from "./daemon.js"
+ 
+ const [command, ...args] = process.argv.slice(2)
+ 
+@@ -35,6 +41,15 @@ case "stop": {
+ 	break
+ }
+ 
++case "reset": {
++	// Destructive: stops the daemon, deletes the SQLite database, and
++	// starts a fresh daemon. Useful when retention can't keep up or
++	// you just want to start clean.
++	const status = await run(resetManagedDaemon)
++	console.log(JSON.stringify(status, null, 2))
++	break
++}
++
+ case "restart": {
+ 	// Stop any running managed daemon, then start a fresh one + launch the
+ 	// TUI. Handy during local development when you've rebuilt the server
+@@ -66,6 +81,7 @@ case "-h": {
+ 	motel status
+ 	motel stop
+ 	motel restart
++	motel reset
+ 	motel server
+ 	motel mcp
+ 	motel services
+diff --git a/src/otlpProto.test.ts b/src/otlpProto.test.ts
+new file mode 100644
+index 0000000..df51535
+--- /dev/null
++++ b/src/otlpProto.test.ts
+@@ -0,0 +1,215 @@
++import { describe, expect, test } from "bun:test"
++import { gzipSync } from "node:zlib"
++import {
++	decodeLogsExportRequest,
++	decodeTraceExportRequest,
++	encodeLogsExportRequest,
++	encodeTraceExportRequest,
++	isGzipContentEncoding,
++	isProtobufContentType,
++	maybeGunzip,
++} from "./otlpProto.js"
++
++const TRACE_ID = Uint8Array.from([0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00])
++const SPAN_ID = Uint8Array.from([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11])
++const PARENT_SPAN_ID = Uint8Array.from([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08])
++
++const TRACE_ID_HEX = "112233445566778899aabbccddeeff00"
++const SPAN_ID_HEX = "aabbccddeeff0011"
++const PARENT_SPAN_ID_HEX = "0102030405060708"
++
++describe("decodeTraceExportRequest", () => {
++	test("roundtrips a span and normalizes byte IDs to hex strings", () => {
++		const bytes = encodeTraceExportRequest({
++			resourceSpans: [
++				{
++					resource: { attributes: [{ key: "service.name", value: { stringValue: "test-svc" } }] },
++					scopeSpans: [
++						{
++							scope: { name: "test-scope", version: "1.0" },
++							spans: [
++								{
++									traceId: TRACE_ID,
++									spanId: SPAN_ID,
++									parentSpanId: PARENT_SPAN_ID,
++									name: "GET /things",
++									kind: 2,
++									startTimeUnixNano: "1700000000000000000",
++									endTimeUnixNano: "1700000000010000000",
++								},
++							],
++						},
++					],
++				},
++			],
++		})
++
++		const decoded = decodeTraceExportRequest(bytes) as unknown as {
++			resourceSpans: Array<{ scopeSpans: Array<{ spans: Array<Record<string, unknown>> }> }>
++		}
++		const span = decoded.resourceSpans[0]!.scopeSpans[0]!.spans[0]!
++		expect(span.traceId).toBe(TRACE_ID_HEX)
++		expect(span.spanId).toBe(SPAN_ID_HEX)
++		expect(span.parentSpanId).toBe(PARENT_SPAN_ID_HEX)
++		expect(span.name).toBe("GET /things")
++		// 64-bit timestamps survive as lossless decimal strings.
++		expect(span.startTimeUnixNano).toBe("1700000000000000000")
++	})
++
++	test("normalizes nested link IDs to hex and bytesValue attributes to base64", () => {
++		const bytes = encodeTraceExportRequest({
++			resourceSpans: [
++				{
++					scopeSpans: [
++						{
++							spans: [
++								{
++									traceId: TRACE_ID,
++									spanId: SPAN_ID,
++									name: "with-link",
++									attributes: [{ key: "payload", value: { bytesValue: Uint8Array.from([0x01, 0x02, 0x03]) } }],
++									links: [{ traceId: TRACE_ID, spanId: PARENT_SPAN_ID }],
++								},
++							],
++						},
++					],
++				},
++			],
++		})
++
++		const decoded = decodeTraceExportRequest(bytes) as unknown as {
++			resourceSpans: Array<{
++				scopeSpans: Array<{
++					spans: Array<{
++						attributes: Array<{ value: { bytesValue: string } }>
++						links: Array<{ traceId: string; spanId: string }>
++					}>
++				}>
++			}>
++		}
++		const span = decoded.resourceSpans[0]!.scopeSpans[0]!.spans[0]!
++		expect(span.attributes[0]!.value.bytesValue).toBe(Buffer.from([0x01, 0x02, 0x03]).toString("base64"))
++		expect(span.links[0]!.traceId).toBe(TRACE_ID_HEX)
++		expect(span.links[0]!.spanId).toBe(PARENT_SPAN_ID_HEX)
++	})
++
++	test("strips parentSpanId when the wire value is absent", () => {
++		const bytes = encodeTraceExportRequest({
++			resourceSpans: [
++				{
++					scopeSpans: [
++						{
++							spans: [
++								{ traceId: TRACE_ID, spanId: SPAN_ID, name: "root" },
++							],
++						},
++					],
++				},
++			],
++		})
++
++		const decoded = decodeTraceExportRequest(bytes) as unknown as {
++			resourceSpans: Array<{ scopeSpans: Array<{ spans: Array<Record<string, unknown>> }> }>
++		}
++		const span = decoded.resourceSpans[0]!.scopeSpans[0]!.spans[0]!
++		expect("parentSpanId" in span).toBe(false)
++	})
++
++	test("drops spans missing traceId or spanId rather than emitting empty strings", () => {
++		// proto3 omits empty bytes on the wire, so the decoder sees these
++		// IDs as absent and the IDless spans should be filtered out.
++		const bytes = encodeTraceExportRequest({
++			resourceSpans: [
++				{
++					scopeSpans: [
++						{
++							spans: [
++								{ traceId: new Uint8Array(0), spanId: SPAN_ID, name: "bad-trace" },
++								{ traceId: TRACE_ID, spanId: new Uint8Array(0), name: "bad-span" },
++								{ traceId: TRACE_ID, spanId: SPAN_ID, name: "good" },
++							],
++						},
++					],
++				},
++			],
++		})
++
++		const decoded = decodeTraceExportRequest(bytes) as unknown as {
++			resourceSpans: Array<{ scopeSpans: Array<{ spans: Array<{ name: string }> }> }>
++		}
++		const spans = decoded.resourceSpans[0]!.scopeSpans[0]!.spans
++		expect(spans.map((s) => s.name)).toEqual(["good"])
++	})
++})
++
++describe("decodeLogsExportRequest", () => {
++	test("hexifies trace/span correlation IDs when present and omits them otherwise", () => {
++		const bytes = encodeLogsExportRequest({
++			resourceLogs: [
++				{
++					scopeLogs: [
++						{
++							logRecords: [
++								{ severityText: "INFO", body: { stringValue: "hello" }, traceId: TRACE_ID, spanId: SPAN_ID },
++								{ severityText: "INFO", body: { stringValue: "no-correlation" } },
++							],
++						},
++					],
++				},
++			],
++		})
++
++		const decoded = decodeLogsExportRequest(bytes) as unknown as {
++			resourceLogs: Array<{ scopeLogs: Array<{ logRecords: Array<Record<string, unknown>> }> }>
++		}
++		const [withIds, withoutIds] = decoded.resourceLogs[0]!.scopeLogs[0]!.logRecords
++		expect(withIds!.traceId).toBe(TRACE_ID_HEX)
++		expect(withIds!.spanId).toBe(SPAN_ID_HEX)
++		expect("traceId" in withoutIds!).toBe(false)
++		expect("spanId" in withoutIds!).toBe(false)
++	})
++})
++
++describe("content negotiation helpers", () => {
++	test("isProtobufContentType matches the two spelled OTLP variants", () => {
++		expect(isProtobufContentType("application/x-protobuf")).toBe(true)
++		expect(isProtobufContentType("application/protobuf")).toBe(true)
++		expect(isProtobufContentType("application/x-protobuf; charset=utf-8")).toBe(true)
++		expect(isProtobufContentType("application/json")).toBe(false)
++		expect(isProtobufContentType(undefined)).toBe(false)
++	})
++
++	test("isGzipContentEncoding recognizes gzip in single and comma-listed values", () => {
++		expect(isGzipContentEncoding("gzip")).toBe(true)
++		expect(isGzipContentEncoding("GZIP")).toBe(true)
++		expect(isGzipContentEncoding("gzip, br")).toBe(true)
++		expect(isGzipContentEncoding("identity")).toBe(false)
++		expect(isGzipContentEncoding(undefined)).toBe(false)
++	})
++
++	test("maybeGunzip decompresses gzipped bodies and passes plain bytes through", () => {
++		const plain = new TextEncoder().encode(JSON.stringify({ hello: "world" }))
++		const gzipped = new Uint8Array(gzipSync(plain))
++		const out = maybeGunzip(gzipped, "gzip")
++		expect(new TextDecoder().decode(out)).toBe('{"hello":"world"}')
++		const passthrough = maybeGunzip(plain, undefined)
++		expect(passthrough).toBe(plain)
++	})
++
++	test("a gzipped OTLP protobuf body roundtrips through maybeGunzip + decodeTraceExportRequest", () => {
++		const bytes = encodeTraceExportRequest({
++			resourceSpans: [
++				{
++					scopeSpans: [{ spans: [{ traceId: TRACE_ID, spanId: SPAN_ID, name: "compressed" }] }],
++				},
++			],
++		})
++		const gzipped = new Uint8Array(gzipSync(bytes))
++		const decoded = decodeTraceExportRequest(maybeGunzip(gzipped, "gzip")) as unknown as {
++			resourceSpans: Array<{ scopeSpans: Array<{ spans: Array<{ name: string; traceId: string }> }> }>
++		}
++		const span = decoded.resourceSpans[0]!.scopeSpans[0]!.spans[0]!
++		expect(span.name).toBe("compressed")
++		expect(span.traceId).toBe(TRACE_ID_HEX)
++	})
++})
+diff --git a/src/otlpProto.ts b/src/otlpProto.ts
+new file mode 100644
+index 0000000..ad6b542
+--- /dev/null
++++ b/src/otlpProto.ts
+@@ -0,0 +1,134 @@
++/**
++ * Decodes OTLP/HTTP protobuf bodies into the OTLP/JSON canonical shape
++ * that the rest of motel already speaks.
++ *
++ * We decode with the official OTLP descriptors shipped in
++ * `@opentelemetry/otlp-transformer` (the same generated protobufjs root
++ * the OTel SDK uses) instead of maintaining a parallel `.proto`. That
++ * tracks the spec automatically and skips a runtime `.proto` parse.
++ *
++ * `protobufjs.toObject` with `bytes: Array` emits every bytes field as a
++ * `number[]`. OTLP/JSON instead wants trace/span IDs as lowercase hex
++ * and `AnyValue.bytesValue` as base64, so `normalizeProtobufJson` walks
++ * the decoded tree and rewrites those fields by name — which also fixes
++ * the IDs nested inside span links, not just the top-level span IDs.
++ *
++ * Why protobuf at all: the Erlang `opentelemetry_exporter` (used by every
++ * Elixir/Erlang OTel app) only implements `http_protobuf` and `grpc`; its
++ * `http_json` branch returns `{error, unimplemented}`. Most non-JS SDKs
++ * default to protobuf too. Accepting it here is what lets motel ingest
++ * from those services without a sidecar collector.
++ */
++import { gunzipSync } from "node:zlib"
++// Deep import: the generated descriptors aren't re-exported from the
++// package root, so we reach into the build output and cast below.
++import root from "@opentelemetry/otlp-transformer/build/esm/generated/root.js"
++import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
++
++type ProtobufMessageType = {
++	decode: (bytes: Uint8Array) => unknown
++	create: (message: unknown) => unknown
++	encode: (message: unknown) => { finish: () => Uint8Array }
++	toObject: (message: unknown, options: { readonly bytes: ArrayConstructor; readonly longs: StringConstructor }) => unknown
++}
++
++const otlpRoot = root as unknown as {
++	readonly opentelemetry: {
++		readonly proto: {
++			readonly collector: {
++				readonly trace: { readonly v1: { readonly ExportTraceServiceRequest: ProtobufMessageType } }
++				readonly logs: { readonly v1: { readonly ExportLogsServiceRequest: ProtobufMessageType } }
++			}
++		}
++	}
++}
++
++const ExportTraceServiceRequest = otlpRoot.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest
++const ExportLogsServiceRequest = otlpRoot.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest
++
++// `longs: String` keeps 64-bit nanosecond timestamps lossless (OTLP/JSON
++// carries them as decimal strings); `bytes: Array` gives us number[] that
++// normalizeProtobufJson rewrites into the OTLP/JSON encodings below.
++const toObjectOptions = { bytes: Array, longs: String } as const
++
++const ID_FIELDS = new Set(["traceId", "spanId", "parentSpanId"])
++
++/**
++ * Rewrite the bytes fields of a `toObject` result in place to their
++ * OTLP/JSON encodings: trace/span correlation IDs to lowercase hex,
++ * opaque `AnyValue.bytesValue` payloads to base64. Keyed on field name
++ * so it applies uniformly however deeply nested (e.g. `Link.traceId`).
++ * Mutates the freshly-decoded tree rather than rebuilding it, since the
++ * objects are ours and this runs on the ingest hot path.
++ */
++const normalizeProtobufJson = (obj: Record<string, unknown>): Record<string, unknown> => {
++	for (const key of Object.keys(obj)) {
++		const value = obj[key]
++		if (Array.isArray(value)) {
++			if (ID_FIELDS.has(key)) obj[key] = Buffer.from(value as number[]).toString("hex")
++			else if (key === "bytesValue") obj[key] = Buffer.from(value as number[]).toString("base64")
++			else for (const entry of value) if (entry && typeof entry === "object") normalizeProtobufJson(entry as Record<string, unknown>)
++		} else if (value && typeof value === "object") {
++			normalizeProtobufJson(value as Record<string, unknown>)
++		}
++	}
++	return obj
++}
++
++const decodeRequest = (service: ProtobufMessageType, body: Uint8Array): Record<string, unknown> =>
++	normalizeProtobufJson(service.toObject(service.decode(body), toObjectOptions) as Record<string, unknown>)
++
++export const decodeTraceExportRequest = (body: Uint8Array): OtlpTraceExportRequest => {
++	const obj = decodeRequest(ExportTraceServiceRequest, body) as {
++		resourceSpans?: Array<{ scopeSpans?: Array<{ spans?: Array<Record<string, unknown>> }> }>
++	}
++	// Drop spans without a usable trace/span ID rather than letting a
++	// malformed exporter write IDless rows into the store. An explicitly
++	// empty bytes field decodes to "", so require a non-empty hex ID.
++	const hasId = (value: unknown): value is string => typeof value === "string" && value.length > 0
++	for (const rs of obj.resourceSpans ?? []) {
++		for (const ss of rs.scopeSpans ?? []) {
++			if (ss.spans) {
++				ss.spans = ss.spans.filter((span) => hasId(span.traceId) && hasId(span.spanId))
++			}
++		}
++	}
++	return obj as unknown as OtlpTraceExportRequest
++}
++
++export const decodeLogsExportRequest = (body: Uint8Array): OtlpLogExportRequest =>
++	decodeRequest(ExportLogsServiceRequest, body) as unknown as OtlpLogExportRequest
++
++export const isProtobufContentType = (contentType: string | undefined): boolean => {
++	// Match the bare media type so `application/x-protobuf; charset=...`
++	// (and odd casing) still counts.
++	const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase()
++	return mediaType === "application/x-protobuf" || mediaType === "application/protobuf"
++}
++
++/**
++ * OTLP/HTTP allows the exporter to gzip the body and signal via
++ * `Content-Encoding: gzip`. Many SDKs do this by default (the Node SDK
++ * gzips above ~1KB, the Erlang exporter gzips unconditionally when
++ * `otel_exporter_otlp_compression=gzip` is set, which is a common
++ * config). Without honoring this header, those exporters get a 500
++ * because protobuf decode (or `JSON.parse`) chokes on compressed bytes.
++ */
++export const isGzipContentEncoding = (contentEncoding: string | undefined): boolean => {
++	if (!contentEncoding) return false
++	return contentEncoding.toLowerCase().split(",").map((s) => s.trim()).includes("gzip")
++}
++
++export const maybeGunzip = (bytes: Uint8Array, contentEncoding: string | undefined): Uint8Array =>
++	isGzipContentEncoding(contentEncoding) ? new Uint8Array(gunzipSync(bytes)) : bytes
++
++/**
++ * Exposed for tests: encode an OTLP/HTTP protobuf body using the same
++ * official descriptors the decoder uses, so a roundtrip test exercises
++ * the real wire format without maintaining a parallel proto definition.
++ */
++export const encodeTraceExportRequest = (payload: unknown): Uint8Array =>
++	ExportTraceServiceRequest.encode(ExportTraceServiceRequest.create(payload)).finish()
++
++export const encodeLogsExportRequest = (payload: unknown): Uint8Array =>
++	ExportLogsServiceRequest.encode(ExportLogsServiceRequest.create(payload)).finish()
+diff --git a/src/registry.ts b/src/registry.ts
+index 9290818..a280c10 100644
+--- a/src/registry.ts
++++ b/src/registry.ts
+@@ -95,3 +95,56 @@ export const removeRegistryEntry = (pid: number) => {
+ 		// was never written.
+ 	}
+ }
++
++/**
++ * Pick the live registry entry whose workdir is the deepest match for
++ * `targetWorkdir` (prefix-matched on path separators). Mirrors
++ * `pickByWorkdir` in `./daemon.ts` but lives here so it can be used by
++ * code paths that must run before `./config.ts` is evaluated.
++ */
++export const pickRegistryEntryForWorkdir = (targetWorkdir: string): RegistryEntry | null => {
++	const withSep = targetWorkdir.endsWith(path.sep) ? targetWorkdir : `${targetWorkdir}${path.sep}`
++	return listAliveEntries()
++		.filter((entry) => {
++			const workdir = entry.workdir.endsWith(path.sep) ? entry.workdir : `${entry.workdir}${path.sep}`
++			return withSep === workdir || withSep.startsWith(workdir)
++		})
++		.sort((a, b) => b.workdir.length - a.workdir.length)[0] ?? null
++}
++
++/**
++ * Adopt the URL of an already-running daemon for the current workdir by
++ * populating `MOTEL_OTEL_*` env vars before `./config.ts` is evaluated.
++ *
++ * Without this, the TUI process and the daemon process can disagree on
++ * which port motel is serving on. The TUI reads SQLite directly so it
++ * still sees data, but URL-producing commands like `o`/`O` (open in
++ * browser) and `c` (copy OTLP setup instructions) emit URLs pointing at
++ * the default port — a port nothing is listening on if the user started
++ * the daemon on a non-default port.
++ *
++ * Only fills variables the caller hasn't already set. An explicit
++ * `MOTEL_OTEL_BASE_URL` (or `MOTEL_OTEL_PORT`) on the command line
++ * always wins.
++ */
++export const adoptRunningDaemonEnv = (): void => {
++	if (process.env.MOTEL_OTEL_BASE_URL?.trim()) return
++	if (process.env.MOTEL_OTEL_QUERY_URL?.trim()) return
++	if (process.env.MOTEL_OTEL_PORT?.trim()) return
++	const entry = pickRegistryEntryForWorkdir(process.cwd())
++	if (!entry) return
++	try {
++		const parsed = new URL(entry.url)
++		// Adopt the registry URL only if it carries an explicit port. A
++		// portless URL would force us to guess (80 for http, 443 for
++		// https) and almost certainly point at a port nothing is
++		// listening on — worse than letting config.ts use its defaults.
++		if (!parsed.port) return
++		process.env.MOTEL_OTEL_BASE_URL = entry.url
++		if (!process.env.MOTEL_OTEL_HOST?.trim()) process.env.MOTEL_OTEL_HOST = parsed.hostname
++		process.env.MOTEL_OTEL_PORT = parsed.port
++	} catch {
++		// Registry entry has a malformed URL — leave env alone and let
++		// config.ts resolve from its usual defaults.
++	}
++}
+diff --git a/src/registryEnvBootstrap.ts b/src/registryEnvBootstrap.ts
+new file mode 100644
+index 0000000..aec73f8
+--- /dev/null
++++ b/src/registryEnvBootstrap.ts
+@@ -0,0 +1,17 @@
++/**
++ * Side-effect-only bootstrap: when imported, fills `MOTEL_OTEL_*` env
++ * vars from any live daemon registry entry that matches this workdir.
++ *
++ * Must be imported BEFORE `./config.js` (or anything that transitively
++ * imports it, like `./daemon.js`). `./config.js` captures
++ * `MOTEL_OTEL_BASE_URL` into a top-level const at evaluation time, so
++ * later mutations to `process.env` don't change URL helpers — the env
++ * has to be correct at import time.
++ *
++ * Has no effect when the caller already set `MOTEL_OTEL_BASE_URL` /
++ * `MOTEL_OTEL_PORT` / `MOTEL_OTEL_QUERY_URL` explicitly; explicit env
++ * always wins.
++ */
++import { adoptRunningDaemonEnv } from "./registry.js"
++
++adoptRunningDaemonEnv()
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index b824a74..22c75d0 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -1,5 +1,5 @@
+ import { Database } from "bun:sqlite"
+-import { mkdirSync } from "node:fs"
++import { mkdirSync, statSync } from "node:fs"
+ import { dirname } from "node:path"
+ import { Clock, Effect, Layer, Schedule, Context } from "effect"
+ import { config } from "../config.js"
+@@ -446,9 +446,32 @@ export class TelemetryStore extends Context.Service<
+ 		readonly searchAiCalls: (input: AiCallSearch) => Effect.Effect<readonly AiCallSummary[], Error>
+ 		readonly getAiCall: (spanId: string) => Effect.Effect<AiCallDetail | null, Error>
+ 		readonly aiCallStats: (input: AiCallStatsSearch) => Effect.Effect<readonly StatsItem[], Error>
++		readonly databaseStats: Effect.Effect<DatabaseStats, Error>
+ 	}
+ >()("motel/TelemetryStore") {}
+ 
++/**
++ * Summary of on-disk + in-DB storage state. Used by the TUI footer and
++ * the `/api/db-stats` endpoint. All sizes are bytes, all timestamps are
++ * milliseconds since epoch. `effectiveBytes` excludes freelist pages so
++ * a partially-vacuumed DB reports the size of actual data, not headroom.
++ */
++export interface DatabaseStats {
++	readonly databasePath: string
++	readonly fileBytes: number
++	readonly walBytes: number
++	readonly pageCount: number
++	readonly freelistPages: number
++	readonly pageSizeBytes: number
++	readonly effectiveBytes: number
++	readonly traceCount: number
++	readonly spanCount: number
++	readonly logCount: number
++	readonly oldestTraceStartedAtMs: number | null
++	readonly retentionHours: number
++	readonly maxDbSizeMb: number
++}
++
+ 
+ /**
+  * How this TelemetryStore instance behaves:
+@@ -2414,6 +2437,38 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 			})
+ 		})
+ 
++		const fileBytesOrZero = (path: string): number => {
++			try { return statSync(path).size } catch { return 0 }
++		}
++
++		const databaseStats = Effect.fn("motel/TelemetryStore.databaseStats")(function* () {
++			return yield* Effect.sync((): DatabaseStats => {
++				const pageCount = (db.query(`PRAGMA page_count`).get() as { page_count: number }).page_count
++				const freelistPages = (db.query(`PRAGMA freelist_count`).get() as { freelist_count: number }).freelist_count
++				const pageSizeBytes = (db.query(`PRAGMA page_size`).get() as { page_size: number }).page_size
++				const effectiveBytes = Math.max(0, (pageCount - freelistPages) * pageSizeBytes)
++				const traceCount = (db.query(`SELECT COUNT(*) AS c FROM trace_summaries`).get() as { c: number }).c
++				const spanCount = (db.query(`SELECT COUNT(*) AS c FROM spans`).get() as { c: number }).c
++				const logCount = (db.query(`SELECT COUNT(*) AS c FROM logs`).get() as { c: number }).c
++				const oldest = db.query(`SELECT MIN(started_at_ms) AS m FROM trace_summaries`).get() as { m: number | null } | undefined
++				return {
++					databasePath: config.otel.databasePath,
++					fileBytes: fileBytesOrZero(config.otel.databasePath),
++					walBytes: fileBytesOrZero(`${config.otel.databasePath}-wal`),
++					pageCount,
++					freelistPages,
++					pageSizeBytes,
++					effectiveBytes,
++					traceCount,
++					spanCount,
++					logCount,
++					oldestTraceStartedAtMs: oldest?.m ?? null,
++					retentionHours: config.otel.retentionHours,
++					maxDbSizeMb: config.otel.maxDbSizeMb,
++				}
++			})
++		})()
++
+ 		return TelemetryStore.of({
+ 			ingestTraces,
+ 			ingestLogs,
+@@ -2435,6 +2490,7 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 			searchAiCalls,
+ 			getAiCall,
+ 			aiCallStats,
++			databaseStats,
+ 		})
+ 	}),
+ )
+diff --git a/src/services/TraceQueryService.ts b/src/services/TraceQueryService.ts
+index 8eb151e..2c39143 100644
+--- a/src/services/TraceQueryService.ts
++++ b/src/services/TraceQueryService.ts
+@@ -1,6 +1,6 @@
+ import { Effect, Layer, Context } from "effect"
+ import type { AiCallDetail, SpanItem, TraceItem, TraceSummaryItem } from "../domain.js"
+-import { TelemetryStore } from "./TelemetryStore.js"
++import { TelemetryStore, type DatabaseStats } from "./TelemetryStore.js"
+ 
+ export class TraceQueryService extends Context.Service<
+ 	TraceQueryService,
+@@ -17,6 +17,7 @@ export class TraceQueryService extends Context.Service<
+ 		readonly getAiCall: (spanId: string) => Effect.Effect<AiCallDetail | null, Error>
+ 		readonly listTraceSpans: (traceId: string) => Effect.Effect<readonly SpanItem[], Error>
+ 		readonly searchSpans: (input: { readonly serviceName?: string | null; readonly traceId?: string | null; readonly operation?: string | null; readonly parentOperation?: string | null; readonly status?: "ok" | "error" | null; readonly lookbackMinutes?: number; readonly limit?: number; readonly attributeFilters?: Readonly<Record<string, string>>; readonly attributeContainsFilters?: Readonly<Record<string, string>> }) => Effect.Effect<readonly SpanItem[], Error>
++		readonly databaseStats: Effect.Effect<DatabaseStats, Error>
+ 	}
+ >()("motel/TraceQueryService") {}
+ 
+@@ -72,6 +73,7 @@ export const TraceQueryServiceLive = Layer.effect(
+ 			getAiCall: store.getAiCall,
+ 			listTraceSpans: store.listTraceSpans,
+ 			searchSpans: store.searchSpans,
++			databaseStats: store.databaseStats,
+ 		})
+ 	}),
+ )
+diff --git a/src/ui/atoms.ts b/src/ui/atoms.ts
+index 8acae05..9c22f48 100644
+--- a/src/ui/atoms.ts
++++ b/src/ui/atoms.ts
+@@ -1,6 +1,7 @@
+ import * as Atom from "effect/unstable/reactivity/Atom"
+ import { config } from "../config.ts"
+ import type { LogItem, TraceItem, TraceSummaryItem } from "../domain.ts"
++import type { DatabaseStats } from "../services/TelemetryStore.ts"
+ import type { ThemeName } from "./theme.ts"
+ import { readLastService, readLastTheme } from "./persistence.ts"
+ 
+@@ -129,3 +130,5 @@ export const selectedThemeAtom = Atom.make<ThemeName>(readLastTheme()).pipe(Atom
+ export type TraceSortMode = "recent" | "slowest" | "errors"
+ export const traceSortAtom = Atom.make<TraceSortMode>("recent").pipe(Atom.keepAlive)
+ export const collapsedSpanIdsAtom = Atom.make(new Set<string>() as ReadonlySet<string>).pipe(Atom.keepAlive)
++
++export const dbStatsAtom = Atom.make<DatabaseStats | null>(null).pipe(Atom.keepAlive)
+diff --git a/src/ui/format.ts b/src/ui/format.ts
+index 3d8daf3..a4b8fe7 100644
+--- a/src/ui/format.ts
++++ b/src/ui/format.ts
+@@ -14,6 +14,15 @@ export const fitCell = (text: string, width: number, align: "left" | "right" = "
+ 	return align === "right" ? trimmed.padStart(width, " ") : trimmed.padEnd(width, " ")
+ }
+ 
++export const formatBytes = (bytes: number): string => {
++	if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
++	const units = ["B", "KB", "MB", "GB", "TB"]
++	const exp = Math.min(units.length - 1, Math.floor(Math.log10(bytes) / 3))
++	const scaled = bytes / Math.pow(1000, exp)
++	const formatted = scaled >= 100 || exp === 0 ? scaled.toFixed(0) : scaled.toFixed(1)
++	return `${formatted} ${units[exp]}`
++}
++
+ export const formatShortDate = (date: Date) => date.toLocaleDateString("en-US", { month: "numeric", day: "numeric" })
+ 
+ export const formatTimestamp = (date: Date) => date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase()
+diff --git a/src/ui/loaders.ts b/src/ui/loaders.ts
+index d242798..40e746f 100644
+--- a/src/ui/loaders.ts
++++ b/src/ui/loaders.ts
+@@ -118,3 +118,6 @@ export const loadTraceLogs = (traceId: string) =>
+ 
+ export const loadServiceLogs = (serviceName: string) =>
+ 	queryRuntime.runPromise(Effect.flatMap(LogQueryService.asEffect(), (service) => service.listRecentLogs(serviceName)))
++
++export const loadDatabaseStats = () =>
++	queryRuntime.runPromise(Effect.flatMap(TraceQueryService.asEffect(), (service) => service.databaseStats))

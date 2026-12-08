@@ -1,0 +1,204 @@
+diff --git a/README.md b/README.md
+index 8fd529f..fc2f60e 100644
+--- a/README.md
++++ b/README.md
+@@ -68,7 +68,9 @@ daemon is shared across local projects. No Docker, no cloud account.
+ 
+ The store retains seven days of telemetry by default and targets a 1 GB
+ active-data ceiling using bounded background batches. Recent data is preserved while
+-the oldest completed traces and logs are removed first. Configure the policy
++the oldest completed traces and logs are removed first. Once the store exceeds its
++size or span ceiling, it evicts down to 90% of it (`MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT`),
++so later exports do not each trigger another eviction. Configure the policy
+ with `MOTEL_OTEL_RETENTION_HOURS`, `MOTEL_OTEL_MAX_DB_SIZE_MB`,
+ `MOTEL_OTEL_RETENTION_TRACE_BATCH`, `MOTEL_OTEL_RETENTION_LOG_BATCH`, and
+ `MOTEL_OTEL_RETENTION_INTERVAL_SECONDS`. Existing databases created without
+diff --git a/src/config.ts b/src/config.ts
+index e95ce3c..5465384 100644
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -43,6 +43,9 @@ export const config = {
+ 		maxDbSizeMb: parsePositiveInt(process.env.MOTEL_OTEL_MAX_DB_SIZE_MB, 1024),
+ 		// Stored spans are also bounded by count, independent of their size on disk.
+ 		maxSpans: parsePositiveInt(process.env.MOTEL_OTEL_MAX_SPANS, 1_000_000),
++		// A store over its size or span bound evicts down to this percentage of it, so the
++		// exports after an eviction find room instead of each paying for another pass.
++		evictionLowWaterPercent: Math.min(100, parsePositiveInt(process.env.MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT, 90)),
+ 		// One retention pass evicts until every bound holds, within this much writer time.
+ 		retentionPassBudgetMs: parsePositiveInt(process.env.MOTEL_OTEL_RETENTION_PASS_BUDGET_MS, 500),
+ 		// Exports the workerd collector reads at once, and the largest it accepts. Beyond
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index cb59a36..beaf34e 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -490,6 +490,8 @@ export class TelemetryStore extends Context.Service<
+ 		 * holds between retention passes rather than only after each. A no-op within the bound.
+ 		 */
+ 		readonly holdSizeBound: Effect.Effect<void, Error>
++		/** Retention passes that evicted traces since the store opened, and how many they evicted. */
++		readonly evictions: () => { readonly passes: number; readonly traces: number }
+ 	}
+ >()("motel/TelemetryStore") {}
+ 
+@@ -824,6 +826,24 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 		}
+ 
+ 		const maxDbSizeBytes = config.otel.maxDbSizeMb * 1024 * 1024
++		const lowWaterBytes = Math.floor((maxDbSizeBytes * config.otel.evictionLowWaterPercent) / 100)
++		const lowWaterSpans = Math.floor((config.otel.maxSpans * config.otel.evictionLowWaterPercent) / 100)
++		// Set when a bound is exceeded and cleared at its low-water mark. Evicting only back to
++		// the bound itself left the store full, so the next export crossed it again and every
++		// export paid for a pass. A pass cut short by its time budget continues in the next one.
++		// Stored, because at a large bound a drain takes several passes and the collector may be
++		// unloaded between them; read on first use, since only the writer evicts.
++		let draining: boolean | undefined
++		const isDraining = () => {
++			draining ??= (db.query(`SELECT value FROM motel_maintenance WHERE key = 'size_drain'`).get() as { value: string } | null)?.value === "1"
++			return draining
++		}
++		const setDraining = (next: boolean) => {
++			if (isDraining() === next) return
++			draining = next
++			db.query(`INSERT OR REPLACE INTO motel_maintenance(key, value) VALUES ('size_drain', ?)`).run(next ? "1" : "0")
++		}
++		const evictions = { passes: 0, traces: 0 }
+ 
+ 		// Freelist-ratio thresholds for the adaptive reclaim loop. Below the
+ 		// LOW threshold there's nothing worth doing; above HIGH we are in the
+@@ -866,6 +886,9 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 				const passStarted = Date.now()
+ 				let spans = Number((db.query(`SELECT COALESCE(SUM(span_count), 0) AS value FROM trace_summaries`).get() as { value: number }).value)
+ 				let dbSize = db.usedBytes()
++				if (spans > config.otel.maxSpans || dbSize > maxDbSizeBytes) setDraining(true)
++				const spanTarget = isDraining() ? lowWaterSpans : config.otel.maxSpans
++				const sizeTarget = isDraining() ? lowWaterBytes : maxDbSizeBytes
+ 				let evictedTraces = 0
+ 				let deletedLogs = false
+ 				let deletedOrphans = false
+@@ -883,9 +906,9 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 					// span; `usedBytes` ignores freed-but-not-vacuumed pages so a large
+ 					// freelist doesn't trigger a deletion death spiral.
+ 					const excess = Math.max(
+-						spans - config.otel.maxSpans,
+-						dbSize > maxDbSizeBytes && spans > 0 ? Math.ceil((dbSize - maxDbSizeBytes) / (dbSize / spans)) : 0,
+-						dbSize > maxDbSizeBytes ? 1 : 0,
++						spans - spanTarget,
++						dbSize > sizeTarget && spans > 0 ? Math.ceil((dbSize - sizeTarget) / (dbSize / spans)) : 0,
++						dbSize > sizeTarget ? 1 : 0,
+ 					)
+ 					if (excess > 0) {
+ 						const oldest = db.query(
+@@ -904,7 +927,7 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 					// tying log eviction to trace_summaries lets those rows grow forever.
+ 					const expiredLogs = db.query(`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`).run(cutoff, config.otel.retentionLogBatch)
+ 					let deletedLogsNow = Number(expiredLogs.changes) > 0
+-					if (dbSize > maxDbSizeBytes) {
++					if (dbSize > sizeTarget) {
+ 						const oversizedLogs = db.query(`DELETE FROM logs WHERE id IN (SELECT id FROM logs ORDER BY timestamp_ms ASC LIMIT ?)`).run(config.otel.retentionLogBatch)
+ 						deletedLogsNow = deletedLogsNow || Number(oversizedLogs.changes) > 0
+ 					}
+@@ -945,10 +968,17 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 					// Nothing left to evict, or every bound holds again.
+ 					if (toEvict.size === 0 && !deletedLogsNow) break
+ 					const backlog = timeExpired.length === config.otel.retentionTraceBatch || Number(expiredLogs.changes) === config.otel.retentionLogBatch
+-					if (spans <= config.otel.maxSpans && dbSize <= maxDbSizeBytes && !backlog) break
++					if (spans <= spanTarget && dbSize <= sizeTarget && !backlog) break
+ 					// Some deletions free pages only after a later merge or checkpoint. When a
+ 					// pass freed nothing measurable, wait for that rather than evict more.
+-					if (spans <= config.otel.maxSpans && !backlog && dbSize >= sizeBefore) break
++					if (spans <= spanTarget && !backlog && dbSize >= sizeBefore) break
++				}
++				// Stop draining at the low-water mark, or when nothing was left to evict: a store
++				// whose remaining traces are all still running waits for them to finish.
++				if ((spans <= lowWaterSpans && dbSize <= lowWaterBytes) || (evictedTraces === 0 && !deletedLogs)) setDraining(false)
++				if (evictedTraces > 0) {
++					evictions.passes += 1
++					evictions.traces += evictedTraces
+ 				}
+ 
+ 				// Checkpoint after a big delete pass so the freed pages land
+@@ -2411,6 +2441,7 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 			getAiCall,
+ 			aiCallStats,
+ 			runRetentionNow: Effect.andThen(backfillBatch, Effect.andThen(reconcileTraceSummaries, cleanupExpired())),
+-			holdSizeBound: Effect.suspend(() => (db.usedBytes() > maxDbSizeBytes ? cleanupExpired() : Effect.void)),
++			holdSizeBound: Effect.suspend(() => (isDraining() || db.usedBytes() > maxDbSizeBytes ? cleanupExpired() : Effect.void)),
++			evictions: () => ({ ...evictions }),
+ 		})
+ 	})
+diff --git a/src/workerd.bounds.test.ts b/src/workerd.bounds.test.ts
+index c810161..0449c9f 100644
+--- a/src/workerd.bounds.test.ts
++++ b/src/workerd.bounds.test.ts
+@@ -258,6 +258,55 @@ test("workerd collector keeps its database file within the size bound between re
+ 	await rm(collector.directory, { recursive: true, force: true })
+ }, 120_000)
+ 
++test("workerd collector at its size bound stores an idle trickle of exports without evicting for each", async () => {
++	// An idle product keeps exporting a small trace about once a second. Evicting back to exactly
++	// the bound left a full store over it again after every such export, so each one paid for an
++	// eviction pass and took the oldest trace with it.
++	const cap = 8
++	const collector = await startCollector({ MOTEL_OTEL_MAX_SPANS: 10_000_000, MOTEL_OTEL_MAX_DB_SIZE_MB: cap, MOTEL_OTEL_RETENTION_INTERVAL_SECONDS: 3_600 })
++	const traceIds = async () => {
++		const store = path.join(collector.directory, "data", "motel")
++		const file = (await readdir(store).catch(() => [])).find((name) => name.endsWith(".sqlite") && name !== "metadata.sqlite")
++		if (file === undefined) return new Set<string>()
++		const database = new Database(path.join(store, file), { readonly: true })
++		try {
++			return new Set((database.query("SELECT trace_id FROM trace_summaries").all() as Array<{ trace_id: string }>).map((row) => row.trace_id))
++		} finally {
++			database.close()
++		}
++	}
++	let evictions: unknown
++	try {
++		// Fill until the store first evicts.
++		let sent = 0
++		while ((await traceIds()).size === sent) {
++			const response = await post(collector.origin, JSON.stringify(traceExport(80)))
++			expect(response.status).toBe(200)
++			await response.arrayBuffer()
++			sent += 2
++		}
++		// The export that crossed the bound evicted down to the low-water mark, 90% by default.
++		expect((await storedTelemetry(collector.directory)).bytes).toBeLessThanOrEqual(cap * 0.9 * mebibyte)
++		const full = await traceIds()
++		// Twenty idle exports of one ten-span trace each, about half a MiB in all.
++		for (let tick = 0; tick < 20; tick++) {
++			const response = await post(collector.origin, JSON.stringify(traceExport(10)))
++			expect(response.status).toBe(200)
++			await response.arrayBuffer()
++		}
++		const after = await traceIds()
++		expect([...full].filter((traceId) => !after.has(traceId))).toEqual([])
++		expect(after.size).toBe(full.size + 20)
++		evictions = ((await (await fetch(`${collector.origin}/api/ingest`)).json()) as { evictions: unknown }).evictions
++	} finally {
++		await collector.stop()
++	}
++	// One pass emptied the store to its low-water mark; none ran for the idle exports.
++	expect(evictions).toEqual({ passes: 1, traces: expect.any(Number) })
++	expect((await storedTelemetry(collector.directory)).bytes).toBeLessThanOrEqual(cap * mebibyte)
++	await rm(collector.directory, { recursive: true, force: true })
++}, 120_000)
++
+ test("workerd collector refuses ingest beyond its queue and size bounds and counts what it refused", async () => {
+ 	const collector = await startCollector()
+ 	const held: Array<ReadableStreamDefaultController<Uint8Array>> = []
+diff --git a/src/workerd.ts b/src/workerd.ts
+index 5fe50b1..1f19fdd 100644
+--- a/src/workerd.ts
++++ b/src/workerd.ts
+@@ -126,7 +126,10 @@ export class MotelCollector {
+ 	/** Serve through the same typed HTTP routes as the native collector. */
+ 	async fetch(request: Request): Promise<Response> {
+ 		const url = new URL(request.url)
+-		if (request.method === "GET" && url.pathname === "/api/ingest") return Response.json(this.ingestStatus())
++		if (request.method === "GET" && url.pathname === "/api/ingest") {
++			const evictions = await this.store.then((store) => store.evictions(), () => null)
++			return Response.json({ ...this.ingestStatus(), evictions })
++		}
+ 		if (request.method === "POST" && ingestPaths.has(url.pathname)) return this.ingest(request)
+ 		return this.serve(request)
+ 	}

@@ -1,0 +1,424 @@
+diff --git a/src/StartupGate.test.ts b/src/StartupGate.test.ts
+index 8c7266a..26d6b81 100644
+--- a/src/StartupGate.test.ts
++++ b/src/StartupGate.test.ts
+@@ -55,12 +55,12 @@ test("startup lifecycle boots out only the matching loaded LaunchAgent child", a
+ 	expect(events).toEqual(["service:stop"])
+ })
+ 
+-test("startup lifecycle retains scoped detached recovery for a different conflict PID", async () => {
++test("startup lifecycle refuses detached recovery while another LaunchAgent child is loaded", async () => {
+ 	const events: string[] = []
+ 	const service = { available: true, status: Effect.succeed(serviceStatus(999)) } as unknown as LaunchAgentManager
+ 	const manager = { stop: Effect.sync(() => { events.push("daemon:stop"); return {} }) } as unknown as DaemonManager
+-	await stopConflictingDaemon(conflict, { service, createManager: () => manager })
+-	expect(events).toEqual(["daemon:stop"])
++	await expect(stopConflictingDaemon(conflict, { service, createManager: () => manager })).rejects.toThrow("different process")
++	expect(events).toEqual([])
+ })
+ 
+ test("startup lifecycle fails closed when LaunchAgent ownership cannot be inspected", async () => {
+diff --git a/src/launchAgent.test.ts b/src/launchAgent.test.ts
+index 0438960..bf2bf1b 100644
+--- a/src/launchAgent.test.ts
++++ b/src/launchAgent.test.ts
+@@ -45,7 +45,7 @@ const daemonStatus = (overrides: Partial<DaemonStatus> = {}): DaemonStatus => ({
+ 	...overrides,
+ })
+ 
+-const makeHarness = (options: { readonly installed?: boolean; readonly missingExecutables?: readonly string[]; readonly plist?: Record<string, unknown>; readonly plutilExitCode?: number; readonly launchctlPrintExitCode?: number; readonly bootoutExitCode?: number; readonly health?: DaemonStatus } = {}) => {
++const makeHarness = (options: { readonly installed?: boolean; readonly missingExecutables?: readonly string[]; readonly plist?: Record<string, unknown>; readonly plutilExitCode?: number; readonly launchctlPrintExitCode?: number; readonly launchctlPrintStderr?: string; readonly bootoutExitCode?: number; readonly health?: DaemonStatus } = {}) => {
+ 	let installed = options.installed ?? false
+ 	let plist = options.plist ?? plistValue()
+ 	const calls: Array<readonly string[]> = []
+@@ -62,7 +62,7 @@ const makeHarness = (options: { readonly installed?: boolean; readonly missingEx
+ 		run: async (command, args) => {
+ 			calls.push([command, ...args])
+ 			if (command === "plutil") return { exitCode: options.plutilExitCode ?? 0, stdout: JSON.stringify(plist), stderr: "invalid plist" }
+-			if (command === "launchctl" && args[0] === "print") return { exitCode: options.launchctlPrintExitCode ?? 0, stdout: "", stderr: "" }
++			if (command === "launchctl" && args[0] === "print") return { exitCode: options.launchctlPrintExitCode ?? 113, stdout: "", stderr: options.launchctlPrintStderr ?? "Could not find service" }
+ 			if (command === "launchctl" && args[0] === "bootout") return { exitCode: options.bootoutExitCode ?? 0, stdout: "", stderr: "could not boot out" }
+ 			return { exitCode: 0, stdout: "", stderr: "" }
+ 		},
+@@ -98,6 +98,7 @@ describe("LaunchAgent lifecycle", () => {
+ 		const installed = await Effect.runPromise(harness.manager.install(false))
+ 		expect(installed.installed).toBe(true)
+ 		expect(harness.calls.filter(([command]) => command === "launchctl")).toEqual([
++			["launchctl", "print", spec.target],
+ 			["launchctl", "bootstrap", spec.domain, spec.plistPath],
+ 			["launchctl", "enable", spec.target],
+ 			["launchctl", "kickstart", "-k", spec.target],
+@@ -109,7 +110,7 @@ describe("LaunchAgent lifecycle", () => {
+ 	})
+ 
+ 	test("refuses a divergent definition unless replace is explicit", async () => {
+-		const harness = makeHarness({ installed: true, plist: { ...plistValue(), ProcessType: "Interactive" } })
++		const harness = makeHarness({ installed: true, plist: { ...plistValue(), ProcessType: "Interactive" }, launchctlPrintExitCode: 0 })
+ 		await expect(Effect.runPromise(harness.manager.install(false))).rejects.toThrow("ProcessType")
+ 		expect(harness.calls.filter(([command]) => command === "launchctl")).toEqual([])
+ 		harness.calls.length = 0
+@@ -132,7 +133,7 @@ describe("LaunchAgent lifecycle", () => {
+ 	})
+ 
+ 	test("reports a plutil parse failure as a malformed configuration diagnostic", async () => {
+-		const harness = makeHarness({ installed: true, plutilExitCode: 1, launchctlPrintExitCode: 1 })
++		const harness = makeHarness({ installed: true, plutilExitCode: 1, launchctlPrintExitCode: 113 })
+ 		const status = await Effect.runPromise(harness.manager.status)
+ 		expect(status.configuration).toBe("malformed")
+ 		expect(status.configurationDetails).toEqual(["invalid plist"])
+@@ -140,7 +141,7 @@ describe("LaunchAgent lifecycle", () => {
+ 	})
+ 
+ 	test("reports config, manager, health, registry, and version state without contaminating JSON", async () => {
+-		const harness = makeHarness({ installed: true, launchctlPrintExitCode: 1, health: daemonStatus({ managed: false, version: "0.2.5" }) })
++		const harness = makeHarness({ installed: true, launchctlPrintExitCode: 113, health: daemonStatus({ managed: false, version: "0.2.5" }) })
+ 		const status = await Effect.runPromise(harness.manager.status)
+ 		expect(status).toMatchObject({
+ 			installed: true,
+@@ -152,7 +153,7 @@ describe("LaunchAgent lifecycle", () => {
+ 	})
+ 
+ 	test("uninstall only unloads and removes the plist", async () => {
+-		const harness = makeHarness({ installed: true })
++		const harness = makeHarness({ installed: true, launchctlPrintExitCode: 0 })
+ 		expect(await Effect.runPromise(harness.manager.uninstall)).toEqual({ removed: true })
+ 		expect(harness.calls).toEqual([
+ 			["launchctl", "print", spec.target],
+@@ -161,23 +162,23 @@ describe("LaunchAgent lifecycle", () => {
+ 	})
+ 
+ 	test("does not replace or remove a loaded job after bootout failure", async () => {
+-		const replacement = makeHarness({ installed: true, plist: { ...plistValue(), ProcessType: "Interactive" }, bootoutExitCode: 1 })
++		const replacement = makeHarness({ installed: true, plist: { ...plistValue(), ProcessType: "Interactive" }, launchctlPrintExitCode: 0, bootoutExitCode: 1 })
+ 		await expect(Effect.runPromise(replacement.manager.install(true))).rejects.toThrow("could not boot out")
+ 		expect(replacement.fileEvents).toEqual([])
+ 
+-		const removal = makeHarness({ installed: true, bootoutExitCode: 1 })
++		const removal = makeHarness({ installed: true, launchctlPrintExitCode: 0, bootoutExitCode: 1 })
+ 		await expect(Effect.runPromise(removal.manager.uninstall)).rejects.toThrow("could not boot out")
+ 		expect(removal.fileEvents).toEqual([])
+ 	})
+ 
+ 	test("keeps uninstall a no-op when neither plist nor job is present", async () => {
+-		const harness = makeHarness({ installed: false, launchctlPrintExitCode: 1 })
++		const harness = makeHarness({ installed: false, launchctlPrintExitCode: 113 })
+ 		expect(await Effect.runPromise(harness.manager.uninstall)).toEqual({ removed: false })
+ 		expect(harness.fileEvents).toEqual([])
+ 	})
+ 
+ 	test("bootstraps an unloaded service before restarting it", async () => {
+-		const harness = makeHarness({ installed: true, launchctlPrintExitCode: 1 })
++		const harness = makeHarness({ installed: true, launchctlPrintExitCode: 113 })
+ 		await Effect.runPromise(harness.manager.restart)
+ 		expect(harness.calls.filter(([command]) => command === "launchctl")).toEqual([
+ 			["launchctl", "print", spec.target],
+@@ -188,7 +189,7 @@ describe("LaunchAgent lifecycle", () => {
+ 	})
+ 
+ 	test("uninstalls a loaded orphan job even when its plist is already absent", async () => {
+-		const harness = makeHarness({ installed: false })
++		const harness = makeHarness({ installed: false, launchctlPrintExitCode: 0 })
+ 		expect(await Effect.runPromise(harness.manager.uninstall)).toEqual({ removed: true })
+ 		expect(harness.calls).toEqual([
+ 			["launchctl", "print", spec.target],
+@@ -196,6 +197,36 @@ describe("LaunchAgent lifecycle", () => {
+ 		])
+ 	})
+ 
++	test("requires replace and bootout before overwriting a loaded orphan job", async () => {
++		const harness = makeHarness({ installed: false, launchctlPrintExitCode: 0 })
++		await expect(Effect.runPromise(harness.manager.install(false))).rejects.toThrow("--replace")
++		expect(harness.fileEvents).toEqual([])
++		harness.calls.length = 0
++		await Effect.runPromise(harness.manager.install(true))
++		expect(harness.calls.filter(([command]) => command === "launchctl")).toEqual([
++			["launchctl", "print", spec.target],
++			["launchctl", "bootout", spec.target],
++			["launchctl", "bootstrap", spec.domain, spec.plistPath],
++			["launchctl", "enable", spec.target],
++			["launchctl", "kickstart", "-k", spec.target],
++			["launchctl", "print", spec.target],
++		])
++	})
++
++	test("reports unknown launchctl inspection and refuses mutation", async () => {
++		const harness = makeHarness({ installed: true, plist: { ...plistValue(), ProcessType: "Interactive" }, launchctlPrintExitCode: 1, launchctlPrintStderr: "permission denied" })
++		expect((await Effect.runPromise(harness.manager.status)).manager).toBe("unknown")
++		await expect(Effect.runPromise(harness.manager.install(true))).rejects.toThrow("Unable to determine")
++		expect(harness.fileEvents).toEqual([])
++
++		const equivalent = makeHarness({ installed: true, launchctlPrintExitCode: 1, launchctlPrintStderr: "permission denied" })
++		await expect(Effect.runPromise(equivalent.manager.start)).rejects.toThrow("Unable to determine")
++		await expect(Effect.runPromise(equivalent.manager.stop)).rejects.toThrow("Unable to determine")
++		await expect(Effect.runPromise(equivalent.manager.restart)).rejects.toThrow("Unable to determine")
++		await expect(Effect.runPromise(equivalent.manager.uninstall)).rejects.toThrow("Unable to determine")
++		expect(equivalent.fileEvents).toEqual([])
++	})
++
+ 	test("fails service commands on non-macOS without attempting launchctl", async () => {
+ 		const harness = makeHarness()
+ 		const linuxManager = createLaunchAgentManager(spec, {
+@@ -220,7 +251,7 @@ describe("LaunchAgent lifecycle", () => {
+ 	})
+ })
+ 
+-const fakeService = (input: { readonly installed: boolean; readonly configuration?: "missing" | "equivalent" | "divergent" | "malformed"; readonly manager?: "loaded" | "not-loaded" }, events: string[]): LaunchAgentManager => {
++const fakeService = (input: { readonly installed: boolean; readonly configuration?: "missing" | "equivalent" | "divergent" | "malformed"; readonly manager?: "loaded" | "not-loaded" | "unknown" }, events: string[]): LaunchAgentManager => {
+ 	const status = Effect.succeed({
+ 		installed: input.installed,
+ 		configuration: input.configuration ?? "equivalent",
+@@ -276,6 +307,7 @@ describe("supervisor-aware top-level lifecycle", () => {
+ 		for (const serviceState of [
+ 			{ installed: false, configuration: "divergent" as const, manager: "not-loaded" as const },
+ 			{ installed: false, configuration: "missing" as const, manager: "loaded" as const },
++			{ installed: false, configuration: "missing" as const, manager: "unknown" as const },
+ 		]) {
+ 			const events: string[] = []
+ 			const daemon = {
+@@ -305,7 +337,49 @@ describe("supervisor-aware top-level lifecycle", () => {
+ 		})
+ 		await Effect.runPromise(lifecycle.stop)
+ 		expect(events).toEqual(["daemon:stop"])
+-		expect(usesLaunchAgentRuntime("/tmp/motel-release-isolation")).toBe(false)
++		expect(usesLaunchAgentRuntime({ runtimeDirectory: "/tmp/motel-release-isolation" })).toBe(false)
++	})
++
++	test("uses detached management for every non-global effective daemon identity", () => {
++		expect(usesLaunchAgentRuntime({ environment: {} })).toBe(true)
++		for (const options of [
++			{ stateHome: "/tmp/motel-xdg" },
++			{ runtimeDirectory: "/tmp/motel-runtime" },
++			{ databasePath: "/tmp/motel.sqlite" },
++			{ baseUrl: "http://127.0.0.1:27687" },
++			{ queryUrl: "http://127.0.0.1:27687" },
++			{ host: "0.0.0.0" },
++			{ port: 27687 },
++		]) expect(usesLaunchAgentRuntime({ environment: {}, ...options })).toBe(false)
++	})
++
++	test("never consults the global LaunchAgent for a non-global top-level lifecycle identity", async () => {
++		for (const options of [
++			{ stateHome: "/tmp/motel-xdg" },
++			{ databasePath: "/tmp/motel.sqlite" },
++			{ baseUrl: "http://127.0.0.1:27687" },
++			{ queryUrl: "http://127.0.0.1:27687" },
++			{ host: "0.0.0.0" },
++			{ port: 27687 },
++		]) {
++			const events: string[] = []
++			const daemon = {
++				applyEnv: Effect.void,
++				getStatus: Effect.succeed(daemonStatus()),
++				ensure: Effect.sync(() => { events.push("daemon:start"); return daemonStatus() }),
++				stop: Effect.sync(() => { events.push("daemon:stop"); return daemonStatus() }),
++			} satisfies DaemonManager
++			const original = fakeService({ installed: true }, events)
++			const service = {
++				...original,
++				status: Effect.sync(() => {
++					events.push("service:status")
++					return Effect.runSync(original.status)
++				}),
++			}
++			await Effect.runPromise(createMotelLifecycle({ service, daemon, environment: {}, ...options }).stop)
++			expect(events).toEqual(["daemon:stop"])
++		}
+ 	})
+ 
+ 	test("uses the detached manager on a non-macOS host without consulting launchctl", async () => {
+diff --git a/src/launchAgent.ts b/src/launchAgent.ts
+index e11f19f..7a2a447 100644
+--- a/src/launchAgent.ts
++++ b/src/launchAgent.ts
+@@ -101,9 +101,47 @@ export const buildLaunchAgentSpec = (options: { readonly home?: string; readonly
+ }
+ 
+ /** A custom runtime is an isolated daemon and must never control the global LaunchAgent. */
+-export const usesLaunchAgentRuntime = (runtimeDirectory = process.env.MOTEL_RUNTIME_DIR): boolean => {
+-	if (!runtimeDirectory?.trim()) return true
+-	return path.resolve(runtimeDirectory) === path.resolve(buildLaunchAgentSpec().workingDirectory)
++export type LaunchAgentRuntimeOptions = {
++	readonly runtimeDirectory?: string
++	readonly databasePath?: string
++	readonly baseUrl?: string
++	readonly queryUrl?: string
++	readonly host?: string
++	readonly port?: number
++	readonly stateHome?: string
++	readonly environment?: NodeJS.ProcessEnv
++}
++
++const positivePort = (value: string | undefined, defaultValue: number) => {
++	const parsed = Number.parseInt(value ?? "", 10)
++	return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultValue
++}
++
++const normalizedUrl = (value: string) => {
++	const url = new URL(value)
++	return `${url.protocol}//${url.host}`
++}
++
++/**
++ * Only the exact global daemon identity may control the global LaunchAgent.
++ * Any explicit state, database, URL, host, or port override is an isolated daemon.
++ */
++export const usesLaunchAgentRuntime = (options: LaunchAgentRuntimeOptions = {}): boolean => {
++	const environment = options.environment ?? process.env
++	const spec = buildLaunchAgentSpec()
++	const stateHome = options.stateHome ?? (environment.XDG_STATE_HOME?.trim() || path.join(os.homedir(), ".local", "state"))
++	const runtimeDirectory = options.runtimeDirectory ?? (environment.MOTEL_RUNTIME_DIR?.trim() || path.join(stateHome, "motel"))
++	const databasePath = options.databasePath ?? (environment.MOTEL_OTEL_DB_PATH?.trim() || path.join(runtimeDirectory, "telemetry.sqlite"))
++	const baseUrl = options.baseUrl ?? (environment.MOTEL_OTEL_BASE_URL?.trim() || options.queryUrl || environment.MOTEL_OTEL_QUERY_URL?.trim() || "http://127.0.0.1:27686")
++	const base = new URL(baseUrl)
++	const host = options.host ?? (environment.MOTEL_OTEL_HOST?.trim() || base.hostname)
++	const port = options.port ?? positivePort(environment.MOTEL_OTEL_PORT, positivePort(base.port, 80))
++	return path.resolve(runtimeDirectory) === path.resolve(spec.workingDirectory)
++		&& path.resolve(databasePath) === path.resolve(spec.environment.MOTEL_OTEL_DB_PATH)
++		&& normalizedUrl(baseUrl) === normalizedUrl(spec.environment.MOTEL_OTEL_BASE_URL)
++		&& normalizedUrl(options.queryUrl ?? (environment.MOTEL_OTEL_QUERY_URL?.trim() || baseUrl)) === normalizedUrl(spec.environment.MOTEL_OTEL_QUERY_URL)
++		&& host === spec.environment.MOTEL_OTEL_HOST
++		&& port === Number(spec.environment.MOTEL_OTEL_PORT)
+ }
+ 
+ export const renderLaunchAgentPlist = (spec: LaunchAgentSpec) => `<?xml version="1.0" encoding="UTF-8"?>
+@@ -225,6 +263,17 @@ export type LaunchAgentStatus = {
+ 	readonly version: { readonly cli: string; readonly server: string | null; readonly drift: boolean | null }
+ }
+ 
++const launchctlState = (result: CommandResult): LaunchAgentStatus["manager"] => {
++	if (result.exitCode === 0) return "loaded"
++	if (result.exitCode === 113 || /\bESRCH\b|Could not find service|No such process/i.test(`${result.stdout}\n${result.stderr}`)) return "not-loaded"
++	return "unknown"
++}
++
++const requireKnownLaunchctlState = (state: LaunchAgentStatus["manager"]) => {
++	if (state === "unknown") throw new LaunchAgentError("Unable to determine Motel LaunchAgent state from launchctl. Refusing to mutate the service until `motel service status` can inspect it reliably.")
++	return state
++}
++
+ export type LaunchAgentManager = {
+ 	readonly available: boolean
+ 	readonly inspect: Effect.Effect<LaunchAgentInspection, LaunchAgentError>
+@@ -252,7 +301,7 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 				installed: comparison.kind === "equivalent",
+ 				configuration: inspection.kind === "missing" ? "missing" : comparison.kind,
+ 				configurationDetails: comparison.kind === "divergent" ? comparison.fields : comparison.kind === "malformed" ? [comparison.message] : [],
+-				manager: managerResult.exitCode === 0 ? "loaded" : "not-loaded",
++				manager: launchctlState(managerResult),
+ 				running: health.running,
+ 				health,
+ 				registryIdentity: health.registryPid === null ? "missing" : health.managed ? "verified" : "unverified",
+@@ -271,10 +320,9 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 			for (const executable of spec.programArguments.slice(0, 2)) {
+ 				if (!await operations.exists(executable)) throw new LaunchAgentError(`Cannot install Motel service: required executable is missing at ${executable}. Install Bun and Motel at the configured ~/.bun/bin paths first.`)
+ 			}
+-			if (inspection.kind !== "missing") {
+-				const managerResult = await optional(operations, "launchctl", ["print", spec.target])
+-				if (managerResult.exitCode === 0) await required(operations, "launchctl", ["bootout", spec.target])
+-			}
++			const manager = requireKnownLaunchctlState(launchctlState(await optional(operations, "launchctl", ["print", spec.target])))
++			if (manager === "loaded" && !replace) throw new LaunchAgentError("Motel has a loaded LaunchAgent job that does not match the requested install state. Re-run with --replace to boot it out before installing.")
++			if (manager === "loaded") await required(operations, "launchctl", ["bootout", spec.target])
+ 			await operations.mkdir(spec.workingDirectory)
+ 			await writeAtomically(operations, spec)
+ 			await required(operations, "launchctl", ["bootstrap", spec.domain, spec.plistPath])
+@@ -288,8 +336,8 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 		try: async () => {
+ 			const inspection = await readInspection(operations, spec)
+ 			if (compareLaunchAgent(inspection, spec).kind !== "equivalent") throw new LaunchAgentError("Cannot start an absent, malformed, or divergent Motel service.")
+-			const printed = await optional(operations, "launchctl", ["print", spec.target])
+-			if (printed.exitCode !== 0) await required(operations, "launchctl", ["bootstrap", spec.domain, spec.plistPath])
++			const manager = requireKnownLaunchctlState(launchctlState(await optional(operations, "launchctl", ["print", spec.target])))
++			if (manager === "not-loaded") await required(operations, "launchctl", ["bootstrap", spec.domain, spec.plistPath])
+ 			await required(operations, "launchctl", ["kickstart", "-k", spec.target])
+ 			return Effect.runPromise(status)
+ 		},
+@@ -299,8 +347,8 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 		try: async () => {
+ 			const inspection = await readInspection(operations, spec)
+ 			if (compareLaunchAgent(inspection, spec).kind !== "equivalent") throw new LaunchAgentError("Cannot stop an absent, malformed, or divergent Motel service.")
+-			const managerResult = await optional(operations, "launchctl", ["print", spec.target])
+-			if (managerResult.exitCode === 0) await required(operations, "launchctl", ["bootout", spec.target])
++			const manager = requireKnownLaunchctlState(launchctlState(await optional(operations, "launchctl", ["print", spec.target])))
++			if (manager === "loaded") await required(operations, "launchctl", ["bootout", spec.target])
+ 			return Effect.runPromise(status)
+ 		},
+ 		catch: (error) => error instanceof LaunchAgentError ? error : new LaunchAgentError(error instanceof Error ? error.message : String(error)),
+@@ -309,8 +357,8 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 		try: async () => {
+ 			const inspection = await readInspection(operations, spec)
+ 			if (compareLaunchAgent(inspection, spec).kind !== "equivalent") throw new LaunchAgentError("Cannot restart an absent, malformed, or divergent Motel service.")
+-			const managerResult = await optional(operations, "launchctl", ["print", spec.target])
+-			if (managerResult.exitCode !== 0) await required(operations, "launchctl", ["bootstrap", spec.domain, spec.plistPath])
++			const manager = requireKnownLaunchctlState(launchctlState(await optional(operations, "launchctl", ["print", spec.target])))
++			if (manager === "not-loaded") await required(operations, "launchctl", ["bootstrap", spec.domain, spec.plistPath])
+ 			await required(operations, "launchctl", ["kickstart", "-k", spec.target])
+ 			return Effect.runPromise(status)
+ 		},
+@@ -319,13 +367,13 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 	const uninstall = Effect.tryPromise({
+ 		try: async () => {
+ 			const hasPlist = await operations.exists(spec.plistPath)
+-			const managerResult = await optional(operations, "launchctl", ["print", spec.target])
+-			if (managerResult.exitCode === 0) await required(operations, "launchctl", ["bootout", spec.target])
++			const manager = requireKnownLaunchctlState(launchctlState(await optional(operations, "launchctl", ["print", spec.target])))
++			if (manager === "loaded") await required(operations, "launchctl", ["bootout", spec.target])
+ 			if (hasPlist) {
+ 				await operations.unlink(spec.plistPath)
+ 				return { removed: true }
+ 			}
+-			return { removed: managerResult.exitCode === 0 }
++			return { removed: manager === "loaded" }
+ 		},
+ 		catch: (error) => error instanceof LaunchAgentError ? error : new LaunchAgentError(error instanceof Error ? error.message : String(error)),
+ 	})
+@@ -354,16 +402,17 @@ export type MotelLifecycle = {
+  * Routes the public daemon lifecycle before it reaches the detached manager.
+  * A KeepAlive-managed launchd child is never directly signalled by Motel.
+  */
+-export const createMotelLifecycle = (options: { readonly service?: LaunchAgentManager; readonly daemon?: DaemonManager; readonly runtimeDirectory?: string } = {}): MotelLifecycle => {
++export const createMotelLifecycle = (options: { readonly service?: LaunchAgentManager; readonly daemon?: DaemonManager } & LaunchAgentRuntimeOptions = {}): MotelLifecycle => {
+ 	const service = options.service ?? createLaunchAgentManager()
+ 	const daemon = options.daemon ?? createDaemonManager()
+-	const serviceEnabled = service.available && usesLaunchAgentRuntime(options.runtimeDirectory)
++	const serviceEnabled = service.available && usesLaunchAgentRuntime(options)
+ 	const route = (
+ 		status: LaunchAgentStatus,
+ 		supervised: Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
+ 		detached: Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
+ 	) => {
+-		if (status.configuration === "missing" && status.manager !== "loaded") return detached
++		if (status.manager === "unknown") return Effect.fail(new LaunchAgentError("Unable to determine Motel LaunchAgent state. Refusing detached lifecycle routing until `motel service status` can inspect it reliably."))
++		if (status.configuration === "missing" && status.manager === "not-loaded") return detached
+ 		if (!status.installed) {
+ 			return Effect.fail(new LaunchAgentError(
+ 				status.manager === "loaded"
+@@ -375,7 +424,10 @@ export const createMotelLifecycle = (options: { readonly service?: LaunchAgentMa
+ 	}
+ 	return {
+ 		status: serviceEnabled
+-			? service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => status.configuration === "missing" && status.manager !== "loaded" ? daemon.getStatus : Effect.succeed(status))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>
++			? service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => {
++				if (status.manager === "unknown") return Effect.fail(new LaunchAgentError("Unable to determine Motel LaunchAgent state. Refusing detached lifecycle routing until `motel service status` can inspect it reliably."))
++				return status.configuration === "missing" && status.manager === "not-loaded" ? daemon.getStatus : Effect.succeed(status)
++			})) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>
+ 			: daemon.getStatus,
+ 		start: serviceEnabled
+ 			? service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => route(status, service.start, daemon.ensure))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>
+diff --git a/src/startupLifecycle.ts b/src/startupLifecycle.ts
+index 38518d8..d80b11b 100644
+--- a/src/startupLifecycle.ts
++++ b/src/startupLifecycle.ts
+@@ -37,6 +37,12 @@ export const stopConflictingDaemon = async (
+ 			await Effect.runPromise(service.stop)
+ 			return
+ 		}
++		if (serviceStatus?.manager === "loaded") {
++			throw new Error("Refusing detached recovery while Motel LaunchAgent is loaded for a different process.")
++		}
++		if (serviceStatus?.manager === "unknown") {
++			throw new Error("Refusing detached recovery until Motel LaunchAgent ownership can be inspected reliably.")
++		}
+ 	}
+ 	const port = parsePort(status.url)
+ 	const manager = (options.createManager ?? createDaemonManager)({

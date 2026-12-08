@@ -1,0 +1,120 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 2fdac4e..80ab08d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -27,14 +27,16 @@
+ - Print Effect setup instructions: `bun run instructions`
+ - Build the web UI: `bun run web:build`
+ - Dev the web UI (with hot reload): `bun run web:dev`
+-- Typecheck: `bun run typecheck`
++- Typecheck the root package: `bun run typecheck` (`tsconfig.json` covers `src/` only)
++- Typecheck the web UI: `bun run web:typecheck` (`web/tsconfig.json`)
++- Full release gate: `bun run release:check` (root and web typechecks, Effect LSP diagnostics, tests, `bun run release:validate`)
+ - Effect LSP diagnostics over the whole project: `bunx effect-language-service diagnostics --project tsconfig.json --format text`
+ - Effect LSP interactive setup wizard: `bunx effect-language-service setup`
+ 
+ ## Release Strategy
+ - npm package: `motel`
+ - Releases are run by the default `dev` branch GitHub Action with Tegami and npm trusted publishing; local sessions only prepare or verify releases.
+-- Tags are versioned as `vX.Y.Z` (`git tag --sort=-version:refname` shows `v0.2.4`, `v0.2.3`, ...)
++- Tags are versioned as `vX.Y.Z`; list them with `git tag --sort=-version:refname`.
+ - Add user-facing release notes under `.tegami/` and commit them with the implementation they describe.
+ - `bun run version:packages` consumes pending entries, updates the package version and changelog, writes the publish lock, and opens or updates `tegami/version-packages` against `dev`.
+ - After the version pull request is merged, the `publish.yml` workflow runs the release checks, then `tegami ci` publishes through npm OIDC, pushes the matching `v<version>` tag, and creates the GitHub Release.
+@@ -46,7 +48,11 @@
+ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugins` entry. Editors that pick up the TypeScript workspace plugin (Zed, VSCode, Cursor, NVim via vtsls) will surface Effect-specific diagnostics, quick fixes, and refactors inline. In Zed this requires selecting the workspace TypeScript version — it does so automatically when `node_modules/typescript` is present.
+ 
+ ## Verification
+-- The built-in verification step is `bun run typecheck`.
++- `bun run typecheck` typechecks the root package only. `web/` has its own `web/tsconfig.json`, so
++  UI changes also need `bun run web:typecheck`.
++- `bun run release:check` is the full gate: root and web typechecks, Effect LSP diagnostics, the
++  test suite, and `bun run release:validate`. Use it for release work; use the narrower commands for
++  focused iteration.
+ - For runtime verification, start the TUI or server once, then query `http://127.0.0.1:27686/api/services`, `http://127.0.0.1:27686/api/spans/<span-id>`, `http://127.0.0.1:27686/openapi.json`, and `motel logs motel-otel-tui`.
+ - For span-centric debugging, use `http://127.0.0.1:27686/api/spans/search?...`, `http://127.0.0.1:27686/api/spans/<span-id>/logs`, and `http://127.0.0.1:27686/api/traces/<trace-id>/spans`.
+ 
+@@ -106,14 +112,15 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+ - The server in `src/localServer.ts` serves `web/dist/` as static files with SPA fallback for non-API routes.
+ 
+ ## Tests
+-- `bun run test` runs the suite. Three kinds of tests live in the repo:
+-  - `src/telemetry.test.ts` exercises the SQLite TelemetryStore with
+-    OTLP payloads end-to-end.
+-  - `src/ui/waterfallNav.test.ts` unit-tests the pure collapse/expand
+-    resolver (no UI).
+-  - `src/ui/*.repro.test.ts` drive the real TUI under `tuistory` to
+-    reproduce regressions, using deterministic traces seeded into SQLite
+-    by child processes. They become no-op passes when `tuistory` is absent.
++- `bun run test` runs the suite. The boundaries worth knowing:
++  - End-to-end store and protocol: OTLP payloads ingested into SQLite and queried back.
++  - Pure logic: waterfall navigation, filtering, cached loading, HTTP parameter policy, and
++    LaunchAgent spec generation.
++  - Runtime and lifecycle contracts: query scheduling, retention, startup readiness, daemon and
++    LaunchAgent management, HTTP routes, and the CLI command tree.
++  - `src/ui/*.repro.test.ts` drive the real TUI under `tuistory` to reproduce regressions, using
++    deterministic traces seeded into SQLite by child processes. They become no-op passes when
++    `tuistory` is absent, so a green run there does not prove the TUI paths ran.
+ 
+ ## Effect Observability Guidance
+ - Inspect the target repo’s existing Effect runtime and observability wiring before adding anything new.
+diff --git a/README.md b/README.md
+index 9f605e6..4b6a459 100644
+--- a/README.md
++++ b/README.md
+@@ -97,6 +97,11 @@ Motel keeps everything in a machine-global local SQLite database at
+ `${XDG_STATE_HOME:-~/.local/state}/motel/telemetry.sqlite`. One managed
+ daemon is shared across local projects. No Docker, no cloud account.
+ 
++That XDG default describes a standalone `motel` process. The installed macOS
++LaunchAgent pins its service directory to `~/.local/state/motel`: it sets
++`MOTEL_RUNTIME_DIR` to that path itself, so `XDG_STATE_HOME` does not move an
++installed service's database, log, or lock.
++
+ The store retains seven days of telemetry by default and targets a 1 GB
+ active-data ceiling using bounded background batches. Recent data is preserved while
+ the oldest completed traces and logs are removed first. Configure the policy
+@@ -141,7 +146,7 @@ Integer settings treat blank, non-numeric, and non-positive values as unset.
+ | `MOTEL_OTEL_ENABLED` | `false` | Export motel's own traces and logs from the TUI and CLI. Blank, `0`, `false`, `no`, and `off` stay off; any other value turns it on. |
+ | `MOTEL_OTEL_EXPORTER_URL` | base URL + `/v1/traces` | Where that self-export posts spans. |
+ | `MOTEL_OTEL_LOGS_EXPORTER_URL` | base URL + `/v1/logs` | Where that self-export posts logs. |
+-| `MOTEL_RUNTIME_DIR` | `${XDG_STATE_HOME:-~/.local/state}/motel` | State directory: default database, daemon log, lock, and instance registry. |
++| `MOTEL_RUNTIME_DIR` | `${XDG_STATE_HOME:-~/.local/state}/motel` | State directory: default database, daemon log, lock, and instance registry. The installed macOS LaunchAgent sets this to `~/.local/state/motel` instead of inheriting `XDG_STATE_HOME`. |
+ | `MOTEL_OTEL_DB_PATH` | `$MOTEL_RUNTIME_DIR/telemetry.sqlite` | SQLite file. One shared database per machine unless this is set. |
+ | `MOTEL_URL` | unset | Base URL for the MCP client. When set, discovery uses it instead of the instance registry. |
+ | `MOTEL_OTEL_TRACE_LOOKBACK_MINUTES` | `1440` | Age window, in minutes, for service discovery and for store queries that omit a lookback. HTTP list and search routes send their own `lookback` (default 60 minutes, maximum 1440). |
+@@ -167,7 +172,8 @@ GET /api/health                              liveness check
+ GET /api/services                            services reporting telemetry
+ GET /api/traces?service=<service>            recent traces for a service
+ GET /api/traces/<trace-id>                   full trace tree
+-GET /api/spans/<span-id>                     single span + logs
++GET /api/spans/<span-id>                     single span
++GET /api/spans/<span-id>/logs                logs correlated with one span
+ GET /api/logs?service=<service>              recent logs
+ GET /api/traces/search?...                   structured trace search
+ GET /api/logs/search?...                     structured log search
+diff --git a/docs/release.md b/docs/release.md
+index 343ec75..b63617a 100644
+--- a/docs/release.md
++++ b/docs/release.md
+@@ -35,13 +35,18 @@ Review and merge that pull request before publishing.
+ 
+ ## Publish
+ 
+-After the version pull request is merged, the `publish.yml` workflow runs from the clean merged
+-`dev` branch. It installs dependencies, runs the complete release checks, and then runs:
++`publish.yml` triggers on every push to `dev`, not only on a version change. Each run installs
++dependencies and runs the release checks followed by Tegami:
+ 
+ ```sh
+ bun run release:check && bun run tegami ci
+ ```
+ 
++The normal release is the run caused by merging the version pull request: its `tegami ci` step
++publishes the version that pull request prepared. A run caused by another push executes the same
++checks and `tegami ci`; read that run's log and the Tegami publish state instead of assuming it
++published nothing.
++
+ The workflow grants GitHub's OIDC token to npm and has no `NPM_TOKEN` secret. Tegami uses npm to
+ publish the package, creates and pushes the `v<version>` Git tag, and creates the matching GitHub
+ Release.

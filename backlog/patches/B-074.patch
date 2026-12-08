@@ -1,0 +1,108 @@
+diff --git a/src/StartupGate.test.ts b/src/StartupGate.test.ts
+index b23e766..02ad061 100644
+--- a/src/StartupGate.test.ts
++++ b/src/StartupGate.test.ts
+@@ -1,7 +1,8 @@
+ import { expect, test } from "bun:test"
+ import { Effect } from "effect"
+-import { startDaemon } from "./StartupGate.js"
+-import type { MotelLifecycle } from "./launchAgent.js"
++import { startDaemon, stopConflictingDaemon } from "./StartupGate.js"
++import type { DaemonManager, DaemonStatus } from "./daemon.js"
++import type { LaunchAgentManager, LaunchAgentStatus, MotelLifecycle } from "./launchAgent.js"
+ 
+ test("StartupGate starts through the supervisor-aware lifecycle", async () => {
+ 	const events: string[] = []
+@@ -11,3 +12,53 @@ test("StartupGate starts through the supervisor-aware lifecycle", async () => {
+ 	await startDaemon(lifecycle)
+ 	expect(events).toEqual(["lifecycle:start"])
+ })
++
++const conflict = {
++	running: true,
++	managed: false,
++	service: "motel-local-server" as const,
++	pid: 321,
++	url: "http://127.0.0.1:27686",
++	databasePath: "/tmp/conflict.sqlite",
++	workdir: "/tmp/conflict",
++	startedAt: null,
++	version: null,
++	sameWorkdir: false,
++	reason: "conflict",
++	logPath: "/tmp/conflict.log",
++	lockPath: "/tmp/conflict.lock",
++	registryPid: 321,
++}
++
++const serviceStatus = (pid: number): LaunchAgentStatus => ({
++	installed: true,
++	configuration: "equivalent",
++	configurationDetails: [],
++	manager: "loaded",
++	running: true,
++	health: { ...conflict, pid } as DaemonStatus,
++	registryIdentity: "verified",
++	version: { cli: "0.2.6", server: "0.2.6", drift: false },
++})
++
++test("StartupGate boots out only the matching loaded LaunchAgent child", async () => {
++	const events: string[] = []
++	const service = {
++		available: true,
++		status: Effect.succeed(serviceStatus(conflict.pid)),
++		stop: Effect.sync(() => { events.push("service:stop"); return serviceStatus(conflict.pid) }),
++	} as unknown as LaunchAgentManager
++	await stopConflictingDaemon(conflict, {
++		service,
++		createManager: () => { throw new Error("detached manager should not be used") },
++	})
++	expect(events).toEqual(["service:stop"])
++})
++
++test("StartupGate retains scoped detached recovery for a different conflict PID", async () => {
++	const events: string[] = []
++	const service = { available: true, status: Effect.succeed(serviceStatus(999)) } as unknown as LaunchAgentManager
++	const manager = { stop: Effect.sync(() => { events.push("daemon:stop"); return {} }) } as unknown as DaemonManager
++	await stopConflictingDaemon(conflict, { service, createManager: () => manager })
++	expect(events).toEqual(["daemon:stop"])
++})
+diff --git a/src/StartupGate.tsx b/src/StartupGate.tsx
+index d548220..9d58cbc 100644
+--- a/src/StartupGate.tsx
++++ b/src/StartupGate.tsx
+@@ -4,7 +4,7 @@ import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+ import { useEffect, useMemo, useState } from "react"
+ import { App } from "./App.js"
+ import { createDaemonManager, getManagedDaemonStatus, type DaemonStatus } from "./daemon.js"
+-import { createMotelLifecycle, type MotelLifecycle } from "./launchAgent.js"
++import { createLaunchAgentManager, createMotelLifecycle, usesLaunchAgentRuntime, type LaunchAgentManager, type MotelLifecycle } from "./launchAgent.js"
+ import { MOTEL_SERVICE_ID } from "./registry.js"
+ import { Divider, PlainLine, TextLine } from "./ui/primitives.tsx"
+ import { colors } from "./ui/theme.ts"
+@@ -63,9 +63,23 @@ const isRecoverableConflict = (status: DaemonStatus | null): status is ConflictS
+ 	status.workdir !== null &&
+ 	status.reason !== null
+ 
+-const stopConflictingDaemon = async (status: ConflictStatus) => {
++export const stopConflictingDaemon = async (
++	status: ConflictStatus,
++	options: {
++		readonly service?: LaunchAgentManager
++		readonly createManager?: typeof createDaemonManager
++	} = {},
++) => {
++	const service = options.service ?? createLaunchAgentManager()
++	if (usesLaunchAgentRuntime() && service.available) {
++		const serviceStatus = await Effect.runPromise(service.status).catch(() => null)
++		if (serviceStatus?.manager === "loaded" && serviceStatus.health.pid === status.pid) {
++			await Effect.runPromise(service.stop)
++			return
++		}
++	}
+ 	const port = parsePort(status.url)
+-	const manager = createDaemonManager({
++	const manager = (options.createManager ?? createDaemonManager)({
+ 		workdir: status.workdir ?? undefined,
+ 		databasePath: status.databasePath,
+ 		port,

@@ -1,0 +1,195 @@
+diff --git a/src/launchAgent.test.ts b/src/launchAgent.test.ts
+index 22f775c..996d83c 100644
+--- a/src/launchAgent.test.ts
++++ b/src/launchAgent.test.ts
+@@ -44,7 +44,7 @@ const daemonStatus = (overrides: Partial<DaemonStatus> = {}): DaemonStatus => ({
+ 	...overrides,
+ })
+ 
+-const makeHarness = (options: { readonly installed?: boolean; readonly plist?: Record<string, unknown>; readonly launchctlPrintExitCode?: number; readonly health?: DaemonStatus } = {}) => {
++const makeHarness = (options: { readonly installed?: boolean; readonly plist?: Record<string, unknown>; readonly plutilExitCode?: number; readonly launchctlPrintExitCode?: number; readonly health?: DaemonStatus } = {}) => {
+ 	let installed = options.installed ?? false
+ 	let plist = options.plist ?? plistValue()
+ 	const calls: Array<readonly string[]> = []
+@@ -58,7 +58,7 @@ const makeHarness = (options: { readonly installed?: boolean; readonly plist?: R
+ 		unlink: async (file) => { if (file === spec.plistPath) installed = false; files.delete(file) },
+ 		run: async (command, args) => {
+ 			calls.push([command, ...args])
+-			if (command === "plutil") return { exitCode: 0, stdout: JSON.stringify(plist), stderr: "" }
++			if (command === "plutil") return { exitCode: options.plutilExitCode ?? 0, stdout: JSON.stringify(plist), stderr: "invalid plist" }
+ 			if (command === "launchctl" && args[0] === "print") return { exitCode: options.launchctlPrintExitCode ?? 0, stdout: "", stderr: "" }
+ 			return { exitCode: 0, stdout: "", stderr: "" }
+ 		},
+@@ -119,6 +119,14 @@ describe("LaunchAgent lifecycle", () => {
+ 		])
+ 	})
+ 
++	test("reports a plutil parse failure as a malformed configuration diagnostic", async () => {
++		const harness = makeHarness({ installed: true, plutilExitCode: 1, launchctlPrintExitCode: 1 })
++		const status = await Effect.runPromise(harness.manager.status)
++		expect(status.configuration).toBe("malformed")
++		expect(status.configurationDetails).toEqual(["invalid plist"])
++		expect(status.manager).toBe("not-loaded")
++	})
++
+ 	test("reports config, manager, health, registry, and version state without contaminating JSON", async () => {
+ 		const harness = makeHarness({ installed: true, launchctlPrintExitCode: 1, health: daemonStatus({ managed: false, version: "0.2.5" }) })
+ 		const status = await Effect.runPromise(harness.manager.status)
+@@ -134,16 +142,28 @@ describe("LaunchAgent lifecycle", () => {
+ 	test("uninstall only unloads and removes the plist", async () => {
+ 		const harness = makeHarness({ installed: true })
+ 		expect(await Effect.runPromise(harness.manager.uninstall)).toEqual({ removed: true })
+-		expect(harness.calls).toEqual([["launchctl", "bootout", spec.domain, spec.plistPath]])
++		expect(harness.calls).toEqual([
++			["launchctl", "print", spec.target],
++			["launchctl", "bootout", spec.domain, spec.plistPath],
++		])
++	})
++
++	test("uninstalls a loaded orphan job even when its plist is already absent", async () => {
++		const harness = makeHarness({ installed: false })
++		expect(await Effect.runPromise(harness.manager.uninstall)).toEqual({ removed: true })
++		expect(harness.calls).toEqual([
++			["launchctl", "print", spec.target],
++			["launchctl", "bootout", spec.target],
++		])
+ 	})
+ })
+ 
+-const fakeService = (installed: boolean, events: string[]): LaunchAgentManager => {
++const fakeService = (input: { readonly installed: boolean; readonly configuration?: "missing" | "equivalent" | "divergent" | "malformed"; readonly manager?: "loaded" | "not-loaded" }, events: string[]): LaunchAgentManager => {
+ 	const status = Effect.succeed({
+-		installed,
+-		configuration: "equivalent" as const,
++		installed: input.installed,
++		configuration: input.configuration ?? "equivalent",
+ 		configurationDetails: [],
+-		manager: "loaded" as const,
++		manager: input.manager ?? "loaded",
+ 		running: true,
+ 		health: daemonStatus(),
+ 		registryIdentity: "verified" as const,
+@@ -169,7 +189,7 @@ describe("supervisor-aware top-level lifecycle", () => {
+ 			ensure: Effect.sync(() => { events.push("daemon:start"); return daemonStatus() }),
+ 			stop: Effect.sync(() => { events.push("daemon:stop"); return daemonStatus() }),
+ 		} satisfies DaemonManager
+-		const lifecycle = createMotelLifecycle({ service: fakeService(true, events), daemon })
++		const lifecycle = createMotelLifecycle({ service: fakeService({ installed: true }, events), daemon })
+ 		await Effect.runPromise(lifecycle.start)
+ 		await Effect.runPromise(lifecycle.stop)
+ 		await Effect.runPromise(lifecycle.restart)
+@@ -184,8 +204,26 @@ describe("supervisor-aware top-level lifecycle", () => {
+ 			ensure: Effect.sync(() => { events.push("daemon:start"); return daemonStatus() }),
+ 			stop: Effect.sync(() => { events.push("daemon:stop"); return daemonStatus() }),
+ 		} satisfies DaemonManager
+-		const lifecycle = createMotelLifecycle({ service: fakeService(false, events), daemon })
++		const lifecycle = createMotelLifecycle({ service: fakeService({ installed: false, configuration: "missing", manager: "not-loaded" }, events), daemon })
+ 		await Effect.runPromise(lifecycle.restart)
+ 		expect(events).toEqual(["daemon:stop", "daemon:start"])
+ 	})
++
++	test("never falls through to PID control for divergent definitions or loaded orphan jobs", async () => {
++		for (const serviceState of [
++			{ installed: false, configuration: "divergent" as const, manager: "not-loaded" as const },
++			{ installed: false, configuration: "missing" as const, manager: "loaded" as const },
++		]) {
++			const events: string[] = []
++			const daemon = {
++				applyEnv: Effect.void,
++				getStatus: Effect.succeed(daemonStatus()),
++				ensure: Effect.sync(() => { events.push("daemon:start"); return daemonStatus() }),
++				stop: Effect.sync(() => { events.push("daemon:stop"); return daemonStatus() }),
++			} satisfies DaemonManager
++			const lifecycle = createMotelLifecycle({ service: fakeService(serviceState, events), daemon })
++			await expect(Effect.runPromise(lifecycle.stop)).rejects.toThrow("LaunchAgent")
++			expect(events).toEqual([])
++		}
++	})
+ })
+diff --git a/src/launchAgent.ts b/src/launchAgent.ts
+index f7a7d8f..11ade7b 100644
+--- a/src/launchAgent.ts
++++ b/src/launchAgent.ts
+@@ -188,7 +188,8 @@ const optional = async (operations: LaunchAgentOperations, command: string, args
+ 
+ const readInspection = async (operations: LaunchAgentOperations, spec: LaunchAgentSpec): Promise<LaunchAgentInspection> => {
+ 	if (!await operations.exists(spec.plistPath)) return { kind: "missing" }
+-	const result = await required(operations, "plutil", ["-convert", "json", "-o", "-", spec.plistPath])
++	const result = await optional(operations, "plutil", ["-convert", "json", "-o", "-", spec.plistPath])
++	if (result.exitCode !== 0) return { kind: "malformed", message: result.stderr.trim() || result.stdout.trim() || "plutil could not parse the plist." }
+ 	return inspectLaunchAgentJson(result.stdout)
+ }
+ 
+@@ -233,13 +234,13 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 		try: async (): Promise<LaunchAgentStatus> => {
+ 			const inspection = await readInspection(operations, spec)
+ 			const comparison = compareLaunchAgent(inspection, spec)
+-			const managerResult = comparison.kind === "equivalent" ? await optional(operations, "launchctl", ["print", spec.target]) : null
++			const managerResult = await optional(operations, "launchctl", ["print", spec.target])
+ 			const health = await operations.getDaemonStatus()
+ 			return {
+ 				installed: comparison.kind === "equivalent",
+ 				configuration: inspection.kind === "missing" ? "missing" : comparison.kind,
+ 				configurationDetails: comparison.kind === "divergent" ? comparison.fields : comparison.kind === "malformed" ? [comparison.message] : [],
+-				manager: managerResult === null ? "unknown" : managerResult.exitCode === 0 ? "loaded" : "not-loaded",
++				manager: managerResult.exitCode === 0 ? "loaded" : "not-loaded",
+ 				running: health.running,
+ 				health,
+ 				registryIdentity: health.registryPid === null ? "missing" : health.managed ? "verified" : "unverified",
+@@ -296,10 +297,18 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 	})
+ 	const uninstall = Effect.tryPromise({
+ 		try: async () => {
+-			if (!await operations.exists(spec.plistPath)) return { removed: false }
+-			await optional(operations, "launchctl", ["bootout", spec.domain, spec.plistPath])
+-			await operations.unlink(spec.plistPath)
+-			return { removed: true }
++			const hasPlist = await operations.exists(spec.plistPath)
++			const managerResult = await optional(operations, "launchctl", ["print", spec.target])
++			if (hasPlist) {
++				await optional(operations, "launchctl", ["bootout", spec.domain, spec.plistPath])
++				await operations.unlink(spec.plistPath)
++				return { removed: true }
++			}
++			if (managerResult.exitCode === 0) {
++				await optional(operations, "launchctl", ["bootout", spec.target])
++				return { removed: true }
++			}
++			return { removed: false }
+ 		},
+ 		catch: (error) => error instanceof LaunchAgentError ? error : new LaunchAgentError(error instanceof Error ? error.message : String(error)),
+ 	})
+@@ -322,13 +331,28 @@ export type MotelLifecycle = {
+ export const createMotelLifecycle = (options: { readonly service?: LaunchAgentManager; readonly daemon?: DaemonManager } = {}): MotelLifecycle => {
+ 	const service = options.service ?? createLaunchAgentManager()
+ 	const daemon = options.daemon ?? createDaemonManager()
++	const route = (
++		status: LaunchAgentStatus,
++		supervised: Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
++		detached: Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
++	) => {
++		if (status.configuration === "missing" && status.manager !== "loaded") return detached
++		if (!status.installed) {
++			return Effect.fail(new LaunchAgentError(
++				status.manager === "loaded"
++					? "Motel has a loaded LaunchAgent that does not match the expected service definition. Run `motel service uninstall` or repair it with `motel service install --replace`."
++					: "Motel has a present LaunchAgent definition that does not match the expected service contract. Inspect `motel service status` and use `motel service install --replace` if replacement is intended.",
++			))
++		}
++		return supervised
++	}
+ 	return {
+-		status: service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => status.installed ? Effect.succeed(status) : daemon.getStatus)) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
+-		start: service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => status.installed ? service.start : daemon.ensure)) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
+-		stop: service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => status.installed ? service.stop : daemon.stop)) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
+-		restart: service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => status.installed ? service.restart : Effect.gen(function*() {
++		status: service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => status.configuration === "missing" && status.manager !== "loaded" ? daemon.getStatus : Effect.succeed(status))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
++		start: service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => route(status, service.start, daemon.ensure))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
++		stop: service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => route(status, service.stop, daemon.stop))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
++		restart: service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => route(status, service.restart, Effect.gen(function*() {
+ 			yield* daemon.stop
+ 			return yield* daemon.ensure
+-		}))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
++		})))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
+ 	}
+ }

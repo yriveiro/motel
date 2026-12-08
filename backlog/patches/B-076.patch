@@ -1,0 +1,174 @@
+diff --git a/src/StartupGate.test.ts b/src/StartupGate.test.ts
+index 335d471..8c7266a 100644
+--- a/src/StartupGate.test.ts
++++ b/src/StartupGate.test.ts
+@@ -1,10 +1,10 @@
+ import { expect, test } from "bun:test"
+ import { Effect } from "effect"
+-import { startDaemon, stopConflictingDaemon } from "./StartupGate.js"
++import { startDaemon, stopConflictingDaemon } from "./startupLifecycle.js"
+ import type { DaemonManager, DaemonStatus } from "./daemon.js"
+ import type { LaunchAgentManager, LaunchAgentStatus, MotelLifecycle } from "./launchAgent.js"
+ 
+-test("StartupGate starts through the supervisor-aware lifecycle", async () => {
++test("startup lifecycle starts through the supervisor-aware lifecycle", async () => {
+ 	const events: string[] = []
+ 	const lifecycle = {
+ 		start: Effect.sync(() => { events.push("lifecycle:start"); return {} }),
+@@ -41,7 +41,7 @@ const serviceStatus = (pid: number): LaunchAgentStatus => ({
+ 	version: { cli: "0.2.6", server: "0.2.6", drift: false },
+ })
+ 
+-test("StartupGate boots out only the matching loaded LaunchAgent child", async () => {
++test("startup lifecycle boots out only the matching loaded LaunchAgent child", async () => {
+ 	const events: string[] = []
+ 	const service = {
+ 		available: true,
+@@ -55,7 +55,7 @@ test("StartupGate boots out only the matching loaded LaunchAgent child", async (
+ 	expect(events).toEqual(["service:stop"])
+ })
+ 
+-test("StartupGate retains scoped detached recovery for a different conflict PID", async () => {
++test("startup lifecycle retains scoped detached recovery for a different conflict PID", async () => {
+ 	const events: string[] = []
+ 	const service = { available: true, status: Effect.succeed(serviceStatus(999)) } as unknown as LaunchAgentManager
+ 	const manager = { stop: Effect.sync(() => { events.push("daemon:stop"); return {} }) } as unknown as DaemonManager
+@@ -63,7 +63,7 @@ test("StartupGate retains scoped detached recovery for a different conflict PID"
+ 	expect(events).toEqual(["daemon:stop"])
+ })
+ 
+-test("StartupGate fails closed when LaunchAgent ownership cannot be inspected", async () => {
++test("startup lifecycle fails closed when LaunchAgent ownership cannot be inspected", async () => {
+ 	const events: string[] = []
+ 	const service = { available: true, status: Effect.fail(new Error("plist unavailable")) } as unknown as LaunchAgentManager
+ 	const manager = { stop: Effect.sync(() => { events.push("daemon:stop"); return {} }) } as unknown as DaemonManager
+diff --git a/src/StartupGate.tsx b/src/StartupGate.tsx
+index 70dd92d..0d85f4a 100644
+--- a/src/StartupGate.tsx
++++ b/src/StartupGate.tsx
+@@ -3,19 +3,12 @@ import { RGBA, TextAttributes } from "@opentui/core"
+ import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+ import { useEffect, useMemo, useState } from "react"
+ import { App } from "./App.js"
+-import { createDaemonManager, getManagedDaemonStatus, type DaemonStatus } from "./daemon.js"
+-import { createLaunchAgentManager, createMotelLifecycle, usesLaunchAgentRuntime, type LaunchAgentManager, type MotelLifecycle } from "./launchAgent.js"
++import { getManagedDaemonStatus, type DaemonStatus } from "./daemon.js"
+ import { MOTEL_SERVICE_ID } from "./registry.js"
++import { startDaemon, stopConflictingDaemon, type ConflictStatus } from "./startupLifecycle.js"
+ import { Divider, PlainLine, TextLine } from "./ui/primitives.tsx"
+ import { colors } from "./ui/theme.ts"
+ 
+-type ConflictStatus = DaemonStatus & {
+-	readonly service: typeof MOTEL_SERVICE_ID
+-	readonly pid: number
+-	readonly workdir: string
+-	readonly reason: string
+-}
+-
+ type ConflictScreenState = {
+ 	kind: "conflict"
+ 	message: string
+@@ -45,16 +38,6 @@ type RecoveryAction = {
+ }
+ 
+ const readStatus = () => Effect.runPromise(getManagedDaemonStatus)
+-export const startDaemon = (lifecycle: MotelLifecycle = createMotelLifecycle()) => Effect.runPromise(lifecycle.start)
+-
+-const parsePort = (url: string) => {
+-	try {
+-		const port = Number(new URL(url).port)
+-		return Number.isFinite(port) && port > 0 ? port : undefined
+-	} catch {
+-		return undefined
+-	}
+-}
+ 
+ const isRecoverableConflict = (status: DaemonStatus | null): status is ConflictStatus =>
+ 	status !== null &&
+@@ -63,32 +46,6 @@ const isRecoverableConflict = (status: DaemonStatus | null): status is ConflictS
+ 	status.workdir !== null &&
+ 	status.reason !== null
+ 
+-export const stopConflictingDaemon = async (
+-	status: ConflictStatus,
+-	options: {
+-		readonly service?: LaunchAgentManager
+-		readonly createManager?: typeof createDaemonManager
+-	} = {},
+-) => {
+-	const service = options.service ?? createLaunchAgentManager()
+-	if (usesLaunchAgentRuntime() && service.available) {
+-		const serviceStatus = await Effect.runPromise(service.status).catch((error) => {
+-			throw new Error(`Refusing detached recovery until Motel LaunchAgent ownership can be inspected: ${error instanceof Error ? error.message : String(error)}`)
+-		})
+-		if (serviceStatus?.manager === "loaded" && serviceStatus.health.pid === status.pid) {
+-			await Effect.runPromise(service.stop)
+-			return
+-		}
+-	}
+-	const port = parsePort(status.url)
+-	const manager = (options.createManager ?? createDaemonManager)({
+-		workdir: status.workdir ?? undefined,
+-		databasePath: status.databasePath,
+-		port,
+-	})
+-	await Effect.runPromise(manager.stop)
+-}
+-
+ const LoadingScreen = ({ width, height, message }: { width: number; height: number; message: string }) => {
+ 	const panelWidth = Math.min(76, Math.max(50, width - 8))
+ 	const left = Math.max(0, Math.floor((width - panelWidth) / 2))
+diff --git a/src/startupLifecycle.ts b/src/startupLifecycle.ts
+new file mode 100644
+index 0000000..38518d8
+--- /dev/null
++++ b/src/startupLifecycle.ts
+@@ -0,0 +1,48 @@
++import { Effect } from "effect"
++import { createDaemonManager, type DaemonStatus } from "./daemon.js"
++import { createLaunchAgentManager, createMotelLifecycle, usesLaunchAgentRuntime, type LaunchAgentManager, type MotelLifecycle } from "./launchAgent.js"
++import { MOTEL_SERVICE_ID } from "./registry.js"
++
++export type ConflictStatus = DaemonStatus & {
++	readonly service: typeof MOTEL_SERVICE_ID
++	readonly pid: number
++	readonly workdir: string
++	readonly reason: string
++}
++
++export const startDaemon = (lifecycle: MotelLifecycle = createMotelLifecycle()) => Effect.runPromise(lifecycle.start)
++
++const parsePort = (url: string) => {
++	try {
++		const port = Number(new URL(url).port)
++		return Number.isFinite(port) && port > 0 ? port : undefined
++	} catch {
++		return undefined
++	}
++}
++
++export const stopConflictingDaemon = async (
++	status: ConflictStatus,
++	options: {
++		readonly service?: LaunchAgentManager
++		readonly createManager?: typeof createDaemonManager
++	} = {},
++) => {
++	const service = options.service ?? createLaunchAgentManager()
++	if (usesLaunchAgentRuntime() && service.available) {
++		const serviceStatus = await Effect.runPromise(service.status).catch((error) => {
++			throw new Error(`Refusing detached recovery until Motel LaunchAgent ownership can be inspected: ${error instanceof Error ? error.message : String(error)}`)
++		})
++		if (serviceStatus?.manager === "loaded" && serviceStatus.health.pid === status.pid) {
++			await Effect.runPromise(service.stop)
++			return
++		}
++	}
++	const port = parsePort(status.url)
++	const manager = (options.createManager ?? createDaemonManager)({
++		workdir: status.workdir ?? undefined,
++		databasePath: status.databasePath,
++		port,
++	})
++	await Effect.runPromise(manager.stop)
++}

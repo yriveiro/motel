@@ -1,0 +1,93 @@
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index b824a74..87e1f7e 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -1603,7 +1603,7 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 					params.push(input.serviceName)
+ 				}
+ 				if (input.severity) {
+-					clauses.push(`severity_text = ?`)
++					clauses.push(`severity_text = ? COLLATE NOCASE`)
+ 					params.push(input.severity.toUpperCase())
+ 				}
+ 				if (input.traceId) {
+@@ -1816,7 +1816,7 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 					const group = input.groupBy === "service"
+ 						? log.serviceName
+ 						: input.groupBy === "severity"
+-							? log.severityText
++							? log.severityText.toUpperCase()
+ 							: input.groupBy === "scope"
+ 								? log.scopeName ?? "unknown"
+ 								: isAttrGroupBy
+@@ -1862,7 +1862,7 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 				const groupExpr = input.groupBy === "service"
+ 					? "service_name"
+ 					: input.groupBy === "severity"
+-						? "severity_text"
++						? "UPPER(severity_text)"
+ 						: input.groupBy === "scope"
+ 							? "COALESCE(scope_name, 'unknown')"
+ 							: "'unknown'"
+@@ -1903,11 +1903,11 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 					}
+ 					if (input.field === "severity") {
+ 						const rows = db.query(`
+-							SELECT severity_text AS value, COUNT(*) AS count
++							SELECT UPPER(severity_text) AS value, COUNT(*) AS count
+ 							FROM logs
+ 							WHERE timestamp_ms >= ?
+ 							${input.serviceName ? "AND service_name = ?" : ""}
+-							GROUP BY severity_text
++							GROUP BY value
+ 							ORDER BY count DESC, value ASC
+ 							LIMIT ?
+ 						`).all(...(input.serviceName ? [cutoff, input.serviceName, limit] : [cutoff, limit])) as Array<{ value: string; count: number }>
+diff --git a/src/telemetry.test.ts b/src/telemetry.test.ts
+index 9845dd8..520e489 100644
+--- a/src/telemetry.test.ts
++++ b/src/telemetry.test.ts
+@@ -107,7 +107,7 @@ describe("motel telemetry store", () => {
+ 									logRecords: [
+ 										{
+ 											timeUnixNano: String(nowNanos + 500_000_000n),
+-											severityText: "INFO",
++											severityText: "Info",
+ 											traceId: "trace-1",
+ 											spanId: "child-1",
+ 											body: { stringValue: "tool call started" },
+@@ -506,6 +506,18 @@ describe("motel telemetry store", () => {
+ 		expect(result[0]?.severityText).toBe("ERROR")
+ 	})
+ 
++	it("filters logs by stored severity casing case-insensitively", async () => {
++		const result = await storeRuntime.runPromise(
++			Effect.flatMap(TelemetryStore.asEffect(), (store) =>
++				store.searchLogs({ serviceName: "test-api", severity: "INFO" }),
++			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
++		)
++
++		expect(result).toHaveLength(1)
++		expect(result[0]?.body).toBe("tool call started")
++		expect(result[0]?.severityText).toBe("Info")
++	})
++
+ 	it("searches log body case-insensitively", async () => {
+ 		const result = await storeRuntime.runPromise(
+ 			Effect.flatMap(TelemetryStore.asEffect(), (store) =>
+diff --git a/web/src/components/shared.tsx b/web/src/components/shared.tsx
+index 22be684..625f0bf 100644
+--- a/web/src/components/shared.tsx
++++ b/web/src/components/shared.tsx
+@@ -135,8 +135,9 @@ const SEVERITY_STYLES: Record<string, string> = {
+ }
+ 
+ export function SeverityBadge({ severity }: { severity: string }) {
+-	const cls = SEVERITY_STYLES[severity] ?? "text-zinc-500 bg-zinc-500/10"
+-	return <span className={`inline-block px-1.5 py-0.5 rounded text-sm font-medium ${cls}`}>{severity}</span>
++	const normalizedSeverity = severity.toUpperCase()
++	const cls = SEVERITY_STYLES[normalizedSeverity] ?? "text-zinc-500 bg-zinc-500/10"
++	return <span className={`inline-block px-1.5 py-0.5 rounded text-sm font-medium ${cls}`}>{normalizedSeverity}</span>
+ }
+ 
+ export function StatusBadge({ status, isRunning }: { status: string; isRunning?: boolean }) {

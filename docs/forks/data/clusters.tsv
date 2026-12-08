@@ -1,0 +1,171 @@
+logical_id	patch_id	instances	forks	date	subject	stat	commits
+L001	a3603c0ed7e3332f327da45fee0928eab7210261	1	Actabl	2026-04-18	Fix AsyncIngest worker scope lifetime	2 files changed, 98 insertions(+), 12 deletions(-)	ed26859eb5
+L002	15cfb2c190c86618258d6bac741a5420f49a1277	1	Actabl	2026-04-18	Add OTLP protobuf decoder for trace and log payloads	4 files changed, 370 insertions(+)	48019f5639
+L003	4e0e4f8c2a5dd427108e96d349f39251cfb4bd08	1	Actabl	2026-04-18	Add OTLP HTTP content-type negotiation for traces and logs	3 files changed, 343 insertions(+), 12 deletions(-)	05c61ca1a8
+L004	7dc07d33a4808101cd55850654b760b8199dcfb6	1	Actabl	2026-04-18	Add protobuf ingest equivalence tests for storage and worker paths	2 files changed, 219 insertions(+)	f5b856eec6
+L005	a8b37e8448189e2cb3c00cdd86c315d2f35d606f	1	femitubosun	2026-04-18	fix: configure repo root in Bun.spawn	1 file changed, 3 insertions(+), 3 deletions(-)	01eb5299f8
+L006	e0b4986bd83e51473162997831e0ce3a6185d376	1	femitubosun	2026-04-18	feat: allow gzip-compressed trace payloads	2 files changed, 54 insertions(+), 2 deletions(-)	9a79d602a6
+L007	3a61e9774ef0085df332be4b363116ab1b68b881	1	chiefnoah	2026-04-19	Fix AsyncIngest worker scope closing prematurely	1 file changed, 13 insertions(+), 8 deletions(-)	b5c0029be0
+L008	54ef73099159bb60bbbc465bce866eb73545e45b	1	chiefnoah	2026-04-19	Fix missing parent span errors	1 file changed, 1 insertion(+), 1 deletion(-)	57244c9717
+L009	b56e2f1f1d901bc11e2012644041013f8ce9cbc1	1	hynj	2026-04-20	Fix scoped worker RPC ingest	2 files changed, 191 insertions(+), 12 deletions(-)	6f00b71a1d
+L010	57b1ef4cae754214814a4c876663fe0326869eed	1	tim-smart	2026-04-20	fix ingest client scoping	6 files changed, 166 insertions(+), 86 deletions(-)	ad53592429
+L011	5e783175fc75044baa02e5e36212e9e87bf45286	1	tim-smart	2026-04-20	just use a fiber	1 file changed, 8 insertions(+), 9 deletions(-)	40973ff293
+L012	34eee148c2b0804824cdb9a741b0885cad96638f	1	isaac-renner	2026-04-22	Add flake-based Nix packaging for Home Manager	4 files changed, 261 insertions(+)	c1d5c49595
+L013	57561b3f5b70252dd796b2a34dcb56113031e73e	1	phall1	2026-04-22	Return typed HTTP statuses on OTLP ingest errors	3 files changed, 212 insertions(+), 14 deletions(-)	77a674e6d5
+L014	882c2b2e22b44bf453b6c8629e7d3c213719027a	1	tim-smart	2026-04-22	enable cors for api	1 file changed, 653 insertions(+), 300 deletions(-)	f7ceb6aac1
+L015	5da100d0bf7c1381ae4f793125c0a460b0ca1fd8	1	tim-smart	2026-04-22	prettier	67 files changed, 8071 insertions(+), 3392 deletions(-)	6212f7d9b7
+L016	acb4ae06596f75711003f7a69c136fadcdf6d492	1	tim-smart	2026-04-22	switch to first service with data	7 files changed, 88 insertions(+), 99 deletions(-)	32476c590a
+L017	1476023fa400a25eb565f7607f1e5a56e452cc45	1	tim-smart	2026-04-22	wip	1 file changed, 471 insertions(+), 500 deletions(-)	535f4e7e30
+L018	21e783fada4ff190f85e0773546ce98d3bc42c10	2	phall1,sms-swe	2026-04-23	Add OTLP protobuf ingest support	9 files changed, 181 insertions(+), 6 deletions(-)	b07e851d70 06663d3955
+L019	ef8420e85b2eaf98e6286ea620de1fa434c1551e	1	tim-smart	2026-04-23	cleanup	2 files changed, 421 insertions(+), 630 deletions(-)	3f2f13e4b4
+L020	b93c88e5fd929cb040604d02ab6892e1e78dfc37	1	hynj	2026-04-26	Expose web dev server on host	1 file changed, 1 insertion(+), 1 deletion(-)	97589cbbec
+L021	6c1f2af65d9dd624f526cc16eb5b416ffb61c05e	1	notkadez	2026-05-15	fix(effect): support beta 66 service access	13 files changed, 90 insertions(+), 90 deletions(-)	00e107acfa
+L022	6aa1416baef08aadc2ec2217126c3443a000b01b	1	phall1	2026-05-15	fix(effect): support beta 66 service access	13 files changed, 90 insertions(+), 90 deletions(-)	a300751b97
+L023	e4882042f4b2200fcc8f9849ca3415088fb2029e	2	notkadez	2026-05-18	docs(domain): clarify AI text search keys	2 files changed, 13 insertions(+), 7 deletions(-)	2773e6ee16 2d90a5d9a8
+L024	13a22ee251fd0ecaccd584bd4aae4da426449fec	1	notkadez	2026-05-18	perf(telemetry): repair search indexes	3 files changed, 1416 insertions(+), 256 deletions(-)	c1b5b79de5
+L025	9cc64f2a3a764152dad77775975ba1c55931478c	2	notkadez	2026-05-18	perf(telemetry): drop span attribute lookup index	1 file changed, 1 insertion(+), 1 deletion(-)	e7961d435b fefc531b0f
+L026	cd6620aff3bfb9b29a9ce1f7e614ea299b867bc5	2	notkadez	2026-05-18	perf(telemetry): drop log attribute lookup index	1 file changed, 1 insertion(+), 1 deletion(-)	54d96264bc 288ece960a
+L027	1152abeccbfc22020971b63991724860f68480f4	1	notkadez	2026-05-18	perf(telemetry): repair search indexes	3 files changed, 1416 insertions(+), 256 deletions(-)	fe7c61092b
+L028	bb8f7f9fcab4ad6a892f260ef90c0fca931ca2ad	1	notkadez	2026-05-18	Merge remote-tracking branch 'origin/kayden/ai-search-key-alias-main' into kayden/search-index-repair-main	13 files changed, 90 insertions(+), 90 deletions(-)	e93644350f
+L029	f11709909df38173219500ccb36f71ee0ae3421a	1	msutkowski	2026-06-01	feat: support protobuf, add db reset cmd and show usage, actually handle env vars for ports	17 files changed, 682 insertions(+), 22 deletions(-)	7f27eaba4b
+L030	f2a948f418580cb7aadd37b7e6158638da7f5e19	1	endalk200	2026-06-03	fix: normalize log severity casing	3 files changed, 21 insertions(+), 8 deletions(-)	170809b325
+L031	daee0077f83e6c1cafef1341c92b7c57a6ca7286	1	endalk200	2026-06-03	feat(web): overhaul trace and log detail views	5 files changed, 439 insertions(+), 170 deletions(-)	bf426b54a0
+L032	fe780b3ff6d67de4c407bd673079228dba586c35	1	phall1	2026-06-03	feat(ai-calls): support OTel GenAI semconv alongside Vercel AI SDK	2 files changed, 210 insertions(+), 94 deletions(-)	997eb27c66
+L033	0af84abaa8f7b4625f257093ed50529348fc69cd	1	phall1	2026-06-03	fix: Linux clipboard, ID-scoped log lookback, severity_number fallback	5 files changed, 80 insertions(+), 26 deletions(-)	8614cc2133
+L034	b8b589533ffb268839e84e1b68cf7e4e77eb0d91	1	phall1	2026-06-03	feat(spans): add minDurationMs filter + duration sort to span search	7 files changed, 77 insertions(+), 3 deletions(-)	dbe302d29a
+L035	637ac6d17d4e6a3219dd924be11de51f8ff54803	1	phall1	2026-06-03	feat(ingest): accept gzip-compressed OTLP bodies	1 file changed, 18 insertions(+), 2 deletions(-)	634e074e37
+L036	ecc8fa05bf0acc095ff838b77c73c871178d13fb	1	UsefulSoftwareCo	2026-06-11	Fix trace/span detail endpoints 500ing; republish as @executor-js/motel	2 files changed, 116 insertions(+), 99 deletions(-)	5ae4219af4
+L037	b6db86f3f8bb37bfcd99e63e802f6f34e3d9427b	1	UsefulSoftwareCo	2026-06-11	Fix trace/span detail endpoints failing on shared span objects	1 file changed, 17 insertions(+)	f9ffa66f1a
+L038	3fb7e22a2d8c3db9c961ad13d19ad31fb5f7de9a	1	DomiR	2026-06-20	feat(ingest): accept OTLP/HTTP protobuf and tolerate base64 binary IDs	7 files changed, 255 insertions(+), 20 deletions(-)	0df85ff68c
+L039	1c7b0bf04f816e58b25d158c5a41a50bfe3da425	1	msutkowski	2026-07-01	Fix retention death spiral: guard maintenance loops, shed ingest load, reap idle sockets	2 files changed, 68 insertions(+), 5 deletions(-)	56c3d5c455
+L040	a3f87b9c4d054e8fe2d80dc8722d23eff15f910f	1	PepijnSenders	2026-07-04	Live-update the web trace and list pages	4 files changed, 294 insertions(+), 77 deletions(-)	6ad9a6cdf0
+L041	15e4e0fb4e429c3f33152be863249005b5c116f6	1	PepijnSenders	2026-07-04	Serve the SPA for direct /trace/:traceId loads	2 files changed, 1 insertion(+), 98 deletions(-)	25b534908f
+L042	599a0df2f78c924783fc90514d6b2aba53f68a18	1	stephanschubert	2026-07-14	Let explicit MOTEL_OTEL_SERVICE_NAME override the remembered TUI service	3 files changed, 11 insertions(+), 4 deletions(-)	aedc8ee644
+L043	9c687151a1377050723f036cdc1b92ab9fefc2d7	1	julianarchila	2026-07-15	Support GenAI semantic convention calls	3 files changed, 112 insertions(+), 17 deletions(-)	3e7f8c6511
+L044	6dd0c2c781272dc01e4cf8f4444b30c85fd99f4d	2	aryasaatvik	2026-07-23	chore(package): establish maintained fork identity	6 files changed, 87 insertions(+), 41 deletions(-)	db221bf9a0 243bb375c0
+L045	d8d00a5e6915169fcff9b661e2b40ab98945a195	1	aryasaatvik	2026-07-23	chore(deps): upgrade Effect beta to 4.0.0-beta.101	4 files changed, 24 insertions(+), 24 deletions(-)	ff05082c52
+L046	4c0dcca534c1890b726eb170bdcc0d1019c34897	1	aryasaatvik	2026-07-23	refactor(cli): migrate telemetry query commands	1 file changed, 185 insertions(+), 250 deletions(-)	e387f51250
+L047	ff59b2b6376d99427d088dff2d88d99264c190c1	1	aryasaatvik	2026-07-23	refactor(cli): compose Effect command tree	3 files changed, 85 insertions(+), 109 deletions(-)	882e595026
+L048	07d57d12333f80b5cadf4c1f51cb9b0ca8598768	1	aryasaatvik	2026-07-23	fix(cli): validate attribute filter operands	1 file changed, 18 insertions(+), 5 deletions(-)	c0c7778eab
+L049	0dd6ba14072470f7200faa7fee1ade32d7f636c5	1	aryasaatvik	2026-07-23	test(cli): prove installed command contracts	1 file changed, 166 insertions(+)	21dea6de80
+L050	2666987dd8dcfeaecb3f8beb28da636a9fda3220	1	aryasaatvik	2026-07-23	fix(cli): compose runner services once	1 file changed, 2 insertions(+), 3 deletions(-)	63cb3aae75
+L051	937d80dd4c20fa1aad9d1a1eec92aaa2cab519ad	1	aryasaatvik	2026-07-23	feat(service): define LaunchAgent contract	2 files changed, 525 insertions(+)	ae1a425c9e
+L052	4e5b8540399272fb18c196dbc35df2fdef299f54	1	aryasaatvik	2026-07-23	feat(service): route daemon lifecycle through launchd	2 files changed, 33 insertions(+), 10 deletions(-)	70285a58cb
+L053	6e30d27a982b96ffe343665719a1b7ae5c8ef9ad	1	aryasaatvik	2026-07-23	fix(service): protect supervised daemon lifecycle	2 files changed, 83 insertions(+), 21 deletions(-)	0effd1f1ad
+L054	acb35907afb15d728d70073586243698ea0539ed	1	aryasaatvik	2026-07-23	fix(release): validate Effect CLI help	1 file changed, 3 insertions(+), 1 deletion(-)	eda00f30a4
+L055	a80a0e029614a78052ac144a48cf0ec3305efc7e	1	aryasaatvik	2026-07-23	fix(service): keep detached lifecycle portable	2 files changed, 70 insertions(+), 6 deletions(-)	1b04a71f4e
+L056	5057a2a5c8cf2c4455344a87967c86723c96b021	1	aryasaatvik	2026-07-23	fix(service): require bootout before replacement	2 files changed, 34 insertions(+), 15 deletions(-)	56b38617a4
+L057	6cd46b9b91e8e8e5c7bc50559e4f063cd97f445c	1	aryasaatvik	2026-07-23	fix(service): isolate LaunchAgent lifecycle	4 files changed, 72 insertions(+), 9 deletions(-)	33dc8f51df
+L058	d1e7a9ca8fc2326d8b339d666f49b0f2053d8e20	1	aryasaatvik	2026-07-23	fix(tui): protect supervised conflict recovery	2 files changed, 70 insertions(+), 5 deletions(-)	750de55667
+L059	c2c442948e326f7f6a91cee3b09eeb6faa1ec653	1	aryasaatvik	2026-07-23	fix(tui): fail closed on service inspection	2 files changed, 11 insertions(+), 1 deletion(-)	38623be0a9
+L060	3821e405aa791f2101cd42315163ffe21e24bf76	1	aryasaatvik	2026-07-23	fix(test): isolate startup lifecycle helpers	3 files changed, 55 insertions(+), 50 deletions(-)	6576d6d51e
+L061	b243a6026c16d9ba829365ba23e0fd2545e48a3d	1	aryasaatvik	2026-07-23	fix(service): fail closed on uncertain ownership	4 files changed, 169 insertions(+), 37 deletions(-)	9cc8ac30e9
+L062	72b91b5484af83fffbb641e56e5bdc654ca913dc	1	aryasaatvik	2026-07-23	fix(tui): require absent service before recovery	2 files changed, 15 insertions(+), 4 deletions(-)	54cc2faa2b
+L063	e260238c2592a30c3a281756d3ed9f04088b12d1	2	aryasaatvik	2026-07-24	refactor(cli): adopt Effect command tree (#2)	8 files changed, 472 insertions(+), 383 deletions(-)	96e8426d11 0abff9a767
+L064	b03fd2489aca22013839739e747dce099028adaa	1	aryasaatvik	2026-07-24	fix(service): reconcile linked LaunchAgent installs (greptile)	3 files changed, 76 insertions(+), 9 deletions(-)	8a6e8f10d1
+L065	a8c558801b7cb45f180f1d0c465a3bf92abf957f	2	aryasaatvik	2026-07-24	feat(service): manage per-user LaunchAgent (#3)	9 files changed, 1087 insertions(+), 39 deletions(-)	b741ae24bd 7398a29853
+L066	4569dd007b902ee9b1c73e68ff05785702034bc3	1	aryasaatvik	2026-07-24	chore(package): establish maintained fork identity (#1)	6 files changed, 88 insertions(+), 42 deletions(-)	7cb9737db9
+L067	1e487e8f617a059448ccee908b6263a1226bea13	2	aryasaatvik	2026-07-26	chore(release): adopt Tegami for local releases (#4)	7 files changed, 175 insertions(+), 62 deletions(-)	788cd16a91 011f119e25
+L068	785f94b50ecdd68f97e0ea6a5ad29fa30a8482c0	2	aryasaatvik	2026-07-26	chore(release): prepare Motel 0.3.0 (#5)	3 files changed, 17 insertions(+), 9 deletions(-)	4aa65b5b6b a803adb0a2
+L069	7dd7f4c9dbd13f74dfdb153292a584256dfb177a	2	aryasaatvik	2026-07-26	test(cli): derive version assertions from manifest (#6)	1 file changed, 6 insertions(+), 2 deletions(-)	7158b39acb 2e0822372a
+L070	c915b6157a2d83e1bf9e5fbf36058cff2531c2d4	2	aryasaatvik	2026-07-26	chore(release): ignore generated package archive	1 file changed, 1 insertion(+)	78493edfa0 610cd1b2e9
+L071	b23ffaadf91d0c18fd645e0362c00276e9b8b89f	3	aryasaatvik	2026-07-26	fix(service): stop detached daemon before LaunchAgent load	3 files changed, 28 insertions(+), 1 deletion(-)	906656e5b4 a95c2b2524 5b25d8bc42
+L072	bd7c822de3a7258a1ee8274ccf1add9eceff9201	2	aryasaatvik	2026-07-26	chore(release): prepare Motel 0.3.1 (#8)	4 files changed, 11 insertions(+), 13 deletions(-)	17fc1ab639 bec77875f4
+L073	16ee9ae9b4fea745300ef399dd1cc15916e1abdb	2	aryasaatvik	2026-08-11	fix(service): stabilize managed telemetry ingestion	7 files changed, 102 insertions(+), 38 deletions(-)	11fb1365b0 794435ca4a
+L074	fd7531d90707ace03d646a70a5e7254c7837320d	2	aryasaatvik	2026-08-11	chore(release): prepare Motel 0.3.2 (#9)	4 files changed, 12 insertions(+), 14 deletions(-)	804d62632b 2e8f329b13
+L075	35d6bcf58332a796d13ed98e2a99710b01594d83	2	aryasaatvik	2026-08-11	fix(release): pin packaged Effect runtime	2 files changed, 2 insertions(+)	deca1e99a3 a5ebbcceec
+L076	e648852982bab6d510db06437e36268eb0d18495	2	aryasaatvik	2026-08-23	chore(deps): upgrade Effect to 4.0.0-rc.110	9 files changed, 43 insertions(+), 39 deletions(-)	da2ce0d280 b0659fb2ea
+L077	121d0e3976d70ec803f5e0525efd5c0d18f04e2b	2	aryasaatvik	2026-08-23	chore(release): prepare Motel 0.3.3 (#10)	4 files changed, 12 insertions(+), 14 deletions(-)	a96d7d8d01 4ab8ec4324
+L078	a8c6221eaebbe50685a0c05668f3086cec2cf2f0	1	meeladdawood	2026-08-29	build: upgrade Effect to rc.112	6 files changed, 34 insertions(+), 44 deletions(-)	e3b6995bcc
+L079	cae79ef1188736cf07c68d4dfc0d6bf36ef391c6	3	aryasaatvik	2026-08-30	chore(release): automate Tegami publishing and upgrade Effect	9 files changed, 104 insertions(+), 40 deletions(-)	7cc938d979 47027726d6 a7e80b3708
+L080	a5adeb5c4e03d44ff71d43f35c1d8e7fea39014c	2	aryasaatvik	2026-08-30	fix(release): allow validation on branch workflows	1 file changed, 1 insertion(+), 1 deletion(-)	a79d3719cb e254654bdf
+L081	16304ac1356b6775bc08cc907ce78b9f0100024c	1	aryasaatvik	2026-08-30	chore(release): prepare Motel 0.3.4 (#13)	4 files changed, 11 insertions(+), 14 deletions(-)	e08074e553
+L082	2fd5e20051bb49a9ad092f23bda1c2506b094a43	1	aryasaatvik	2026-09-07	chore(release): queue upstream maintenance fixes	1 file changed, 11 insertions(+)	0a364c891a
+L083	e1f8eb7c43f79cdc82f5e9ddade5d2796d354f67	1	aryasaatvik	2026-09-07	chore(release): prepare Motel 0.3.5 (#14)	4 files changed, 13 insertions(+), 15 deletions(-)	87a1bd8130
+L084	6e09ddde81c3c632c2e34a9272a44283ec9f0586	1	aryasaatvik	2026-09-07	feat: expose cached ingestion readiness and contention diagnostics	12 files changed, 362 insertions(+), 32 deletions(-)	c4f21cd66a
+L085	7aa7e9caf599583e51a5e70ea658d1cd5db2b37e	1	aryasaatvik	2026-09-07	test: cover failed writer readiness and fixed contention workloads	2 files changed, 42 insertions(+), 3 deletions(-)	663fb0bdb1
+L086	921b181de39b513a60f68759d74ec516336d2153	1	aryasaatvik	2026-09-07	fix: preserve shared startup ownership and active maintenance diagnostics	6 files changed, 135 insertions(+), 38 deletions(-)	ebd1908c5b
+L087	a44c426a2753a61bbd541aabe32a9e962ba9a56d	1	aryasaatvik	2026-09-07	fix: bound retention work and defer checkpoints for readers	8 files changed, 475 insertions(+), 203 deletions(-)	d9aec4cb1e
+L088	0aba6327a3c811ca287b33d5f5b05e77e2a01123	1	aryasaatvik	2026-09-07	test: capture maintenance timing during shared workload benchmarks	1 file changed, 14 insertions(+), 1 deletion(-)	17c9c7075f
+L089	3946a5a6411dbeb34c403e9521fcdceed02d7c97	1	aryasaatvik	2026-09-07	fix: verify active spans before eviction and finish legacy repair	2 files changed, 36 insertions(+), 8 deletions(-)	b0b73461e1
+L090	528e349abe92ab2f08669d588cc2747acefdd0a5	1	aryasaatvik	2026-09-07	fix: retain repair high-water marks for newly encountered rows	1 file changed, 2 insertions(+), 3 deletions(-)	9ed236aba8
+L091	88db0bb2a0acf7dca736f34c23f1951a1a35e29f	2	aryasaatvik	2026-09-07	perf: bound telemetry queries and cancel executing readers	20 files changed, 524 insertions(+), 169 deletions(-)	ac8dde6d02 22c701b79b
+L092	997cdb893b8150117a03876bc0b211f55fbd9805	1	aryasaatvik	2026-09-07	feat: expose cached ingestion readiness and contention diagnostics (#15)	12 files changed, 533 insertions(+), 67 deletions(-)	02a2e9f728
+L093	37336d6d162219f8a5607d561f4499db0b5fa688	1	aryasaatvik	2026-09-07	fix: bound retention and avoid blocking writer checkpoints (#16)	9 files changed, 516 insertions(+), 204 deletions(-)	4980d5ad2b
+L094	c2f7f13f16debd8253a717296bfa03ba229ac622	1	aryasaatvik	2026-09-07	chore(release): prepare Motel 0.4.0 (#19)	6 files changed, 38 insertions(+), 40 deletions(-)	2bcf61457e
+L095	3f40d668373374a0f2b3ba706b95aaee7c2bf13a	1	aryasaatvik	2026-09-10	docs: align Bun requirement with package engines (#20)	1 file changed, 1 insertion(+), 1 deletion(-)	60564fa71b
+L096	461622264203ffc0f3af7bb95b3d5e6130ecf3e7	1	UsefulSoftwareCo	2026-09-23	Update the fork to Motel 0.2.8	30 files changed, 993 insertions(+), 566 deletions(-)	f1789ad24b
+L097	ba52e3bad17b1bf878e8d0e882dacf2b8062ba40	1	UsefulSoftwareCo	2026-09-23	Run the Motel collector on workerd	28 files changed, 1321 insertions(+), 736 deletions(-)	173a24d102
+L098	a5f4bc7bbed557fe7e7871906955383c709e7dd6	1	UsefulSoftwareCo	2026-09-23	Build collector assets before running tests	3 files changed, 8 insertions(+), 6 deletions(-)	03276c4011
+L099	05b97cc6be7b4916361266ff95963e7b529dd24c	1	davemooreuws	2026-09-23	fix(daemon): verify process identity on Windows	2 files changed, 36 insertions(+), 1 deletion(-)	f404acd0bc
+L100	39f38aa17b7f9872a248e9036646c16796f43a97	1	UsefulSoftwareCo	2026-09-24	Keep collector workers alive after request cancellation	2 files changed, 58 insertions(+), 23 deletions(-)	edca7f8dd4
+L101	39fef0a8fb84623d8eb1c3d874cc1a14f82b4080	1	UsefulSoftwareCo	2026-09-24	Verify cancelled ingestion preserves concurrent writes	2 files changed, 112 insertions(+)	6e30aee60a
+L102	33a293edea1205dc60eeb6c78a0b878cd8cdfcb9	1	aryasaatvik	2026-09-24	fix(ingest): wait for the writer handshake before closing it	1 file changed, 16 insertions(+), 3 deletions(-)	a77d4efa3a
+L103	072f24758942534638d6a30fda5358634229dd12	1	aryasaatvik	2026-09-24	chore(deps): upgrade Effect to 4.0.0-rc.117	9 files changed, 49 insertions(+), 64 deletions(-)	bf4e9d45ba
+L104	4b0ed69eec912713ac3338ec03dbbbfe1d336ed3	1	aryasaatvik	2026-09-24	chore(deps): upgrade Effect to 4.0.0-rc.117 (#21)	9 files changed, 65 insertions(+), 67 deletions(-)	1a52e70347
+L105	2feeb14bf9c1769e3b1f328ebe57f8d1c15586e8	1	aryasaatvik	2026-09-24	chore(release): prepare Motel 0.5.0 (#22)	4 files changed, 12 insertions(+), 22 deletions(-)	096a4c5ecf
+L106	4d0c06ca9a1c2785c47fefc7c926b15a81f2f622	1	jyecusch	2026-09-24	fix(daemon): read process identity in a fixed locale	2 files changed, 19 insertions(+), 1 deletion(-)	954c8c85c6
+L107	b4172033f487dc1521793dda7ef242fa7098dc98	1	jyecusch	2026-09-24	fix(deps): pin @effect/platform-node-shared to match effect	2 files changed, 3 insertions(+), 3 deletions(-)	61b78ba2e1
+L108	c0f8eae19a9603752abde82016d11e88ea48b22c	1	UsefulSoftwareCo	2026-09-27	Bound the workerd collector's memory, ingest queue and stored spans	4 files changed, 243 insertions(+), 80 deletions(-)	89fbfd3e2d
+L109	7326fc04fc2d2963c5b2327e31fa3bd294c3ffdb	1	UsefulSoftwareCo	2026-09-27	Count every export the collector does not store and hold its size bound per export	3 files changed, 140 insertions(+), 50 deletions(-)	c9422c309f
+L110	571a36d97428786601df4ab6ce8343824be9b63e	1	UsefulSoftwareCo	2026-09-27	Test the workerd collector's memory, queue and retention bounds	1 file changed, 259 insertions(+)	04c1d7156d
+L111	b82d3abb25e8b4452499c2f4321a125e3171257f	1	UsefulSoftwareCo	2026-09-27	Test the collector's heap before collection, its file size and its loss counts	1 file changed, 80 insertions(+), 9 deletions(-)	25cabff78c
+L112	901c0cee29454dea8ab64783ca035fc2757483b1	1	UsefulSoftwareCo	2026-09-29	Bind SQL lists as one JSON parameter	1 file changed, 53 insertions(+), 103 deletions(-)	ce0c446fd7
+L113	0c6335734f84af8f966e6d7969a370caa2bea9ae	1	UsefulSoftwareCo	2026-09-29	Test workerd exports larger than one statement's parameters	1 file changed, 78 insertions(+), 3 deletions(-)	15bcdea051
+L114	3e0b1d790b759c49ca8cea5bb78f21b698486621	2	aryasaatvik	2026-10-01	chore(deps): upgrade to stable Effect v4	21 files changed, 53 insertions(+), 45 deletions(-)	4df88a85a4 d8d927cc87
+L115	a81a8ffe7c5215714baa2815f2738cfc7cc1e743	1	aryasaatvik	2026-10-03	chore(release): prepare Motel 0.5.1 (#24)	4 files changed, 10 insertions(+), 12 deletions(-)	80d7f90af4
+L116	13cfe52a6a7accabd0380c278252b876f0f6cdd9	2	fbehrens,timothy-taylor	2026-10-05	chore(deps): update effect to 4.0.1	22 files changed, 68 insertions(+), 106 deletions(-)	d506917d2c fd73df1188
+L117	d32bd8d6539a9bac2bc8c424bb865dcb7b3e7c0d	1	UsefulSoftwareCo	2026-10-07	Replace a span's attribute rows and search entry only when an export repeats it	1 file changed, 35 insertions(+), 13 deletions(-)	11225cd49a
+L118	588c16fe56d15cc5cceaf20d9fa6865df5a20f09	1	UsefulSoftwareCo	2026-10-07	Test spans an export sends again	1 file changed, 54 insertions(+)	57427ceb62
+L119	b69891b4e8215371f18bdf2174c95bdebe397d89	1	UsefulSoftwareCo	2026-10-07	Test that eviction stops at the low-water mark	1 file changed, 36 insertions(+), 1 deletion(-)	92c9ee42dc
+L120	2e8c933ba3a37d85d76d5f4b75ab1c39e57d0784	2	UsefulSoftwareCo	2026-10-07	Evict down to a low-water mark instead of once per export	4 files changed, 37 insertions(+), 9 deletions(-)	373a47e252 e65842b877
+L121	9643c0b9759ea8c517bb2e07cd121a5d011a6f3e	2	UsefulSoftwareCo	2026-10-10	Delete operation index rows only for re-exported spans	2 files changed, 43 insertions(+), 6 deletions(-)	988e2d6bec 45c0e60cdb
+L122	82f38efcc58e27635d9f86dc9502c70bf7e263e2	1	msutkowski	2026-10-10	Move retention into the ingest worker and bound each pass	8 files changed, 606 insertions(+), 169 deletions(-)	f2258b9766
+L123	4cf03d07714adee6957c05438925ad84d999d43f	1	msutkowski	2026-10-10	Stop search index deletes from scanning, hold the size cap	4 files changed, 458 insertions(+), 148 deletions(-)	c9cef38dae
+L124	f4c379b0b8ad6b48f95c4caa80ce125faa06fbab	1	msutkowski	2026-10-10	Only stop the daemon on our own port	2 files changed, 33 insertions(+), 7 deletions(-)	f89d77d775
+L125	2b7727f86f718ee4902ea797e2b6dc64390a2d14	1	msutkowski	2026-10-10	Keep the DB under its size cap between passes	2 files changed, 12 insertions(+), 7 deletions(-)	3d03f89082
+L126	23572d88d48a2131fe12b34a386a5834d95d23c3	1	msutkowski	2026-10-10	Rebuild trace summaries in one transaction	2 files changed, 74 insertions(+), 2 deletions(-)	0e2ed659f7
+L127	ab28ef1104d7f2142c8339ac01b713b22bfba83f	1	maxandron	2026-10-16	chore(deps): upgrade Effect to 4.0.5	22 files changed, 80 insertions(+), 110 deletions(-)	7a24896e2c
+L128	ba7db6d08d6909851bb42bee5f7f685ca2647fe2	1	timothy-taylor	2026-10-19	chore(deps): bump effect to 4.0.5	3 files changed, 18 insertions(+), 18 deletions(-)	8949aa0f69
+L129	5a81d12b6f6a9ad3aa50eecb8a0eacfe5e60792b	1	aryasaatvik	2026-10-21	fix(telemetry): bound span search replacement by batch size	5 files changed, 352 insertions(+), 11 deletions(-)	61f8bca79f
+L130	f975f09f8ded680e40c83a7fc629728c9288f6ac	1	aryasaatvik	2026-10-21	fix(retention): bound initial span mapping repair	3 files changed, 115 insertions(+), 19 deletions(-)	893a297f42
+L131	35719fca860a86e818bdaea429fcd344e24f9753	1	aryasaatvik	2026-10-22	fix(telemetry): bound span search replacement by batch size (#25)	5 files changed, 449 insertions(+), 12 deletions(-)	876376b753
+L132	29aba5fba03e390e27c5f14b344a31491cf6661b	1	aryasaatvik	2026-10-22	chore(release): prepare Motel 0.5.2 (#26)	4 files changed, 10 insertions(+), 12 deletions(-)	92db3f0a3a
+L133	fb12a9444dbea63e488b15b08ae1e03c979b1c87	1	aryasaatvik	2026-10-22	chore(tooling): require Bun 1.4.4 (#27)	5 files changed, 14 insertions(+), 5 deletions(-)	ed96dbb645
+L134	e7e5b12433785383b0b8e2ecbfa021a18dd25fff	1	aryasaatvik	2026-10-25	docs: document motel environment variables (#29)	2 files changed, 71 insertions(+), 19 deletions(-)	6d53c7d182
+L135	301044472a517191c1b73bf85243fd78dd510817	1	aryasaatvik	2026-10-27	chore(release): prepare Motel 0.5.3 (#28)	4 files changed, 10 insertions(+), 12 deletions(-)	ace8d59c1a
+L136	4b65b020f461ab13c3ed2f7687da29afa2e3ff96	2	aryasaatvik	2026-10-30	fix(service): carry retention settings into the LaunchAgent	4 files changed, 173 insertions(+), 8 deletions(-)	96590f0397 ff807c9a8d
+L137	f2121f2de2da6451176f0a8cb27ee5b2b066048e	1	aryasaatvik	2026-10-30	chore(release): prepare Motel 0.5.4 (#31)	4 files changed, 10 insertions(+), 12 deletions(-)	3b8ece5790
+L138	c7580e6ed88bff07d4121cc5241d1b2ef27ea0b4	1	aryasaatvik	2026-10-31	fix(retention): evict the oldest telemetry first under size pressure	3 files changed, 56 insertions(+), 3 deletions(-)	8406402b53
+L139	ae7fd8ea9b9a25adc7f246162c4f2306f8d7ec0a	1	aryasaatvik	2026-10-31	test(retention): pin age order across interleaved partial size passes	1 file changed, 39 insertions(+)	3a9da82222
+L140	fa03ccdc8f2e91f4187d06c7e563028b6e15bc08	1	aryasaatvik	2026-10-31	fix(retention): evict the oldest telemetry first under size pressure (#32)	3 files changed, 95 insertions(+), 3 deletions(-)	624c3139bd
+L141	56e013f5a5898f23ecdc014acb4b6bb3df099d77	1	aryasaatvik	2026-10-31	chore(release): prepare Motel 0.5.5 (#34)	4 files changed, 10 insertions(+), 12 deletions(-)	017857e592
+L142	2a7bd000b19dce43f85215b0ab429d864993d3d4	1	aryasaatvik	2026-10-31	fix(query): list services with an index skip-scan	2 files changed, 82 insertions(+), 10 deletions(-)	f756be90a0
+L143	96422f9af12f41ef359dfe62b3d50d895bbaf2f7	1	aryasaatvik	2026-10-31	docs(release): note service discovery speedup	1 file changed, 8 insertions(+)	c289e5aa3c
+L144	c0bdff9aa2cd0f332ef013135f18ab0fa54dc6cc	1	aryasaatvik	2026-10-31	fix(query): list services with an index skip-scan (#35)	3 files changed, 90 insertions(+), 10 deletions(-)	9dc6813120
+L145	49510a2fc26aa999ef04b049d90584be40c73246	1	aryasaatvik	2026-10-31	chore(release): prepare Motel 0.5.6 (#36)	4 files changed, 10 insertions(+), 12 deletions(-)	9b2ec8192d
+L146	c9116d8840d5b687e8d678098d84a9dec2484ab6	1	aryasaatvik	2026-10-31	fix(query): keep the query process warm on caller aborts	3 files changed, 43 insertions(+), 3 deletions(-)	d50de2a066
+L147	2f1fd7e486951d0d243d40c2370154b4dc518f0b	1	aryasaatvik	2026-10-31	fix(query): bound log service and attribute-key facet cost	3 files changed, 97 insertions(+), 15 deletions(-)	561364e815
+L148	3f83cbbb9617e571a496b666a13fd343be648278	1	aryasaatvik	2026-10-31	test(query): cover aborts during query process startup (greptile)	1 file changed, 26 insertions(+)	5c5d7beb49
+L149	65f252deac4b082127a5d8811551cfd7d93e025e	1	aryasaatvik	2026-10-31	fix(query): keep the query process warm on caller aborts (#37)	3 files changed, 69 insertions(+), 3 deletions(-)	88612b3cdf
+L150	ebf2728c676ac3b35832aa011e22911d503df40d	1	aryasaatvik	2026-10-31	fix(query): read log facet totals and hidden rows in one statement (greptile)	1 file changed, 18 insertions(+), 21 deletions(-)	1ff452fae6
+L151	8df78c80782793d7990ceafc4b48ed46db1db081	1	aryasaatvik	2026-10-31	fix(query): bound log service and attribute-key facet cost (#38)	3 files changed, 93 insertions(+), 14 deletions(-)	0e92a564f9
+L152	e3fc06b6c08ed7ddb7ba7da68259c99918b95de7	1	aryasaatvik	2026-10-31	chore(release): prepare Motel 0.5.7 (#39)	5 files changed, 18 insertions(+), 20 deletions(-)	5a47ba40c2
+L153	920ab26cb325868cb1afa2db676ee38f7da7992e	1	aryasaatvik	2026-10-31	fix(query): index AI spans for AI-call queries	3 files changed, 47 insertions(+), 3 deletions(-)	237ec7722c
+L154	d7e4dd8bac74acccffd8423624a5bf6c573baf82	1	aryasaatvik	2026-10-31	fix(query): let trace-scoped AI queries use the trace index (greptile)	2 files changed, 23 insertions(+), 9 deletions(-)	21f7996cd9
+L155	82061ed5773591a7cee46306e01d0b2fa7f58c72	1	aryasaatvik	2026-10-31	fix(query): index AI spans for AI-call queries (#40)	3 files changed, 64 insertions(+), 6 deletions(-)	0afcd97e2e
+L156	a0c4a9384f787889f412d8f504fb425c9716831e	1	aryasaatvik	2026-10-31	chore(release): prepare Motel 0.5.8 (#41)	4 files changed, 10 insertions(+), 16 deletions(-)	0070d55751
+L157	27fc48590e6f00922281c815c62822d5b88ab1dd	1	UsefulSoftwareCo	2026-11-01	Keep draining a full store after the collector restarts	1 file changed, 17 insertions(+), 6 deletions(-)	f9f6d1baf0
+L158	787cb7ef1adb3766b2b2c6d605f9d140d2cc982d	1	UsefulSoftwareCo	2026-11-01	Test that a full store keeps its traces through an idle trickle of exports	1 file changed, 49 insertions(+)	c17e619e26
+L159	2a830bdefa16dacf80d7ea62ec73adf23ccfcaec	2	aryasaatvik	2026-11-03	chore(deps): upgrade Effect family to 4.1.2	4 files changed, 26 insertions(+), 20 deletions(-)	1322d0e948 09d705328f
+L160	51e0caf3e5b2ed4147985e110d9d69a89e0deac5	1	aryasaatvik	2026-11-03	fix(release): make Effect upgrade note discoverable (#43)	1 file changed, 2 insertions(+)	da77cb3e3f
+L161	39b5be60c1715c12d6cf0fa03de001fd8a8a2ee5	1	aryasaatvik	2026-11-03	chore(release): prepare Motel 0.5.9 (#44)	4 files changed, 10 insertions(+), 12 deletions(-)	9973cf81a7
+L162	ac504de2ebde1a8bb0638fe634c69a3cda0e0267	1	aryasaatvik	2026-11-04	chore(deps): accept compatible Effect releases (#45)	4 files changed, 23 insertions(+), 14 deletions(-)	fce2bd16a9
+L163	bf0985d883a748c5abc00de0921f05ef957485d2	2	aryasaatvik	2026-11-04	Version Packages	4 files changed, 11 insertions(+), 13 deletions(-)	baa8d2ba77 2d69949dac
+L164	6646fda79c09c184f1ffd0697d0976812e9e36bd	1	UsefulSoftwareCo	2026-11-11	Bound eviction batches by spans and store identical resent exports once	4 files changed, 177 insertions(+), 30 deletions(-)	15d8fbd0a8
+L165	57af25cec993c5e8efdc0fb517c638bf07e12839	1	UsefulSoftwareCo	2026-11-11	Refuse exports while the store is over its bound and commit each eviction pass at once	4 files changed, 150 insertions(+), 41 deletions(-)	5d94641077
+L166	d37691cdeb0ab3e600e6ca25713060fd83267e72	1	UsefulSoftwareCo	2026-11-11	Sweep log orphans in each eviction batch that deletes logs	1 file changed, 25 insertions(+), 15 deletions(-)	770fe2cccc
+L167	de92a11e5eab78ba2affac50bfc543a9c6f2d7a8	1	UsefulSoftwareCo	2026-11-11	Hold the size bound in the store for every ingest route and never wedge on running traces	4 files changed, 193 insertions(+), 36 deletions(-)	b8993a48b3
+L168	fc88b01f03d7b1bb864d6807b3b5c97b86a118f9	1	UsefulSoftwareCo	2026-11-11	Store a resent span once instead of rewriting it	2 files changed, 95 insertions(+), 6 deletions(-)	b1783f4d34
+L169	f2eade0dc26f8adaa04f6dee4ce1e44ab3b479b8	1	aryasaatvik	2026-11-16	docs: reconcile API, service, and verification guidance	3 files changed, 33 insertions(+), 15 deletions(-)	1b44dff968
+L170	3c656f53564a9b61dc62dcf439e4e8eb977b4e92	1	fbehrens	2026-11-21	chore(deps): update effect to 4.1.5	3 files changed, 21 insertions(+), 21 deletions(-)	6ff6de6433

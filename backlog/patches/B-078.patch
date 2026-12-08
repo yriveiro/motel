@@ -1,0 +1,49 @@
+diff --git a/src/StartupGate.test.ts b/src/StartupGate.test.ts
+index 26d6b81..da16a18 100644
+--- a/src/StartupGate.test.ts
++++ b/src/StartupGate.test.ts
+@@ -30,11 +30,11 @@ const conflict = {
+ 	registryPid: 321,
+ }
+ 
+-const serviceStatus = (pid: number): LaunchAgentStatus => ({
+-	installed: true,
+-	configuration: "equivalent",
++const serviceStatus = (pid: number, options: { readonly configuration?: LaunchAgentStatus["configuration"]; readonly manager?: LaunchAgentStatus["manager"] } = {}): LaunchAgentStatus => ({
++	installed: options.configuration === undefined || options.configuration === "equivalent",
++	configuration: options.configuration ?? "equivalent",
+ 	configurationDetails: [],
+-	manager: "loaded",
++	manager: options.manager ?? "loaded",
+ 	running: true,
+ 	health: { ...conflict, pid } as DaemonStatus,
+ 	registryIdentity: "verified",
+@@ -63,6 +63,14 @@ test("startup lifecycle refuses detached recovery while another LaunchAgent chil
+ 	expect(events).toEqual([])
+ })
+ 
++test("startup lifecycle refuses detached recovery while a LaunchAgent definition remains present", async () => {
++	const events: string[] = []
++	const service = { available: true, status: Effect.succeed(serviceStatus(999, { manager: "not-loaded" })) } as unknown as LaunchAgentManager
++	const manager = { stop: Effect.sync(() => { events.push("daemon:stop"); return {} }) } as unknown as DaemonManager
++	await expect(stopConflictingDaemon(conflict, { service, createManager: () => manager })).rejects.toThrow("definition is present")
++	expect(events).toEqual([])
++})
++
+ test("startup lifecycle fails closed when LaunchAgent ownership cannot be inspected", async () => {
+ 	const events: string[] = []
+ 	const service = { available: true, status: Effect.fail(new Error("plist unavailable")) } as unknown as LaunchAgentManager
+diff --git a/src/startupLifecycle.ts b/src/startupLifecycle.ts
+index d80b11b..cc86216 100644
+--- a/src/startupLifecycle.ts
++++ b/src/startupLifecycle.ts
+@@ -43,6 +43,9 @@ export const stopConflictingDaemon = async (
+ 		if (serviceStatus?.manager === "unknown") {
+ 			throw new Error("Refusing detached recovery until Motel LaunchAgent ownership can be inspected reliably.")
+ 		}
++		if (serviceStatus?.configuration !== "missing") {
++			throw new Error("Refusing detached recovery while a Motel LaunchAgent definition is present.")
++		}
+ 	}
+ 	const port = parsePort(status.url)
+ 	const manager = (options.createManager ?? createDaemonManager)({

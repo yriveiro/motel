@@ -1,0 +1,319 @@
+diff --git a/bun.lock b/bun.lock
+index 37e3b0e..1f8b73d 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -32,10 +32,10 @@
+     "web": {
+       "name": "motel-web",
+       "dependencies": {
+-        "@effect/atom-react": "^4.0.0-beta.49",
++        "@effect/atom-react": "^4.0.0-beta.52",
+         "@tailwindcss/vite": "^4.2.2",
+         "@tanstack/react-virtual": "^3.13.23",
+-        "effect": "^4.0.0-beta.49",
++        "effect": "^4.0.0-beta.52",
+         "react": "^19.2.5",
+         "react-dom": "^19.2.5",
+         "react-router-dom": "^7.14.1",
+@@ -668,10 +668,6 @@
+ 
+     "image-q/@types/node": ["@types/node@16.9.1", "", {}, "sha512-QpLcX9ZSsq3YYUUnD3nFDY8H7wctAhQj/TFKL8Ya8v5fMm3CFXxo8zStsLAl780ltoYoo1WvKUVGBQK+1ifr7g=="],
+ 
+-    "motel-web/@effect/atom-react": ["@effect/atom-react@4.0.0-beta.49", "", { "peerDependencies": { "effect": "^4.0.0-beta.49", "react": "^19.2.4", "scheduler": "*" } }, "sha512-21PmDZFy8SIoxiV4L1bd0v1NQDqPKHOSB9y5NVwab5soFjE7l88t2I52WkDgGpc/cM4xp0TPCVhyAQ1JMIq53g=="],
+-
+-    "motel-web/effect": ["effect@4.0.0-beta.49", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "fast-check": "^4.6.0", "find-my-way-ts": "^0.1.6", "ini": "^6.0.0", "kubernetes-types": "^1.30.0", "msgpackr": "^1.11.9", "multipasta": "^0.2.7", "toml": "^4.1.1", "uuid": "^13.0.0", "yaml": "^2.8.3" } }, "sha512-4+mx856l4zxJJ+ybVNamqjAAinYsTNDVGZ5H3kstqKhDxCBW7sK/mZTtHuI7azt5AXEKX2ZXsi3EPAQVnkZk0w=="],
+-
+     "pixelmatch/pngjs": ["pngjs@6.0.0", "", {}, "sha512-TRzzuFRRmEoSW/p1KVAmiOgPco2Irlah+bGFCeNfJXxxYGwSw7YwAOAcd7X28K/m5bjBWKsC29KyoMfHbypayg=="],
+ 
+     "react-devtools-core/ws": ["ws@7.5.10", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": "^5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-+dbF1tHwZpXcbOJdVOkzLDxZP1ailvSxM6ZweXTegylPny803bFhA+vqBYw4s31NSAk4S2Qz+AKXK9a4wkdjcQ=="],
+diff --git a/src/motelClient.ts b/src/motelClient.ts
+index b3a36fa..4ea6819 100644
+--- a/src/motelClient.ts
++++ b/src/motelClient.ts
+@@ -216,44 +216,43 @@ export const MotelClientLive = Layer.effect(
+ 	Effect.gen(function* () {
+ 		const locator = yield* Locator
+ 
+-		const get = <A = unknown>(
++		const get = Effect.fnUntraced(function* <A = unknown>(
+ 			path: string,
+ 			query?: Query,
+ 			attributes?: AttributeFilters,
+ 			attributeContains?: AttributeFilters,
+-		) =>
+-			Effect.gen(function* () {
+-				const { url } = yield* Effect.mapError(
+-					locator.resolve,
+-					(err) => new MotelHttpError(0, err.message),
+-				)
+-				const target = appendAllAttributes(
+-					appendQuery(new URL(path, url), query),
+-					attributes,
+-					attributeContains,
+-				)
+-				return yield* Effect.tryPromise({
+-					try: async () => {
+-						const res = await fetch(target, {
+-							signal: AbortSignal.timeout(5000),
+-						})
+-						const body = (await res
+-							.json()
+-							.catch(() => ({ error: "invalid json" }))) as A
+-						if (!res.ok)
+-							throw new MotelHttpError(res.status, JSON.stringify(body))
+-						return body
+-					},
+-					catch: (err) =>
+-						err instanceof MotelHttpError
+-							? err
+-							: new MotelHttpError(0, (err as Error).message),
+-				}).pipe(
+-					Effect.tapError((err) =>
+-						err.status === 0 ? locator.invalidate : Effect.void,
+-					),
+-				)
+-			})
++		) {
++			const { url } = yield* Effect.mapError(
++				locator.resolve,
++				(err) => new MotelHttpError(0, err.message),
++			)
++			const target = appendAllAttributes(
++				appendQuery(new URL(path, url), query),
++				attributes,
++				attributeContains,
++			)
++			return yield* Effect.tryPromise({
++				try: async () => {
++					const res = await fetch(target, {
++						signal: AbortSignal.timeout(5000),
++					})
++					const body = (await res
++						.json()
++						.catch(() => ({ error: "invalid json" }))) as A
++					if (!res.ok)
++						throw new MotelHttpError(res.status, JSON.stringify(body))
++					return body
++				},
++				catch: (err) =>
++					err instanceof MotelHttpError
++						? err
++						: new MotelHttpError(0, (err as Error).message),
++			}).pipe(
++				Effect.tapError((err) =>
++					err.status === 0 ? locator.invalidate : Effect.void,
++				),
++			)
++		})
+ 
+ 		return {
+ 			searchTraces: (input) =>
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index c139b53..de4c76a 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -1531,26 +1531,24 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) =>
+ 				},
+ 			)
+ 
+-			const listServices = Effect.fn("motel/TelemetryStore.listServices")(
+-				function* () {
+-					const cutoff =
+-						(yield* Clock.currentTimeMillis) -
+-						config.otel.traceLookbackMinutes * 60 * 1000
+-					return yield* Effect.sync(() => {
+-						const rows = db
+-							.query(
+-								`
++			const listServices = Effect.gen(function* () {
++				const cutoff =
++					(yield* Clock.currentTimeMillis) -
++					config.otel.traceLookbackMinutes * 60 * 1000
++				return yield* Effect.sync(() => {
++					const rows = db
++						.query(
++							`
+ 					SELECT service_name FROM spans WHERE start_time_ms >= ?
+ 					UNION
+ 					SELECT service_name FROM logs WHERE timestamp_ms >= ?
+ 					ORDER BY service_name ASC
+ 				`,
+-							)
+-							.all(cutoff, cutoff) as Array<{ service_name: string }>
+-						return rows.map((row) => row.service_name)
+-					})
+-				},
+-			)()
++						)
++						.all(cutoff, cutoff) as Array<{ service_name: string }>
++					return rows.map((row) => row.service_name)
++				})
++			}).pipe(Effect.withSpan("motel/TelemetryStore.listServices"))
+ 
+ 			const loadTracesByIds = (traceIds: readonly string[]) => {
+ 				if (traceIds.length === 0) return [] as readonly TraceItem[]
+diff --git a/src/services/TraceQueryService.ts b/src/services/TraceQueryService.ts
+index 8b999f1..cc3eb29 100644
+--- a/src/services/TraceQueryService.ts
++++ b/src/services/TraceQueryService.ts
+@@ -108,16 +108,11 @@ export const TraceQueryServiceLive = Layer.effect(
+ 	Effect.gen(function* () {
+ 		const store = yield* TelemetryStore
+ 
+-		const listServices = Effect.fn("motel/TraceQueryService.listServices")(
+-			function* () {
+-				const services = yield* store.listServices
+-				yield* Effect.annotateCurrentSpan(
+-					"trace.service_count",
+-					services.length,
+-				)
+-				return services
+-			},
+-		)()
++		const listServices = Effect.gen(function* () {
++			const services = yield* store.listServices
++			yield* Effect.annotateCurrentSpan("trace.service_count", services.length)
++			return services
++		}).pipe(Effect.withSpan("motel/TraceQueryService.listServices"))
+ 
+ 		const listRecentTraces = Effect.fn(
+ 			"motel/TraceQueryService.listRecentTraces",
+diff --git a/src/ui/app/useTraceScreenData.ts b/src/ui/app/useTraceScreenData.ts
+index a1f200a..9deaddc 100644
+--- a/src/ui/app/useTraceScreenData.ts
++++ b/src/ui/app/useTraceScreenData.ts
+@@ -47,6 +47,7 @@ import { isAiSpan } from "../../domain.ts"
+ import { buildChunks, type Chunk } from "../aiChatModel.ts"
+ import { parseFilterText } from "../filterParser.ts"
+ import { getVisibleSpans } from "../waterfallModel.ts"
++import { Cause, Effect, Schedule } from "effect"
+ 
+ const clampSelectionIndex = (index: number, length: number) => {
+ 	if (length === 0) return 0
+@@ -59,7 +60,7 @@ const resolveEffectiveService = (
+ ) =>
+ 	services.includes(selectedTraceService ?? "")
+ 		? selectedTraceService
+-		: (selectedTraceService ?? services[0] ?? config.otel.serviceName)
++		: (services[0] ?? config.otel.serviceName)
+ 
+ const loadTraceSummariesForService = (
+ 	serviceName: string | null,
+@@ -224,39 +225,34 @@ export const useTraceScreenData = () => {
+ 	}, [selectedTraceService])
+ 
+ 	useEffect(() => {
+-		let cancelled = false
+-
+-		const load = async () => {
++		const poll = Effect.gen(function* () {
+ 			setTraceState((current) => ({
+ 				...current,
+ 				status: current.fetchedAt === null ? "loading" : "ready",
+ 				error: null,
+ 			}))
+ 
+-			try {
+-				const services = await loadTraceServices()
+-				if (cancelled) return
++			const services = new Set<string>([
++				...(selectedTraceService ? [selectedTraceService] : []),
++				...(yield* Effect.promise(loadTraceServices)),
++			])
++			for (const service of services) {
++				const traces = yield* Effect.tryPromise(() =>
++					loadTraceSummariesForService(service, {
++						activeAttrKey,
++						activeAttrValue,
++						debouncedAiText,
++					}),
++				).pipe(Effect.orElseSucceed(() => []))
+ 
+-				const effectiveService = resolveEffectiveService(
+-					services,
+-					selectedTraceService,
+-				)
++				if (traces.length === 0) continue
+ 
+-				if (effectiveService !== selectedTraceService) {
+-					setSelectedTraceService(effectiveService)
+-				}
+-
+-				const traces = await loadTraceSummariesForService(effectiveService, {
+-					activeAttrKey,
+-					activeAttrValue,
+-					debouncedAiText,
+-				})
+-				if (cancelled) return
++				setSelectedTraceService(service)
+ 
+ 				const prevTraceId = selectedTraceRef.current
+ 				setTraceState({
+ 					status: "ready",
+-					services,
++					services: Array.from(services),
+ 					data: traces,
+ 					error: null,
+ 					fetchedAt: new Date(),
+@@ -265,20 +261,26 @@ export const useTraceScreenData = () => {
+ 					const newIndex = traces.findIndex((t) => t.traceId === prevTraceId)
+ 					if (newIndex >= 0) setSelectedTraceIndex(newIndex)
+ 				}
+-			} catch (error) {
+-				if (cancelled) return
++				return true
++			}
++
++			return false
++		}).pipe(
++			Effect.catchCause((cause) => {
+ 				setTraceState((current) => ({
+ 					...current,
+ 					status: "error",
+-					error: error instanceof Error ? error.message : String(error),
++					error: Cause.prettyErrors(cause)[0].message,
+ 				}))
+-			}
+-		}
++				return Effect.succeed(false)
++			}),
++			Effect.repeat({
++				while: (hasData) => !hasData,
++				schedule: Schedule.spaced("3 seconds"),
++			}),
++		)
+ 
+-		void load()
+-		return () => {
+-			cancelled = true
+-		}
++		return Effect.runCallback(poll)
+ 	}, [
+ 		refreshNonce,
+ 		selectedTraceService,
+diff --git a/web/package.json b/web/package.json
+index 1304b45..4d93d19 100644
+--- a/web/package.json
++++ b/web/package.json
+@@ -8,10 +8,10 @@
+     "preview": "vite preview"
+   },
+   "dependencies": {
+-    "@effect/atom-react": "^4.0.0-beta.49",
++    "@effect/atom-react": "^4.0.0-beta.52",
+     "@tailwindcss/vite": "^4.2.2",
+     "@tanstack/react-virtual": "^3.13.23",
+-    "effect": "^4.0.0-beta.49",
++    "effect": "^4.0.0-beta.52",
+     "react": "^19.2.5",
+     "react-dom": "^19.2.5",
+     "react-router-dom": "^7.14.1",
+diff --git a/web/src/api.ts b/web/src/api.ts
+index ee84bf8..150164b 100644
+--- a/web/src/api.ts
++++ b/web/src/api.ts
+@@ -1,4 +1,3 @@
+-import { Layer } from "effect"
+ import { FetchHttpClient } from "effect/unstable/http"
+ import { AtomHttpApi } from "effect/unstable/reactivity"
+ import { MotelHttpApi } from "@motel/httpApi"

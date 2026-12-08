@@ -1,0 +1,834 @@
+diff --git a/web/src/components/LogTable.tsx b/web/src/components/LogTable.tsx
+new file mode 100644
+index 0000000..ff43da8
+--- /dev/null
++++ b/web/src/components/LogTable.tsx
+@@ -0,0 +1,229 @@
++import { Fragment, useEffect, useState } from "react";
++import { Link } from "react-router-dom";
++import { formatTimestamp, serviceColor } from "../format";
++import { SeverityBadge, ServiceBadge } from "./shared";
++
++export interface LogRecord {
++  id: string;
++  timestamp: Date;
++  serviceName: string;
++  severityText: string;
++  body: string;
++  traceId: string | null;
++  spanId: string | null;
++  scopeName: string | null;
++  attributes: Record<string, string>;
++}
++
++interface Props {
++  logs: LogRecord[];
++  className?: string;
++  traceScoped?: boolean;
++  onSelectSpan?: (spanId: string | null) => void;
++  initialExpandedId?: string | null;
++  expandedId?: string | null;
++  onExpandedIdChange?: (id: string | null) => void;
++}
++
++export function LogTable({
++  logs,
++  className = "",
++  traceScoped = false,
++  onSelectSpan,
++  initialExpandedId = null,
++  expandedId: controlledExpandedId,
++  onExpandedIdChange,
++}: Props) {
++  const [uncontrolledExpandedId, setUncontrolledExpandedId] = useState<
++    string | null
++  >(initialExpandedId);
++  const isControlled = controlledExpandedId !== undefined;
++  const expandedId = isControlled ? controlledExpandedId : uncontrolledExpandedId;
++
++  useEffect(() => {
++    if (!isControlled) setUncontrolledExpandedId(initialExpandedId);
++  }, [isControlled, initialExpandedId]);
++
++  const setExpandedId = (id: string | null) => {
++    if (!isControlled) setUncontrolledExpandedId(id);
++    onExpandedIdChange?.(id);
++  };
++
++  return (
++    <div className={`overflow-auto ${className}`}>
++      <table className="w-full min-w-[760px] border-separate border-spacing-0">
++        <thead className="sticky top-0 z-10 bg-zinc-950">
++          <tr className="text-left text-sm text-zinc-500">
++            <th className="whitespace-nowrap border-b border-white/10 py-3 pl-6 pr-4 font-medium w-[9rem]">
++              Time
++            </th>
++            <th className="whitespace-nowrap border-b border-white/10 py-3 px-4 font-medium w-24">
++              Level
++            </th>
++            {!traceScoped && (
++              <th className="whitespace-nowrap border-b border-white/10 py-3 px-4 font-medium w-40">
++                Service
++              </th>
++            )}
++            <th className="whitespace-nowrap border-b border-white/10 py-3 px-4 font-medium w-40">
++              Span
++            </th>
++            <th className="whitespace-nowrap border-b border-white/10 py-3 pl-4 pr-6 font-medium">
++              Body
++            </th>
++            <th
++              className="border-b border-white/10 py-3 pr-6 w-10"
++              aria-label="Expand"
++            />
++          </tr>
++        </thead>
++        <tbody>
++          {logs.map((log) => {
++            const expanded = expandedId === log.id;
++            const hasDetail =
++              log.traceId ||
++              log.spanId ||
++              log.scopeName ||
++              Object.keys(log.attributes).length > 0;
++            return (
++              <Fragment key={log.id}>
++                <tr
++                  className={`group border-t border-white/5 ${expanded ? "bg-white/[0.075]" : "hover:bg-white/[0.03]"}`}
++                  onClick={() => {
++                    if (!hasDetail) return;
++                    const nextId = expanded ? null : log.id;
++                    setExpandedId(nextId);
++                  }}
++                >
++                  <td className="border-b border-white/5 py-2.5 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top whitespace-nowrap">
++                    {formatTimestamp(log.timestamp)}
++                  </td>
++                  <td className="border-b border-white/5 py-2.5 px-4 align-top">
++                    <SeverityBadge severity={log.severityText} />
++                  </td>
++                  {!traceScoped && (
++                    <td className="border-b border-white/5 py-2.5 px-4 text-sm align-top whitespace-nowrap">
++                      <ServiceBadge
++                        name={log.serviceName}
++                        color={serviceColor(log.serviceName)}
++                      />
++                    </td>
++                  )}
++                  <td className="border-b border-white/5 py-2.5 px-4 text-sm tabular-nums text-zinc-500 align-top whitespace-nowrap">
++                    {log.spanId ? (
++                      log.spanId.slice(0, 12)
++                    ) : (
++                      <span className="text-zinc-700">-</span>
++                    )}
++                  </td>
++                  <td className="border-b border-white/5 py-2.5 pl-4 pr-6 text-sm text-zinc-200 whitespace-pre-wrap break-words align-top">
++                    {log.body}
++                  </td>
++                  <td className="border-b border-white/5 py-2.5 pr-6 text-right text-sm text-zinc-500 align-top">
++                    {hasDetail && (
++                      <span aria-hidden>{expanded ? "^" : "v"}</span>
++                    )}
++                  </td>
++                </tr>
++                {expanded && (
++                  <tr className="bg-zinc-950/80">
++                    <td
++                      colSpan={traceScoped ? 5 : 6}
++                      className="border-b border-white/10 p-0"
++                    >
++                      <LogDetail
++                        log={log}
++                        traceScoped={traceScoped}
++                        onSelectSpan={onSelectSpan}
++                      />
++                    </td>
++                  </tr>
++                )}
++              </Fragment>
++            );
++          })}
++        </tbody>
++      </table>
++    </div>
++  );
++}
++
++function LogDetail({
++  log,
++  traceScoped,
++  onSelectSpan,
++}: {
++  log: LogRecord;
++  traceScoped: boolean;
++  onSelectSpan?: (spanId: string | null) => void;
++}) {
++  const attributes = Object.entries(log.attributes);
++
++  return (
++    <div className="grid grid-cols-1 lg:grid-cols-[minmax(18rem,0.9fr)_minmax(24rem,1.25fr)] border-t border-white/[0.03] bg-zinc-950/70">
++      <div className="px-6 py-4 border-b lg:border-b-0 lg:border-r border-white/10 min-h-44">
++        <p className="text-sm text-zinc-500 mb-3">Context</p>
++        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
++          <dt className="text-zinc-500">Log ID</dt>
++          <dd className="text-zinc-300 tabular-nums">{log.id}</dd>
++          {log.scopeName && (
++            <>
++              <dt className="text-zinc-500">Scope</dt>
++              <dd className="text-zinc-200 break-all">{log.scopeName}</dd>
++            </>
++          )}
++          {log.traceId && (
++            <>
++              <dt className="text-zinc-500">Trace</dt>
++              <dd className="text-accent break-all">{log.traceId}</dd>
++            </>
++          )}
++          {log.spanId && (
++            <>
++              <dt className="text-zinc-500">Span</dt>
++              <dd className="text-zinc-300 break-all">
++                {log.spanId}
++                {traceScoped && onSelectSpan && (
++                  <button
++                    type="button"
++                    className="ml-2 rounded border border-white/10 bg-transparent px-2 py-0.5 text-sm text-zinc-400 hover:text-zinc-200 hover:border-white/20"
++                    onClick={() => onSelectSpan(log.spanId)}
++                  >
++                    Open in trace
++                  </button>
++                )}
++                {!traceScoped && log.traceId && (
++                  <Link
++                    to={`/trace/${log.traceId}${log.spanId ? `?span=${encodeURIComponent(log.spanId)}` : ""}`}
++                    className="ml-2 rounded border border-white/10 bg-transparent px-2 py-0.5 text-sm text-zinc-400 no-underline hover:text-zinc-200 hover:border-white/20"
++                  >
++                    Open in trace
++                  </Link>
++                )}
++              </dd>
++            </>
++          )}
++        </dl>
++      </div>
++      <div className="px-6 py-4 min-w-0">
++        <p className="text-sm text-zinc-500 mb-3">
++          Attributes ({attributes.length})
++        </p>
++        {attributes.length > 0 ? (
++          <dl className="grid grid-cols-1 md:grid-cols-[minmax(10rem,18rem)_1fr] gap-x-8 gap-y-2 text-sm">
++            {attributes.map(([key, value]) => (
++              <Fragment key={key}>
++                <dt className="text-zinc-500 break-all">{key}</dt>
++                <dd className="text-zinc-200 whitespace-pre-wrap break-words">
++                  {value}
++                </dd>
++              </Fragment>
++            ))}
++          </dl>
++        ) : (
++          <p className="text-sm text-zinc-600">No attributes</p>
++        )}
++      </div>
++    </div>
++  );
++}
+diff --git a/web/src/components/SpanDetail.tsx b/web/src/components/SpanDetail.tsx
+index 2187134..d632960 100644
+--- a/web/src/components/SpanDetail.tsx
++++ b/web/src/components/SpanDetail.tsx
+@@ -5,115 +5,120 @@ import type { TraceSpanItem } from "@motel/domain"
+ 
+ interface Props {
+ 	span: TraceSpanItem
+-	logs: Array<{ id: string; timestamp: Date; severityText: string; body: string }>
++	logs: Array<{ id: string; timestamp: Date; severityText: string; body: string; spanId?: string | null }>
+ 	onClose: () => void
++	onOpenLog?: (log: { id: string; spanId?: string | null }) => void
+ }
+ 
+-export function SpanDetailPanel({ span, logs, onClose }: Props) {
++export function SpanDetailPanel({ span, logs, onClose, onOpenLog }: Props) {
+ 	const tags = Object.entries(span.tags)
+ 
+ 	return (
+-		<div className="w-[440px] min-w-80 border-l border-white/5 overflow-auto bg-zinc-900/50 shrink-0">
++		<div className="shrink-0 max-h-[46vh] min-h-64 border-t border-white/10 overflow-auto bg-zinc-950/95 shadow-[0_-24px_80px_rgba(0,0,0,0.45)]">
+ 			{/* Header */}
+-			<div className="px-4 py-3 border-b border-white/5 flex items-center justify-between gap-3">
+-				<p className="text-sm font-semibold text-zinc-100 truncate" title={span.operationName}>{span.operationName}</p>
++			<div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3">
++				<div className="min-w-0">
++					<p className="text-sm font-semibold text-zinc-100 truncate" title={span.operationName}>
++						<span className="text-accent mr-1.5">&bull;</span>{span.operationName}
++					</p>
++					<div className="flex flex-wrap items-center gap-1.5 mt-2">
++						<ServiceBadge name={span.serviceName} color={serviceColor(span.serviceName)} />
++						<StatusBadge status={span.status} isRunning={span.isRunning} />
++						<span className="text-sm px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 tabular-nums">{formatDuration(span.durationMs)}</span>
++						{span.kind && <span className="text-sm px-1.5 py-0.5 rounded bg-white/5 text-zinc-400">{span.kind}</span>}
++						{logs.length > 0 && <span className="text-sm px-1.5 py-0.5 rounded bg-sky-400/10 text-sky-300">{logs.length} logs</span>}
++						{span.events.length > 0 && <span className="text-sm px-1.5 py-0.5 rounded bg-violet-400/10 text-violet-300">{span.events.length} events</span>}
++					</div>
++				</div>
+ 				<button
+-					className="bg-transparent border-none text-zinc-500 cursor-pointer text-sm px-2 py-1 rounded hover:text-zinc-300 hover:bg-white/5 shrink-0"
++					className="bg-transparent border border-white/10 text-zinc-500 cursor-pointer text-sm px-2 py-1 rounded hover:text-zinc-300 hover:bg-white/5 shrink-0"
+ 					onClick={onClose}
+ 				>
+ 					&times;
+ 				</button>
+ 			</div>
+ 
+-			{/* Overview */}
+-			<Section title="Overview">
+-				<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+-					<dt className="text-zinc-500 font-medium">Service</dt>
+-					<dd><ServiceBadge name={span.serviceName} color={serviceColor(span.serviceName)} /></dd>
+-
+-					<dt className="text-zinc-500 font-medium">Status</dt>
+-					<dd><StatusBadge status={span.status} isRunning={span.isRunning} /></dd>
+-
+-					<dt className="text-zinc-500 font-medium">Duration</dt>
+-					<dd className="tabular-nums text-zinc-300">{formatDuration(span.durationMs)}</dd>
+-
+-					<dt className="text-zinc-500 font-medium">Started</dt>
+-					<dd className="tabular-nums text-zinc-300">{formatTimestamp(span.startTime)}</dd>
+-
+-					{span.kind && <>
+-						<dt className="text-zinc-500 font-medium">Kind</dt>
+-						<dd className="text-zinc-300">{span.kind}</dd>
+-					</>}
+-					{span.scopeName && <>
+-						<dt className="text-zinc-500 font-medium">Scope</dt>
+-						<dd className="text-zinc-300">{span.scopeName}</dd>
+-					</>}
+-
+-					<dt className="text-zinc-500 font-medium">Span ID</dt>
+-					<dd className="text-zinc-400 text-sm tabular-nums break-all">{span.spanId}</dd>
+-
+-					{span.parentSpanId && <>
+-						<dt className="text-zinc-500 font-medium">Parent</dt>
+-						<dd className="text-zinc-400 text-sm tabular-nums break-all">{span.parentSpanId}</dd>
+-					</>}
+-				</dl>
+-			</Section>
+-
+-			{span.warnings.length > 0 && (
+-				<Section title="Warnings">
+-					{span.warnings.map((w) => <p key={w} className="text-amber-400 text-sm mb-1">{w}</p>)}
+-				</Section>
+-			)}
+-
+-			{tags.length > 0 && (
+-				<Section title={`Attributes (${tags.length})`}>
+-					<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+-						{tags.map(([k, v]) => (
+-							<Fragment key={k}>
+-								<dt className="text-zinc-500 truncate max-w-32">{k}</dt>
+-								<dd className="text-zinc-300 break-all">{v}</dd>
+-							</Fragment>
+-						))}
++			<div className="grid grid-cols-1 xl:grid-cols-[minmax(18rem,0.75fr)_minmax(24rem,1.05fr)_minmax(22rem,0.85fr)]">
++				<Section title="Overview">
++					<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
++						<dt className="text-zinc-500 font-medium">Started</dt>
++						<dd className="tabular-nums text-zinc-300">{formatTimestamp(span.startTime)}</dd>
++						{span.scopeName && <>
++							<dt className="text-zinc-500 font-medium">Scope</dt>
++							<dd className="text-zinc-300 break-all">{span.scopeName}</dd>
++						</>}
++						<dt className="text-zinc-500 font-medium">Span ID</dt>
++						<dd className="text-zinc-400 text-sm tabular-nums break-all">{span.spanId}</dd>
++						{span.parentSpanId && <>
++							<dt className="text-zinc-500 font-medium">Parent</dt>
++							<dd className="text-zinc-400 text-sm tabular-nums break-all">{span.parentSpanId}</dd>
++						</>}
+ 					</dl>
++					{span.warnings.length > 0 && (
++						<div className="mt-4 space-y-1">
++							{span.warnings.map((w) => <p key={w} className="text-amber-400 text-sm">{w}</p>)}
++						</div>
++					)}
+ 				</Section>
+-			)}
+ 
+-			{span.events.length > 0 && (
+-				<Section title={`Events (${span.events.length})`}>
+-					{span.events.map((evt) => (
+-						<div key={`${evt.timestamp.getTime()}-${evt.name}`} className="py-2 border-b border-white/5 last:border-0">
+-							<p className="text-sm font-medium text-zinc-200">{evt.name}</p>
+-							<p className="text-sm text-zinc-500 tabular-nums">{formatTimestamp(evt.timestamp)}</p>
+-							{Object.entries(evt.attributes).length > 0 && (
+-								<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm mt-1.5">
+-									{Object.entries(evt.attributes).map(([k, v]) => (
+-										<Fragment key={k}>
+-											<dt className="text-zinc-500">{k}</dt>
+-											<dd className="text-zinc-300 break-all">{v}</dd>
+-										</Fragment>
+-									))}
+-								</dl>
+-							)}
+-						</div>
+-					))}
++				<Section title={`Attributes (${tags.length})`}>
++					{tags.length > 0 ? (
++						<dl className="grid grid-cols-1 md:grid-cols-[minmax(10rem,18rem)_1fr] gap-x-6 gap-y-1.5 text-sm">
++							{tags.map(([k, v]) => (
++								<Fragment key={k}>
++									<dt className="text-zinc-500 break-all">{k}</dt>
++									<dd className="text-zinc-300 whitespace-pre-wrap break-words">{v}</dd>
++								</Fragment>
++							))}
++						</dl>
++					) : (
++						<p className="text-sm text-zinc-600">No attributes</p>
++					)}
+ 				</Section>
+-			)}
+ 
+-			{logs.length > 0 && (
+-				<Section title={`Logs (${logs.length})`}>
+-					<div className="space-y-2">
+-						{logs.map((log) => (
+-							<div key={log.id}>
+-								<div className="flex items-center gap-2">
+-									<span className="text-sm tabular-nums text-zinc-500">{formatTimestamp(log.timestamp)}</span>
+-									<SeverityBadge severity={log.severityText} />
++				<div className="border-b border-white/5">
++					{span.events.length > 0 && (
++						<Section title={`Events (${span.events.length})`}>
++							{span.events.map((evt) => (
++								<div key={`${evt.timestamp.getTime()}-${evt.name}`} className="py-2 border-b border-white/5 last:border-0">
++									<p className="text-sm font-medium text-zinc-200">{evt.name}</p>
++									<p className="text-sm text-zinc-500 tabular-nums">{formatTimestamp(evt.timestamp)}</p>
++									{Object.entries(evt.attributes).length > 0 && (
++										<dl className="grid grid-cols-1 md:grid-cols-[minmax(8rem,14rem)_1fr] gap-x-4 gap-y-1 text-sm mt-2">
++											{Object.entries(evt.attributes).map(([k, v]) => (
++												<Fragment key={k}>
++													<dt className="text-zinc-500 break-all">{k}</dt>
++													<dd className="text-zinc-300 whitespace-pre-wrap break-words">{v}</dd>
++												</Fragment>
++											))}
++										</dl>
++									)}
+ 								</div>
+-								<p className="text-sm whitespace-pre-wrap break-words text-zinc-300 mt-0.5">{log.body}</p>
++							))}
++						</Section>
++					)}
++					{logs.length > 0 && (
++						<Section title={`Logs (${logs.length})`}>
++							<div className="space-y-2">
++								{logs.map((log) => (
++									<button
++										key={log.id}
++										type="button"
++										className="block w-full rounded border border-sky-400/30 bg-sky-950/20 p-2 text-left cursor-pointer hover:border-sky-300/60 hover:bg-sky-950/30"
++										onClick={() => onOpenLog?.(log)}
++									>
++										<div className="flex items-center gap-2">
++											<span className="text-sm tabular-nums text-zinc-500">{formatTimestamp(log.timestamp)}</span>
++											<SeverityBadge severity={log.severityText} />
++										</div>
++										<p className="text-sm whitespace-pre-wrap break-words text-zinc-300 mt-1">{log.body}</p>
++									</button>
++								))}
+ 							</div>
+-						))}
+-					</div>
+-				</Section>
+-			)}
++						</Section>
++					)}
++				</div>
++			</div>
+ 		</div>
+ 	)
+ }
+diff --git a/web/src/components/Waterfall.tsx b/web/src/components/Waterfall.tsx
+index 7045718..0bab07f 100644
+--- a/web/src/components/Waterfall.tsx
++++ b/web/src/components/Waterfall.tsx
+@@ -13,7 +13,8 @@ interface WaterfallProps {
+ }
+ 
+ const ROW_HEIGHT = 26
+-const LABEL_WIDTH = 440
++const MAX_LABEL_WIDTH = 440
++const MIN_LABEL_WIDTH = 260
+ const AXIS_HEIGHT = 26
+ const TICK_COUNT = 5
+ const INDENT = 16
+@@ -36,16 +37,28 @@ type View = { start: number; end: number }
+ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId, onSelectSpan, logs }: WaterfallProps) {
+ 	const scrollRef = useRef<HTMLDivElement>(null)
+ 	const timelineRef = useRef<HTMLDivElement>(null)
++	const [containerWidth, setContainerWidth] = useState(MAX_LABEL_WIDTH * 2)
+ 
+ 	// View window in fractional units of total trace duration: [0..1]
+ 	const [view, setView] = useState<View>({ start: 0, end: 1 })
+ 	const isZoomed = view.start > 0.0005 || view.end < 0.9995
++	const labelWidth = Math.round(Math.max(MIN_LABEL_WIDTH, Math.min(MAX_LABEL_WIDTH, containerWidth * 0.46)))
+ 
+ 	// Reset view when the trace changes
+ 	useEffect(() => {
+ 		setView({ start: 0, end: 1 })
+ 	}, [spans])
+ 
++	useEffect(() => {
++		const el = scrollRef.current
++		if (!el) return
++		const update = () => setContainerWidth(el.clientWidth)
++		update()
++		const observer = new ResizeObserver(update)
++		observer.observe(el)
++		return () => observer.disconnect()
++	}, [])
++
+ 	const logCounts = useMemo(() => {
+ 		const counts = new Map<string, number>()
+ 		for (const log of logs) {
+@@ -183,8 +196,8 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
+ 	const handleWheel = useCallback((e: React.WheelEvent) => {
+ 		const rect = timelineRef.current?.getBoundingClientRect()
+ 		if (!rect) return
+-		const barColumnLeft = rect.left + LABEL_WIDTH
+-		const barColumnWidth = rect.width - LABEL_WIDTH
++		const barColumnLeft = rect.left + labelWidth
++		const barColumnWidth = rect.width - labelWidth
+ 		if (barColumnWidth <= 0) return
+ 		// Horizontal scroll → pan
+ 		if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+@@ -201,7 +214,7 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
+ 			zoomAt(Math.max(0, Math.min(1, anchor)), factor)
+ 		}
+ 		// Plain vertical scroll falls through to scroll the row list
+-	}, [view, panBy, zoomAt])
++	}, [view, panBy, zoomAt, labelWidth])
+ 
+ 	// Drag to pan on empty timeline area (middle-click or click in gaps)
+ 	const dragStart = useRef<{ x: number; viewStart: number; moved: boolean } | null>(null)
+@@ -213,7 +226,7 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
+ 		const onMove = (e: MouseEvent) => {
+ 			if (!dragStart.current || !timelineRef.current) return
+ 			const rect = timelineRef.current.getBoundingClientRect()
+-			const barWidth = rect.width - LABEL_WIDTH
++			const barWidth = rect.width - labelWidth
+ 			if (barWidth <= 0) return
+ 			const span = view.end - view.start
+ 			const dx = e.clientX - dragStart.current.x
+@@ -234,7 +247,7 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
+ 			window.removeEventListener("mousemove", onMove)
+ 			window.removeEventListener("mouseup", onUp)
+ 		}
+-	}, [view])
++	}, [view, labelWidth])
+ 
+ 	if (!spans.length) {
+ 		return (
+@@ -279,7 +292,7 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
+ 			>
+ 				<div
+ 					className="shrink-0 border-r border-white/10 flex items-center justify-between px-2 text-sm text-zinc-600"
+-					style={{ width: LABEL_WIDTH }}
++					style={{ width: labelWidth }}
+ 				>
+ 					<span className="tabular-nums">
+ 						{isZoomed && `${(1 / viewSpan).toFixed(1)}×`}
+@@ -315,7 +328,7 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
+ 			{/* Rows */}
+ 			<div className="relative w-full" style={{ height: totalHeight }}>
+ 				{/* Full-height gridlines aligned with view ticks */}
+-				<div className="absolute pointer-events-none" style={{ left: LABEL_WIDTH, right: 0, top: 0, bottom: 0 }}>
++				<div className="absolute pointer-events-none" style={{ left: labelWidth, right: 0, top: 0, bottom: 0 }}>
+ 					{ticks.slice(1, -1).map((t) => (
+ 						<div
+ 							key={t.ms}
+@@ -368,7 +381,7 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
+ 							{/* Label column */}
+ 							<div
+ 								className="shrink-0 flex items-center gap-1.5 overflow-hidden border-r border-white/5 pr-2 relative"
+-								style={{ width: LABEL_WIDTH, paddingLeft: labelIndent }}
++								style={{ width: labelWidth, paddingLeft: labelIndent }}
+ 							>
+ 								{Array.from({ length: span.depth }, (_, i) => (
+ 									<div
+diff --git a/web/src/pages/LogsPage.tsx b/web/src/pages/LogsPage.tsx
+index baab474..b00fd03 100644
+--- a/web/src/pages/LogsPage.tsx
++++ b/web/src/pages/LogsPage.tsx
+@@ -1,19 +1,18 @@
+ import { useMemo, useState, Suspense } from "react"
+-import { useSearchParams, Link } from "react-router-dom"
++import { useSearchParams } from "react-router-dom"
+ import { useAtomValue } from "@effect/atom-react"
+ import type { AsyncResult } from "effect/unstable/reactivity"
+ import { MotelClient } from "../api"
+ import {
+ 	PageContainer,
+ 	RefreshButton,
+-	SeverityBadge,
+ 	SearchInput,
+ 	FilterPill,
+ 	LoadingState,
+ 	ErrorState,
+ 	EmptyState,
+ } from "../components/shared"
+-import { formatTimestamp, serviceColor } from "../format"
++import { LogTable, type LogRecord } from "../components/LogTable"
+ 
+ const SEVERITIES = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"] as const
+ 
+@@ -72,10 +71,10 @@ export function LogsPage() {
+ 			</div>
+ 
+ 			{/* Table */}
+-			<div className="flex-1 overflow-auto">
+-				<div className="mx-auto max-w-7xl">
++			<div className="flex-1 overflow-hidden">
++				<div className="mx-auto max-w-7xl h-full">
+ 					<Suspense fallback={<LoadingState message="Loading logs..." />}>
+-						<LogTable atom={logsAtom} />
++						<LogsResult atom={logsAtom} />
+ 					</Suspense>
+ 				</div>
+ 			</div>
+@@ -83,9 +82,9 @@ export function LogsPage() {
+ 	)
+ }
+ 
+-function LogTable({ atom }: { atom: any }) {
++function LogsResult({ atom }: { atom: any }) {
+ 	const result = useAtomValue(atom) as AsyncResult.AsyncResult<{
+-		data: Array<{ id: string; timestamp: Date; serviceName: string; severityText: string; body: string; traceId: string | null }>
++		data: LogRecord[]
+ 	}>
+ 
+ 	if (result._tag !== "Success") {
+@@ -96,30 +95,5 @@ function LogTable({ atom }: { atom: any }) {
+ 	const logs = result.value.data
+ 	if (!logs.length) return <EmptyState title="No logs found" />
+ 
+-	return (
+-		<table className="w-full">
+-			<thead>
+-				<tr className="text-left text-sm text-zinc-500 sticky top-0 bg-zinc-950">
+-					<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">Time</th>
+-					<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">Level</th>
+-					<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-28">Service</th>
+-					<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">Body</th>
+-				</tr>
+-			</thead>
+-			<tbody>
+-				{logs.map((log) => (
+-					<tr key={log.id} className="border-t border-white/5 hover:bg-white/[0.03]">
+-						<td className="py-2 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top whitespace-nowrap">{formatTimestamp(log.timestamp)}</td>
+-						<td className="py-2 px-4 align-top"><SeverityBadge severity={log.severityText} /></td>
+-						<td className="py-2 px-4 text-sm align-top whitespace-nowrap" style={{ color: serviceColor(log.serviceName) }}>{log.serviceName}</td>
+-						<td className="py-2 pl-4 pr-6 text-sm text-zinc-300 whitespace-pre-wrap break-words align-top">
+-							{log.traceId ? (
+-								<Link to={`/trace/${log.traceId}`} className="text-inherit no-underline hover:text-accent">{log.body}</Link>
+-							) : log.body}
+-						</td>
+-					</tr>
+-				))}
+-			</tbody>
+-		</table>
+-	)
++	return <LogTable logs={logs} className="h-full" />
+ }
+diff --git a/web/src/pages/TraceDetailPage.tsx b/web/src/pages/TraceDetailPage.tsx
+index a29467a..29c6cce 100644
+--- a/web/src/pages/TraceDetailPage.tsx
++++ b/web/src/pages/TraceDetailPage.tsx
+@@ -1,12 +1,11 @@
+-import { useMemo, useState } from "react"
+-import { useParams, Link } from "react-router-dom"
++import { useEffect, useMemo, useState } from "react"
++import { useParams, Link, useSearchParams } from "react-router-dom"
+ import { useAtomValue } from "@effect/atom-react"
+ 
+ import { MotelClient } from "../api"
+ import {
+ 	PageContainer,
+ 	RefreshButton,
+-	SeverityBadge,
+ 	LiveBadge,
+ 	TabButton,
+ 	LoadingState,
+@@ -16,12 +15,17 @@ import {
+ import { formatDuration, formatTimestamp, serviceColor } from "../format"
+ import { Waterfall } from "../components/Waterfall"
+ import { SpanDetailPanel } from "../components/SpanDetail"
++import { LogTable } from "../components/LogTable"
+ 
+ export function TraceDetailPage() {
+ 	const { traceId = "" } = useParams<{ traceId: string }>()
++	const [searchParams, setSearchParams] = useSearchParams()
+ 
+-	const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null)
+-	const [activeTab, setActiveTab] = useState<"waterfall" | "logs">("waterfall")
++	const spanParam = searchParams.get("span")
++	const logParam = searchParams.get("log")
++	const tabParam = searchParams.get("tab")
++	const [selectedSpanId, setSelectedSpanId] = useState<string | null>(spanParam)
++	const [activeTab, setActiveTab] = useState<"waterfall" | "logs">(tabParam === "logs" || logParam ? "logs" : "waterfall")
+ 
+ 	const traceAtom = useMemo(
+ 		() => MotelClient.query("telemetry", "trace", { params: { traceId } }),
+@@ -35,6 +39,48 @@ export function TraceDetailPage() {
+ 	const traceResult: any = useAtomValue(traceAtom)
+ 	const logsResult: any = useAtomValue(logsAtom)
+ 
++	useEffect(() => {
++		setSelectedSpanId(spanParam)
++	}, [spanParam])
++
++	useEffect(() => {
++		setActiveTab(tabParam === "logs" || logParam ? "logs" : "waterfall")
++	}, [tabParam, logParam])
++
++	const selectSpan = (spanId: string | null) => {
++		setSelectedSpanId(spanId)
++		const p = new URLSearchParams(searchParams)
++		spanId ? p.set("span", spanId) : p.delete("span")
++		p.delete("log")
++		if (activeTab === "logs") p.set("tab", "logs")
++		else p.delete("tab")
++		setSearchParams(p, { replace: true })
++	}
++
++	const selectTab = (tab: "waterfall" | "logs") => {
++		setActiveTab(tab)
++		const p = new URLSearchParams(searchParams)
++		tab === "logs" ? p.set("tab", "logs") : p.delete("tab")
++		if (tab === "waterfall") p.delete("log")
++		setSearchParams(p, { replace: true })
++	}
++
++	const openLogDetail = (log: { id: string; spanId: string | null }) => {
++		if (log.spanId) setSelectedSpanId(log.spanId)
++		setActiveTab("logs")
++		const p = new URLSearchParams(searchParams)
++		p.set("tab", "logs")
++		p.set("log", log.id)
++		if (log.spanId) p.set("span", log.spanId)
++		setSearchParams(p, { replace: true })
++	}
++
++	const closeLogDetail = () => {
++		const p = new URLSearchParams(searchParams)
++		p.delete("log")
++		setSearchParams(p, { replace: true })
++	}
++
+ 	if (!traceId) return <EmptyState title="No trace ID" />
+ 	if (traceResult._tag !== "Success") {
+ 		if (traceResult._tag === "Failure") return <ErrorState message="Trace not found" />
+@@ -91,39 +137,52 @@ export function TraceDetailPage() {
+ 
+ 			{/* Tabs */}
+ 			<PageContainer className="flex gap-1 py-2 border-b border-white/5">
+-				<TabButton active={activeTab === "waterfall"} onClick={() => setActiveTab("waterfall")}>Waterfall</TabButton>
+-				<TabButton active={activeTab === "logs"} onClick={() => setActiveTab("logs")}>Logs ({logs.length})</TabButton>
++				<TabButton active={activeTab === "waterfall"} onClick={() => selectTab("waterfall")}>Waterfall</TabButton>
++				<TabButton active={activeTab === "logs"} onClick={() => selectTab("logs")}>Logs ({logs.length})</TabButton>
+ 			</PageContainer>
+ 
+-			{/* Body — full page width for the waterfall */}
+-			<div className="flex flex-1 overflow-hidden w-full">
++			{/* Body */}
++			<div className="flex flex-1 overflow-hidden w-full min-h-0">
+ 				{activeTab === "waterfall" ? (
+-					<>
++					<div className="flex flex-col flex-1 min-w-0 min-h-0">
+ 						<Waterfall
+ 							spans={trace.spans}
+ 							traceStartMs={trace.startedAt.getTime()}
+ 							traceDurationMs={trace.durationMs}
+ 							selectedSpanId={selectedSpanId}
+-							onSelectSpan={setSelectedSpanId}
++							onSelectSpan={selectSpan}
+ 							logs={logs as any}
+ 						/>
+ 						{selectedSpan && (
+ 							<SpanDetailPanel
+ 								span={selectedSpan}
+ 								logs={selectedSpanLogs}
+-								onClose={() => setSelectedSpanId(null)}
++								onOpenLog={openLogDetail}
++								onClose={() => selectSpan(null)}
+ 							/>
+ 						)}
+-					</>
++					</div>
+ 				) : (
+-					<TraceLogsView logs={logs} onSelectSpan={setSelectedSpanId} />
++					<TraceLogsView logs={logs} selectedLogId={logParam} onSelectSpan={selectSpan} onOpenLog={openLogDetail} onCloseLog={closeLogDetail} />
+ 				)}
+ 			</div>
+ 		</div>
+ 	)
+ }
+ 
+-function TraceLogsView({ logs, onSelectSpan }: { logs: any[]; onSelectSpan: (id: string | null) => void }) {
++function TraceLogsView({
++	logs,
++	selectedLogId,
++	onSelectSpan,
++	onOpenLog,
++	onCloseLog,
++}: {
++	logs: any[]
++	selectedLogId: string | null
++	onSelectSpan: (id: string | null) => void
++	onOpenLog: (log: any) => void
++	onCloseLog: () => void
++}) {
+ 	if (logs.length === 0) {
+ 		return (
+ 			<div className="flex-1">
+@@ -133,29 +192,18 @@ function TraceLogsView({ logs, onSelectSpan }: { logs: any[]; onSelectSpan: (id:
+ 	}
+ 
+ 	return (
+-		<div className="flex-1 overflow-auto">
+-			<table className="w-full">
+-				<thead>
+-					<tr className="text-left text-sm text-zinc-500 sticky top-0 bg-zinc-950">
+-						<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">Time</th>
+-						<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">Level</th>
+-						<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">Body</th>
+-					</tr>
+-				</thead>
+-				<tbody>
+-					{logs.map((log) => (
+-						<tr
+-							key={log.id}
+-							className={`border-t border-white/5 ${log.spanId ? "cursor-pointer hover:bg-white/[0.03]" : ""}`}
+-							onClick={() => log.spanId && onSelectSpan(log.spanId)}
+-						>
+-							<td className="py-1.5 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top">{formatTimestamp(log.timestamp)}</td>
+-							<td className="py-1.5 px-4 align-top"><SeverityBadge severity={log.severityText} /></td>
+-							<td className="py-1.5 pl-4 pr-6 text-sm whitespace-pre-wrap break-words text-zinc-300">{log.body}</td>
+-						</tr>
+-					))}
+-				</tbody>
+-			</table>
+-		</div>
++		<LogTable
++			logs={logs}
++			traceScoped
++			onSelectSpan={onSelectSpan}
++			className="flex-1"
++			initialExpandedId={logs[0]?.id ?? null}
++			expandedId={selectedLogId}
++			onExpandedIdChange={(id) => {
++				const log = id ? logs.find((item) => item.id === id) : null
++				if (log) onOpenLog(log)
++				else onCloseLog()
++			}}
++		/>
+ 	)
+ }

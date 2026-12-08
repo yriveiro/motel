@@ -1,0 +1,215 @@
+fork	sha	status	labels	change
+Actabl	ed26859eb55f079dff7f4f267fb871d399c7a33f	removed	ingest/worker-lifetime	Keep AsyncIngest worker in a dedicated child scope
+Actabl	20d38afd89515e2dd15b0d24811de84f74cc235d	keep	merge/upstream-sync	Merge PR #1 from Actabl/fix/async-ingest-worker-scope
+Actabl	48019f56391941ec8b3722515fd17a037a28eb1e	removed	ingest/protobuf	Decode OTLP trace and log exports from protobuf
+Actabl	05c61ca1a8b5e95a4265f71ce69af97e192985ce	keep	ingest/protobuf	Negotiate protobuf vs JSON on OTLP HTTP ingest
+Actabl	f5b856eec6db396e9d635a3fecf9577563cfb554	keep	ingest/protobuf test/coverage	Test protobuf and JSON ingest equivalence end to end
+Actabl	6ab03c85aabaa69a3f30c09e22fe22a4d1a27981	keep	merge/upstream-sync	Merge PR #2 from Actabl/feature/http-protobuf-ingest
+DomiR	0df85ff68ce56b51b5145b6ea410629a9c1490c2	removed	ingest/protobuf ingest/base64-ids	Accept OTLP/HTTP protobuf ingest and normalize base64 IDs
+PepijnSenders	6ad9a6cdf0b5a1c93a0ef73f16104214f5fd70e2	keep	ui/live-refresh	Add decaying live polling to the web trace list and detail pages
+PepijnSenders	25b534908f8f11fb248fe0db3698f041d28b2a90	keep	ui/spa-deeplink	Drop the HTML trace page so /trace/:id serves the SPA
+UsefulSoftwareCo	5ae4219af4aa34e91e274f9e4be99a6b20bda3ce	keep	query/shared-objects release/identity	Deep-copy query worker results; republish as @executor-js/motel
+UsefulSoftwareCo	f1789ad24b16604d8556f71c85bac34617db4951	keep	merge/upstream-sync	Merge upstream Motel 0.2.8 into the fork
+UsefulSoftwareCo	173a24d1029e5a36c3698d654b2b20ab0e7e5a84	keep	platform/workerd	Run the collector on workerd behind a Durable Object
+UsefulSoftwareCo	1023fa0334596582aed7f8671f506b6cdce2b8bc	keep	platform/workerd	Run the collector on workerd behind a Durable Object
+UsefulSoftwareCo	03276c40113d0fdec7fe9933d5bc601eabc1a17d	keep	platform/workerd test/coverage	Build web and workerd assets before running tests
+UsefulSoftwareCo	edca7f8dd4af18e70d95b81d0e0f4e9c1d208eab	keep	ingest/worker-lifetime	Keep collector workers alive after request cancellation
+UsefulSoftwareCo	d100750a6b14661875886e9723c04ae0c49fe8bb	keep	ingest/worker-lifetime	Keep collector workers alive after request cancellation
+UsefulSoftwareCo	89fbfd3e2d6f4fcee1df040cad036eca2ec42782	keep	ingest/queue-bound	Bound collector memory, ingest queue and stored spans
+UsefulSoftwareCo	e59404f080bcfdeef80cdf5ec2f10f106af85b25	keep	ingest/queue-bound	Bound collector memory, ingest queue and stored spans
+UsefulSoftwareCo	c9422c309fbef813450d58b7d94bbd1a7bf85aa2	keep	ingest/queue-bound	Count every unstored export and hold the size bound per export
+UsefulSoftwareCo	04c1d7156df4fd8f38fca8b3b163e5615f6ad6c8	keep	platform/workerd test/coverage	Test workerd memory, queue and retention bounds
+UsefulSoftwareCo	25cabff78c518abd2d787e1722619c73cb3aad4a	keep	platform/workerd test/coverage	Test workerd memory, queue and retention bounds
+UsefulSoftwareCo	9eeda59ba3810ce84ae393d202bff629c4d29232	keep	platform/workerd test/coverage	Test workerd memory, queue and retention bounds
+UsefulSoftwareCo	ce0c446fd7bbb2bacf319d158ff3d6d1bbfa6fdd	keep	store/sql-param-limit	Bind SQL lists as one JSON parameter
+UsefulSoftwareCo	b94957cbfa2282a617b7fcabddda62cc7cc705c2	keep	store/sql-param-limit	Bind SQL lists as one JSON parameter
+UsefulSoftwareCo	15bcdea051ac7b1d9722aa68db5dd0f7ad3951d4	keep	store/sql-param-limit test/coverage	Test exports larger than one statement's parameters
+UsefulSoftwareCo	7cbec5a9244858114b4b7f7825ad768ddb61738b	keep	store/sql-param-limit test/coverage	Test exports larger than one statement's parameters
+UsefulSoftwareCo	45c0e60cdbe47236c232bb3ac8f3ec9b7ec79e26	keep	store/index-churn	Delete operation index rows only for re-exported spans
+UsefulSoftwareCo	e65842b8776e9de34040f11dcae1078f85fcb224	keep	store/size-eviction	Evict down to a low-water mark instead of once per export
+UsefulSoftwareCo	c1902da5f1f876b0f6fafec5ae9042201da98f1d	keep	store/size-eviction	Evict down to a low-water mark instead of once per export
+UsefulSoftwareCo	f9f6d1baf0a09c59f7e9cda438f0c9e1f235a134	keep	store/size-eviction	Persist the drain flag so a full store keeps draining
+UsefulSoftwareCo	c17e619e26bf4e1c58c5502284913b09fd081e63	keep	store/size-eviction test/coverage	Test a full store through an idle trickle of exports
+UsefulSoftwareCo	b1783f4d344fd2e0fa584ef00b3e71838a8a1e03	keep	store/index-churn	Store a resent span once instead of rewriting it
+UsefulSoftwareCo	b4638ef6be9bef35ac484a32ca3fcd13eb988721	keep	store/index-churn	Store a resent span once instead of rewriting it
+UsefulSoftwareCo	f9ffa66f1af72e4f90e8756999f1663363d7827f	keep	query/shared-objects	Fix detail endpoints failing on shared span objects
+UsefulSoftwareCo	6e30aee60a9407b7b4ad016eba4cac7142bcc34b	keep	test/coverage ingest/worker-lifetime	Verify cancelled ingestion preserves concurrent writes
+UsefulSoftwareCo	11225cd49af635c76c1ef0e815351336f0e3df3e	keep	store/index-churn	Rewrite a span's attribute rows only on re-export
+UsefulSoftwareCo	57427ceb62eb098e9e8432f18bdc57655f4a5688	keep	store/index-churn test/coverage	Test spans an export sends again
+UsefulSoftwareCo	92c9ee42dcd3041bd53cb14fb3928922914e1719	keep	store/size-eviction test/coverage	Test that eviction stops at the low-water mark
+UsefulSoftwareCo	373a47e2520117ac6ed04b089d5b62272cc71bd8	keep	store/size-eviction	Evict down to a low-water mark instead of once per export
+UsefulSoftwareCo	988e2d6becb3d0df14698ac4e8fb16d6d1f99334	keep	store/index-churn	Delete operation index rows only for re-exported spans
+UsefulSoftwareCo	15d8fbd0a8f54d83fde8ae8d28b73d391cf1f28f	keep	store/size-eviction	Bound eviction batches by spans and skip identical resends
+UsefulSoftwareCo	5d94641077e50d67d6dcc8d7ac8ea1cd76257468	keep	store/size-eviction	Refuse exports while over the bound and commit each pass at once
+UsefulSoftwareCo	770fe2cccc9ead5387f46e89cc276f0074bea81f	keep	store/orphan-sweep	Sweep log orphans inside each log-deleting eviction batch
+UsefulSoftwareCo	b8993a48b3c6ee49942a4c90212b994d31c13752	keep	ingest/queue-bound	Hold the bound for every ingest route and never wedge on running traces
+aryasaatvik	db221bf9a09013a759228a8da40bc4b17aa82e40	keep	release/identity	Establish maintained fork identity as @aryasaatvik/motel
+aryasaatvik	243bb375c0564f303c4108c93358899354f16bc7	keep	release/identity	Establish maintained fork identity as @aryasaatvik/motel
+aryasaatvik	7cb9737db936bf6167f404d1a8559b525dd7a617	keep	release/identity	Establish maintained fork identity as @aryasaatvik/motel
+aryasaatvik	ff05082c52a71aede8a2ae443b174ab801df7e90	keep	deps/effect-upgrade	Upgrade Effect beta.90 to 4.0.0-beta.101
+aryasaatvik	788cd16a918701d3cc70f722d908044ea15e8269	keep	release/pipeline	Adopt Tegami for changelog-driven local releases
+aryasaatvik	011f119e25cef10d0e8266fddf0b3cd88a0d3ddd	keep	release/pipeline	Adopt Tegami for changelog-driven local releases
+aryasaatvik	4aa65b5b6b056f682976fc5700ab8e173a8c816e	keep	release/version-bump	Release Motel 0.3.0 (first owned publish)
+aryasaatvik	a803adb0a2c6c1d51a74bf8500aecbb25e8ddcbf	keep	release/version-bump	Release Motel 0.3.0 (first owned publish)
+aryasaatvik	78493edfa0040ca381f8fc4f51c965e159e8b101	keep	release/identity	Ignore the generated pkg.tgz archive
+aryasaatvik	610cd1b2e9d4185dd447a6f790698dc6a0607058	keep	release/identity	Ignore the generated pkg.tgz archive
+aryasaatvik	17fc1ab639ea9305ab6b6fee6e5ad36b526fbe21	keep	release/version-bump	Release Motel 0.3.1 (daemon stop fix)
+aryasaatvik	bec77875f49044a7335bd8c710a7efa58a1556a1	keep	release/version-bump	Release Motel 0.3.1 (daemon stop fix)
+aryasaatvik	804d62632b45946a1350f59fd1e630e401f9ab12	keep	release/version-bump	Release Motel 0.3.2 (ingest readiness)
+aryasaatvik	2e8f329b132c848815be3d7247f2a38926c9a80c	keep	release/version-bump	Release Motel 0.3.2 (ingest readiness)
+aryasaatvik	da2ce0d28057e42fd56500c233dd9a3c0deab0b9	keep	deps/effect-upgrade	Upgrade Effect beta.101 to 4.0.0-rc.110
+aryasaatvik	b0659fb2ea504e875be6061ea310a164d883bf48	keep	deps/effect-upgrade	Upgrade Effect beta.101 to 4.0.0-rc.110
+aryasaatvik	a96d7d8d01819be945f03df5ad4089c032868e95	keep	release/version-bump	Release Motel 0.3.3 (Effect 4 RC)
+aryasaatvik	4ab8ec432457b7f44d14bd5946f0e204fc2b4ceb	keep	release/version-bump	Release Motel 0.3.3 (Effect 4 RC)
+aryasaatvik	7cc938d979b7d776647ba7f8857e575ca81a446f	keep	release/pipeline	Automate Tegami publishing in GitHub Actions on rc.112
+aryasaatvik	47027726d6235700b987173cd158d481ce55460d	keep	release/pipeline	Automate Tegami publishing in GitHub Actions on rc.112
+aryasaatvik	a7e80b3708614fd608ecf2ccb019ba247d0557e9	keep	release/pipeline	Automate Tegami publishing in GitHub Actions on rc.112
+aryasaatvik	e08074e553161038b10dab054e3b42ddef10de9d	keep	release/version-bump	Release Motel 0.3.4 (CI publish path)
+aryasaatvik	0a364c891afef6cc71ba7972e091580319dee059	keep	release/pipeline	Queue upstream maintenance fixes as a release note
+aryasaatvik	87a1bd81300ddece3d39f724336b7a2ed4579390	keep	release/version-bump	Release Motel 0.3.5 (severity and service selection)
+aryasaatvik	2bcf61457e62d010ac2e0c341b44c3388270506a	keep	release/version-bump	Release Motel 0.4.0 (readiness, bounded queries, retention)
+aryasaatvik	60564fa71ba06cfc433eb05537b659717b2da847	keep	docs	Align documented Bun requirement with engines.bun
+aryasaatvik	bf4e9d45ba452c8fdca03566dcf5a45fd361c497	keep	deps/effect-upgrade	Upgrade Effect rc.112 to 4.0.0-rc.117
+aryasaatvik	1a52e70347fb57b8d721e8dfb0853eb5c3b8ffc7	keep	deps/effect-upgrade	Upgrade Effect rc.112 to 4.0.0-rc.117
+aryasaatvik	096a4c5ecfca627dbd0c93375d2f9539649765b6	keep	release/version-bump	Release Motel 0.5.0 (rc.117)
+aryasaatvik	4df88a85a41ea3b4cdebeb93116c70babaf23307	keep	deps/effect-upgrade	Upgrade Effect rc.117 to stable 4.0.0
+aryasaatvik	d8d927cc875200d3e3bfeb37bb07da251b7d02b2	keep	deps/effect-upgrade	Upgrade Effect rc.117 to stable 4.0.0
+aryasaatvik	80d7f90af4f767326f14313d400047c18b3c5780	keep	release/version-bump	Release Motel 0.5.1 (stable Effect v4)
+aryasaatvik	92db3f0a3a42aacd5bb0bd4344e527fb6eee3099	keep	release/version-bump	Release Motel 0.5.2 (trace search ingest index)
+aryasaatvik	ed96dbb645449ec4aa00d192687a9aed6b33ccfc	keep	deps/toolchain-pin	Require Bun 1.4.4 for tooling and runtime
+aryasaatvik	6d53c7d182106ef817de3edde2f1d190592b990b	keep	docs	Document every motel environment variable and URL resolution
+aryasaatvik	ace8d59c1acba577f6722b7b264d5e85ea133438	keep	release/version-bump	Release Motel 0.5.3 (Bun 1.4.4)
+aryasaatvik	3b8ece5790f2942ff04617a0ac47fcf7d252f537	keep	release/version-bump	Release Motel 0.5.4 (LaunchAgent retention env)
+aryasaatvik	017857e5924df762ea975e19fdb16ffef8cb4660	keep	release/version-bump	Release Motel 0.5.5 (oldest-first size eviction)
+aryasaatvik	c289e5aa3cfe12354647c54150c6b70127ae3988	keep	docs	Queue the service-discovery speedup release note
+aryasaatvik	9b2ec8192d7bd708d77ecf8d927c17d0a6d5c0e1	keep	release/version-bump	Release Motel 0.5.6 (index-backed service discovery)
+aryasaatvik	5a47ba40c29199d29fafd17de33b91543a397f8d	keep	release/version-bump	Release Motel 0.5.7 (bounded facets, warm query process)
+aryasaatvik	0070d5575183cb3062703c7cd036cf0ccd9752e1	keep	release/version-bump	Release Motel 0.5.8 (AI span index)
+aryasaatvik	1322d0e948274bc65b3c59434738bf45bcd79f86	keep	deps/effect-upgrade	Upgrade Effect family 4.0.0 to 4.1.2
+aryasaatvik	09d705328f788d50d3918e182685cc918202d62d	keep	deps/effect-upgrade	Upgrade Effect family 4.0.0 to 4.1.2
+aryasaatvik	9973cf81a77cf4832edad15ba6ddccd0c045169f	keep	release/version-bump	Release Motel 0.5.9 (Effect 4.1.2)
+aryasaatvik	fce2bd16a98f07f3c0f4699cecd0b1f2e1c11182	keep	deps/effect-upgrade	Accept compatible Effect 4.x releases with ^4.1.2
+aryasaatvik	baa8d2ba77dfd587d9ad3b4683fbbdaaa1f82a7b	keep	release/version-bump	Release Motel 0.5.10 (Effect caret ranges)
+aryasaatvik	2d69949daccab89190f85f81119921f73a7b109f	keep	release/version-bump	Release Motel 0.5.10 (Effect caret ranges)
+aryasaatvik	1b44dff96832705df9fe1f97aed4004334e4ca22	keep	docs	Reconcile API, service and verification docs
+aryasaatvik	e387f51250a7e86124c69b25b7f90c974ebf968c	keep	tooling/cli	Turn src/cli.ts query commands into Effect Command leaves
+aryasaatvik	882e595026771f2babba9f29410fd64a003c5ab3	keep	tooling/cli	Route the motel executable through one Effect command tree
+aryasaatvik	c0c7778eab9e2b1a923c6dff5bf22371df16c5c0	keep	query/filter-validation	Reject malformed attribute-filter operands at parse time
+aryasaatvik	21dea6de80e1f42fce0cb410f2dbe199d65d6f07	keep	tooling/cli test/coverage	Add subprocess contract tests for the motel executable
+aryasaatvik	63cb3aae7558fd4c6d885b7f588782abbbeccab6	keep	tooling/cli	Build the CLI runtime layers once per run
+aryasaatvik	96e8426d11a5ca4ce96934aaa7759995e100f014	keep	tooling/cli	Land the Effect CLI branch as PR #2 (squash merge)
+aryasaatvik	0abff9a76744478d3124e0979986722cc587330e	keep	tooling/cli	Land the Effect CLI branch as PR #2 (squash merge)
+aryasaatvik	ae1a425c9e31125a034b7c1ca2b411904c881a5b	keep	service/launchagent	Add the LaunchAgent spec, plist renderer and manager
+aryasaatvik	70285a58cbae51e79657404fd8641bed425a59f9	keep	service/launchagent tooling/cli	Expose the lifecycle as `motel service` subcommands
+aryasaatvik	0effd1f1adfec0fbb84725bf2d62d86d01e2f635	keep	service/fail-closed	Fail closed when the service definition is divergent
+aryasaatvik	eda00f30a43c947baf9df86e96b45a3b57b33cbc	keep	tooling/cli	Assert the Effect command tree in release validation
+aryasaatvik	1b04a71f4e2c7cdeb0d1a0cda0e994df5430cd92	keep	service/launchagent	Restrict service management to macOS hosts
+aryasaatvik	56b38617a4c58b3a80298f18d53bb078ceadc9ea	keep	service/launchagent	Require a target bootout before mutating the service
+aryasaatvik	33dc8f51dfe0f5f14f1a8211edda3e7420fc61fc	keep	service/launchagent	Isolate the LaunchAgent from custom runtime directories
+aryasaatvik	750de55667d21579c5b0a835047b5d0ccffaf66b	keep	service/fail-closed	Route TUI conflict recovery through the service
+aryasaatvik	38623be0a9804698fbfcd92e48209e1956dff0f1	keep	service/fail-closed	Fail closed when service inspection errors
+aryasaatvik	6576d6d51e1cac55a26e4cc734f30e7dc86033f8	keep	daemon/startup	Move startup lifecycle helpers out of the TUI module
+aryasaatvik	9cc8ac30e963f437ededafeaf76cbbbae3e28876	keep	service/fail-closed	Treat unknown launchctl state as an error
+aryasaatvik	54cc2faa2b6aba95510078ed0f28400c9e4c3fe9	keep	service/fail-closed	Refuse recovery while a service definition exists
+aryasaatvik	8a6e8f10d17fe8b329fa81919f484429c01a880d	keep	service/fail-closed	Load an equivalent unloaded definition instead of no-op
+aryasaatvik	b741ae24bd1e916ee9610e4286e5c6c7723468f9	keep	service/launchagent	Land the LaunchAgent branch as PR #3 (squash merge)
+aryasaatvik	7398a29853c344ac01b9f7ae4ac88718f52d622f	keep	service/launchagent	Land the LaunchAgent branch as PR #3 (squash merge)
+aryasaatvik	7158b39acb026c50f273e7414d34643395efb40c	keep	tooling/cli	Derive CLI version assertions from the manifest
+aryasaatvik	2e0822372a807be7882c99a1f18f729e619bf7de	keep	tooling/cli	Derive CLI version assertions from the manifest
+aryasaatvik	906656e5b4fadb76a8b7f2ad01fd4bd022d07b86	keep	service/launchagent	Stop a detached daemon when the service is unloaded
+aryasaatvik	a95c2b25243e407b5ddd4370c334b10e39362a08	keep	service/launchagent	Stop a detached daemon when the service is unloaded
+aryasaatvik	5b25d8bc42094a19c99a12c4557937a0300480be	keep	service/launchagent	Stop a detached daemon when the service is unloaded
+aryasaatvik	11fb1365b096e79701693a2e61935928e35163e8	keep	ingest/readiness	Wait for ingest readiness and stop churning the writer
+aryasaatvik	794435ca4a8a9400b2f5c100aa81cbac90932360	keep	ingest/readiness	Wait for ingest readiness and stop churning the writer
+aryasaatvik	deca1e99a384aa02d3a43a99f8226e8f34225c9d	keep	deps/effect-upgrade	Pin @effect/platform-node-shared in the packaged dependency set
+aryasaatvik	a5ebbcceecb481f15a0ca9d5411badb090040145	keep	deps/effect-upgrade	Pin @effect/platform-node-shared in the packaged dependency set
+aryasaatvik	a79d3719cbef4d7e9998258e95045319ecdc8048	keep	release/pipeline	Allow release validation on non-tag workflows
+aryasaatvik	e254654bdf6e0604650df588310a334179a2e662	keep	release/pipeline	Allow release validation on non-tag workflows
+aryasaatvik	96590f0397800741e9428acc09011a934f85b717	keep	service/launchagent	Carry retention settings into the LaunchAgent plist
+aryasaatvik	ff807c9a8daf64462daa637fc6d5518a4c6f1578	keep	service/launchagent	Carry retention settings into the LaunchAgent plist
+aryasaatvik	da77cb3e3f3bfdd967b1edd3ad326d58422aec82	keep	docs release/pipeline	Give the Effect upgrade note a changelog heading
+aryasaatvik	c4f21cd66ad1d29ed8b6cde94f9136dc0f8f3d7b	keep	ingest/readiness	Expose cached ingest readiness and contention diagnostics
+aryasaatvik	663fb0bdb1353dc330c399471a883cd477bb9dc9	keep	ingest/readiness	Expose cached ingest readiness and contention diagnostics
+aryasaatvik	ebd1908c5b3e15670ce9c56b51a215e2c8a8c892	keep	ingest/readiness	Expose cached ingest readiness and contention diagnostics
+aryasaatvik	02a2e9f728f363cb8a473bfc1a2d60ac62be3e3c	keep	ingest/readiness	Expose cached ingest readiness and contention diagnostics
+aryasaatvik	d9aec4cb1e45cb2a1441f62a869aa8452206ef1b	keep	store/retention-blocking	Bound retention work and defer checkpoints for readers
+aryasaatvik	17c9c7075fa0b1314a4ad4cf5bfe2a0335a1077a	keep	store/retention-blocking	Bound retention work and defer checkpoints for readers
+aryasaatvik	b0b73461e19b45dd78666294f60fcc39c6fdec7d	keep	store/retention-blocking	Bound retention work and defer checkpoints for readers
+aryasaatvik	9ed236aba848e591dfdf4ae20a42e3d2a0b37228	keep	store/retention-blocking	Bound retention work and defer checkpoints for readers
+aryasaatvik	4980d5ad2b0ec4cb3fbf759760e040b6f8f51cf6	keep	store/retention-blocking	Bound retention work and defer checkpoints for readers
+aryasaatvik	ac8dde6d025200e0a0ef5cc83b1afc363ddece13	keep	query/event-loop-blocking	Bound query work and terminate cancelled SQLite readers
+aryasaatvik	22c701b79b543a430f353a59b7044091a9f1d397	keep	query/event-loop-blocking	Bound query work and terminate cancelled SQLite readers
+aryasaatvik	a77d4efa3a7ad019eafbc9a950b217c0d16f9fa1	keep	ingest/shutdown-race	Wait for the worker handshake before closing the writer
+aryasaatvik	61f8bca79f9c02060d4c678ad58e279ea0c4ad5a	keep	store/search-index-repair	Bound span search replacement and legacy mapping repair
+aryasaatvik	893a297f42072e43204e52cf6fca21ba24a42c3f	keep	store/search-index-repair	Bound span search replacement and legacy mapping repair
+aryasaatvik	876376b7539aec1cb154efa665d9e73acb119949	keep	store/search-index-repair	Bound span search replacement and legacy mapping repair
+aryasaatvik	8406402b5321293d3fef3319342cd2afa824edc1	keep	store/eviction-order	Evict the oldest telemetry first under size pressure
+aryasaatvik	3a9da822223fcc5cb2ec1ca89ef14b7b11ed305b	keep	store/eviction-order	Evict the oldest telemetry first under size pressure
+aryasaatvik	624c3139bd9cbfd9c209c54eafe07776e500102a	keep	store/eviction-order	Evict the oldest telemetry first under size pressure
+aryasaatvik	f756be90a0c0576649c5fafa4b865d2e5a25adf0	keep	query/service-list-scan	List services with an index skip-scan
+aryasaatvik	9dc681312016b4544ee87675bf4471769ed0a4fc	keep	query/service-list-scan	List services with an index skip-scan
+aryasaatvik	d50de2a066a09f5b50249e0a2a9e3368c3a0df7a	keep	query/process-warm	Keep the query process warm on caller aborts
+aryasaatvik	5c5d7beb4981e197d899d456a24b98cd2c855ec8	keep	query/process-warm	Keep the query process warm on caller aborts
+aryasaatvik	88612b3cdfba9942ae4133e252a341dd632b2b56	keep	query/process-warm	Keep the query process warm on caller aborts
+aryasaatvik	561364e815746455f3b70bc2a575b7217488429f	keep	query/facet-cost	Bound log-service and attribute-key facet cost
+aryasaatvik	1ff452fae66cee91ec7a159aa855996a64df867d	keep	query/facet-cost	Bound log-service and attribute-key facet cost
+aryasaatvik	0e92a564f9ad8643cffc57aa67b4a993a6b93795	keep	query/facet-cost	Bound log-service and attribute-key facet cost
+aryasaatvik	237ec7722c1f600da78ac26f6b966771f6b0c36d	keep	query/ai-index	Add a partial index for AI-call span queries
+aryasaatvik	21f7996cd9ab937e5bb3de61e1239a12e5462edb	keep	query/ai-index	Add a partial index for AI-call span queries
+aryasaatvik	0afcd97e2e5ce127a9df7175ca22959595a0c491	keep	query/ai-index	Add a partial index for AI-call span queries
+chiefnoah	b5c0029be0b2aaee823ef8cba8b6f5bbf00bafe3	removed	ingest/worker-lifetime	Keep the ingest worker pool alive for the whole service lifetime
+chiefnoah	57244c97176953362287924bdb747e3b714c497a	keep	query/missing-parent	Persist an empty OTLP parent span id as NULL
+davemooreuws	f404acd0bced036ccbe8c4ba70bf6e9b89b2ce6d	keep	platform/windows	Give processIdentity a real Windows implementation via kernel32 FFI
+endalk200	170809b32592d317e15e5e947606b8acada91cb3	keep	ui/severity-casing	Normalize log severity casing across store queries and web badges
+endalk200	bf426b54a019cf203eca04f46fb871a369c70fcd	keep	ui/detail-layout	Rework web trace/log detail views into an expandable log table and bottom span inspector
+fbehrens	d506917d2c6dcced6645dcb04cd28d867ed0d3f0	keep	deps/effect-upgrade	Bump Effect from 4.0.0-beta.90 to 4.0.1 and migrate to stable module paths
+fbehrens	6ff6de6433ee83352c592e99fb7e65fa17d21c2a	keep	deps/effect-upgrade	Bump Effect 4.0.1 to 4.1.5 and language-service to 0.87.5
+femitubosun	01eb5299f854d0f98e813cdef73d21f1f13a6e6f	removed	daemon/spawn-cwd	Fix daemon spawn to resolve server entry from repo root
+femitubosun	9a79d602a6ddd3676cdb05da2e8a11e1ec7b437c	keep	ingest/gzip	Accept gzip-compressed OTLP ingest bodies
+hynj	6f00b71a1ddfee6f0e5f168f57696eac216edd98	keep	ingest/diagnostics	Add debug logging across the worker RPC ingest paths
+hynj	97589cbbec56478659270ad1b6e64cc30ee3a14e	keep	ui/lan-access	Expose the Vite web dev server on all interfaces
+isaac-renner	c1d5c495954c6b46a6c848fe54968bcaf3c10253	removed	platform/nix	Add flake-based Nix packaging for Home Manager
+julianarchila	3e7f8c65112a96fdc2f4c1530e0644601d48f6f9	keep	query/ai-semconv	Detect AI calls from GenAI semantic convention attributes
+jyecusch	954c8c85c673c99fbaa055efb122ce682454d95e	keep	daemon/identity-locale	Pin LC_ALL=C when reading daemon process identity via ps
+jyecusch	61b78ba2e11f075e83c46d1d87ee2f0e3e42dce4	keep	deps/toolchain-pin	Pin @effect/platform-node-shared to the pinned effect beta
+maxandron	7a24896e2c2768585f348f138033bee7d074f36e	keep	deps/effect-upgrade	Upgrade Effect from 4.0.0-beta.90 to 4.0.5 and migrate off `effect/unstable/*`
+meeladdawood	e3b6995bcc4d03996b89fe45041f656710b9e979	keep	deps/effect-upgrade	Bump Effect from 4.0.0-beta.90 to 4.0.0-rc.112 and fix the API drift
+msutkowski	7f27eaba4bb051c7af1826a8e24cc3da6fac2eac	keep	daemon/port-env	Honor MOTEL_OTEL_PORT/HOST and adopt a running daemon's URL
+msutkowski	56c3d5c4551420a0cb9744993297b28151ab98cc	keep	store/retention-blocking	Survive retention SQLITE_BUSY, bound eviction, shed ingest
+msutkowski	f2258b9766cfcb073699cd18294b4e6dfb2264ca	keep	store/retention-blocking	Move retention into the ingest worker and bound each pass
+msutkowski	c9cef38daec853d3f8ed7a17b755f9432b22d87d	keep	store/search-index-migration	Key search indexes on rowid, migrate once, reopen after reset
+msutkowski	f89d77d77522abdf4097de42f1e56e1d8959c0d6	keep	daemon/wrong-instance-stop	Only stop the daemon registered on our own URL
+msutkowski	3d03f89082f25344989c9a2811d699575647f87e	keep	store/size-eviction	Evict from 95% down to 90% of the size cap
+msutkowski	0e2ed659f70e065631a8ed19824b369716c84175	keep	store/search-index-migration	Rebuild trace summaries in a single transaction
+notkadez	00e107acfa774968603e13abf7011d78c52153f3	removed	deps/effect-upgrade	Port Effect 4.0.0-beta.66 service-tag access
+notkadez	2773e6ee16e744f745d1e6096f9569d69b95cd05	keep	docs	Document the AI text-search key alias and pin it with a test
+notkadez	2d90a5d9a8fad26cade37a26c273ee88d5d772cd	keep	docs	Document the AI text-search key alias and pin it with a test
+notkadez	c1b5b79de5b47217a2ed4e036e4210952daa117e	keep	store/search-index-repair	Repair and version the FTS search indexes
+notkadez	fe7c61092b1fe235d68e87c068989480b978bb1a	keep	store/search-index-repair	Repair and version the FTS search indexes
+notkadez	e7961d435b5b91cb9e0c54dfaf23175f42cb5752	keep	store/attribute-index	Drop the redundant span-attribute (trace_id, span_id) index
+notkadez	fefc531b0f8c42f969f4fea5d406d75d4cb18451	keep	store/attribute-index	Drop the redundant span-attribute (trace_id, span_id) index
+notkadez	54d96264bc66004114cb288e481d0e4c433b3778	keep	store/attribute-index	Drop the redundant log-attribute (log_id) index
+notkadez	288ece960a90143e559037304c61c5db8256defe	keep	store/attribute-index	Drop the redundant log-attribute (log_id) index
+notkadez	a34213fdfb728d6aadab273b5c07840f20aa0896	keep	merge/upstream-sync	Merge origin/main (beta-66) into ai-search-key-alias-main
+notkadez	e93644350fe98da5d8aecc47bfa2c00448cb5ec1	keep	merge/upstream-sync	Merge ai-search-key-alias-main into search-index-repair-main
+notkadez	e84a3e767786ab2b06d7496903633ff8a9ab8d48	keep	merge/upstream-sync	Merge search-index-repair-main into drop-span-attribute-index-main
+notkadez	86b9f47741c6cded6be5b740bf5f0f632e011e14	keep	merge/upstream-sync	Merge drop-span branch into kayden/drop-log-attribute-index-main
+notkadez	9295a9c6c370e9197dff671b4d3db0499f7e2551	keep	merge/upstream-sync	Merge PR #8 (drop log attribute index) onto the fork mainline
+phall1	77a674e6d54b56ed41d4d31fc5623ea8fde1f602	keep	ingest/status-codes	Return typed HTTP statuses on OTLP ingest failures
+phall1	b07e851d707ee0f8b62707dd1b33857a31588375	removed	ingest/protobuf	Decode OTLP protobuf bodies on ingest
+phall1	a300751b97336a53467877fc6f8737e52eb32a6a	removed	deps/effect-upgrade	Support Effect beta 66 service access
+phall1	997eb27c66252e37d9a90c9f3e28b94ea5130d5c	keep	query/ai-semconv	Support OTel GenAI semconv in AI call queries
+phall1	8614cc21332282e29cd5aaae70d863b3193fc19c	keep	ui/clipboard query/log-lookback ui/severity-casing	Fix clipboard, ID-scoped log lookback and severity fallback
+phall1	dbe302d29a189e45afa79c918e3d2b001c02020c	keep	query/span-filters	Add duration filter and sort to span search
+phall1	634e074e370c9c193b7086e202de3a250d4e5397	keep	ingest/gzip	Accept gzip-compressed OTLP bodies
+sms-swe	06663d3955adad5e28758a9bd8f37ffdcbc46386	removed	ingest/protobuf	Accept OTLP protobuf bodies on the ingest endpoints
+stephanschubert	aedc8ee644dca0a65f87aa3077017469fb14e9a9	removed	ui/service-selection	Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service
+tim-smart	ad53592429936f2faa53e1e165d355c8ebaa6475	removed	ingest/worker-lifetime	Recreate the ingest RPC client per acquisition via RcRef
+tim-smart	40973ff29355c5efd84d3261ad8d20ea2576ef23	removed	ingest/worker-lifetime	Hold the ingest worker client in one scoped fiber
+tim-smart	f7ceb6aac160423e6e946bd4db320352ff20dac5	keep	api/surface	Serve CORS headers from the local HTTP server
+tim-smart	6212f7d9b7bb157d61cb752c186a5c3048c52cf8	keep	tooling/formatting	Reformat the whole repo with prettier
+tim-smart	32476c590aad59465da6acdb47ff5d6eee6b0658	keep	ui/service-selection	Select the first service that actually has traces
+tim-smart	535f4e7e30f58f1acd1121ffa834f2113d0cefac	keep	api/surface	Resolve services once in the HTTP API group builder
+tim-smart	3f2f13e4b4ac0cb3cf51c9fc7233929717743fb9	keep	api/surface	Decode query params and errors through HttpApi schemas
+timothy-taylor	fd73df118807a8162bf3ceeaf44069954c021c46	keep	deps/effect-upgrade	Migrate Effect 4.0.0-beta.90 to stable 4.0.1 API surface
+timothy-taylor	8949aa0f690b90a5cb3d93d157ac9c7853786830	keep	deps/effect-upgrade	Bump Effect 4.0.1 to 4.0.5

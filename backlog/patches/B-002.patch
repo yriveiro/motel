@@ -1,0 +1,24 @@
+diff --git a/bun.lock b/bun.lock
+index efa8742..bb81a9b 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -8,6 +8,7 @@
+         "@effect/atom-react": "4.0.0-beta.101",
+         "@effect/opentelemetry": "4.0.0-beta.101",
+         "@effect/platform-bun": "4.0.0-beta.101",
++        "@effect/platform-node-shared": "4.0.0-beta.101",
+         "@opentelemetry/api": "^1.9.0",
+         "@opentelemetry/exporter-logs-otlp-http": "^0.219.0",
+         "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
+diff --git a/package.json b/package.json
+index 548316e..68e4841 100644
+--- a/package.json
++++ b/package.json
+@@ -101,6 +101,7 @@
+     "@effect/atom-react": "4.0.0-beta.101",
+     "@effect/opentelemetry": "4.0.0-beta.101",
+     "@effect/platform-bun": "4.0.0-beta.101",
++    "@effect/platform-node-shared": "4.0.0-beta.101",
+     "@opentelemetry/api": "^1.9.0",
+     "@opentelemetry/exporter-logs-otlp-http": "^0.219.0",
+     "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",

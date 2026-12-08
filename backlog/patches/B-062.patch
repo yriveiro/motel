@@ -1,0 +1,1121 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 463cf53..24fb989 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -97,7 +97,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+ - `src/server.ts` runs the local server without the TUI.
+ - `src/instructions.ts` contains the copied setup instructions for other Effect apps.
+ - `src/services/TelemetryStore.ts` persists traces and logs in SQLite and exposes indexed queries through writer and read-only service identifiers.
+-- `src/services/TelemetryQuery.ts` proxies read-only store calls to `src/services/telemetryQueryWorker.ts`, keeping synchronous Bun SQLite queries off the HTTP event loop.
++- `src/services/TelemetryQuery.ts` schedules read-only store calls through a bounded queue and a disposable subprocess containing `src/services/telemetryQueryWorker.ts`. Deadlines and cancellation terminate that process to release synchronous SQLite readers; the HTTP server and TUI share this architecture.
+ - `src/config.ts` is the source of truth for ports and env-driven OTEL settings.
+ - `web/` is a Vite + React SPA for the browser-based UI (Tailwind CSS, `@effect/atom-react`, `AtomHttpApi`).
+ - `web/src/api.ts` creates the typed `AtomHttpApi.Service` client from `src/httpApi.ts`.
+@@ -147,6 +147,9 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+ - `MOTEL_OTEL_MAX_DB_SIZE_MB`: defaults to `1024` (size-based retention cap)
+ - `MOTEL_OTEL_RETENTION_TRACE_BATCH`: defaults to `100` completed traces per cleanup pass
+ - `MOTEL_OTEL_RETENTION_LOG_BATCH`: defaults to `5000` logs per cleanup pass
++- `MOTEL_OTEL_QUERY_CAPACITY`: defaults to `8` outstanding queries per runtime (maximum `64`)
++- `MOTEL_OTEL_QUERY_DEADLINE_MS`: defaults to `5000` including queue and startup time (maximum `30000`)
++- `MOTEL_OTEL_RETENTION_ROW_BATCH`: defaults to `1000` physical rows per cleanup pass
+ - `MOTEL_OTEL_RETENTION_INTERVAL_SECONDS`: defaults to `10`
+ 
+ ## TUI Keys
+diff --git a/README.md b/README.md
+index 87cba61..7ef3a31 100644
+--- a/README.md
++++ b/README.md
+@@ -174,3 +174,15 @@ Routine checkpoints use PASSIVE and report busy/frame counts in readiness; physi
+ is deferred for held readers. The configured database target and WAL size limit are not hard caps.
+ Existing orphan attributes/FTS entries are repaired with bounded keyset scans; normal ingests
+ maintain reverse FTS mappings for indexed cleanup.
++
++Queries use one readonly subprocess at a time, with FIFO admission capped at eight outstanding
++requests by default (`MOTEL_OTEL_QUERY_CAPACITY`, maximum 64). The five-second deadline includes
++queue and startup time (`MOTEL_OTEL_QUERY_DEADLINE_MS`, maximum 30000). Overload returns HTTP 503
++with `code: "QUERY_OVERLOADED"`; expiry returns 504 with `code: "QUERY_DEADLINE"`; process failure
++returns 503 with `code: "QUERY_UNAVAILABLE"`. Successful response shapes are unchanged.
++
++Cancelling or expiring an executing query terminates its readonly process and waits for exit
++before dispatching the next query. SQLite runs in a thread inside that process so an IPC-owner
++disconnect can also terminate it if the daemon or TUI dies. Ingestion owns a separate worker.
++The HTTP idle timeout exceeds the query deadline by five seconds. TUI refreshes share in-flight
++loads, obsolete selections discard results, and facet values prefetch sequentially for two keys.
+diff --git a/scripts/bench-search-spans.ts b/scripts/bench-search-spans.ts
+index 9e65de8..bdebe84 100644
+--- a/scripts/bench-search-spans.ts
++++ b/scripts/bench-search-spans.ts
+@@ -144,6 +144,7 @@ const runOne = async (loaded: LoadedRuntime): Promise<Sample> => {
+ 		).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+ 	)
+ 
++	if (result.length !== Math.min(traces, 100)) throw new Error(`Expected ${Math.min(traces, 100)} benchmark results, received ${result.length}`)
+ 	return {
+ 		elapsedMs: performance.now() - startedAt,
+ 		resultCount: result.length,
+diff --git a/src/config.ts b/src/config.ts
+index c12954d..3350fd7 100644
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -39,6 +39,8 @@ export const config = {
+ 		traceLookbackMinutes: parsePositiveInt(process.env.MOTEL_OTEL_TRACE_LOOKBACK_MINUTES, 1440),
+ 		traceFetchLimit: parsePositiveInt(process.env.MOTEL_OTEL_TRACE_LIMIT, 100),
+ 		logFetchLimit: parsePositiveInt(process.env.MOTEL_OTEL_LOG_LIMIT, 80),
++		queryCapacity: Math.min(parsePositiveInt(process.env.MOTEL_OTEL_QUERY_CAPACITY, 8), 64),
++		queryDeadlineMs: Math.min(parsePositiveInt(process.env.MOTEL_OTEL_QUERY_DEADLINE_MS, 5_000), 30_000),
+ 		retentionHours: parsePositiveInt(process.env.MOTEL_OTEL_RETENTION_HOURS, 168),
+ 		maxDbSizeMb: parsePositiveInt(process.env.MOTEL_OTEL_MAX_DB_SIZE_MB, 1024),
+ 		retentionTraceBatch: parsePositiveInt(process.env.MOTEL_OTEL_RETENTION_TRACE_BATCH, 100),
+diff --git a/src/httpApi.ts b/src/httpApi.ts
+index a8df31b..a98c941 100644
+--- a/src/httpApi.ts
++++ b/src/httpApi.ts
+@@ -9,6 +9,11 @@ import {
+ import { IngestReadiness } from "./ingestReadiness.js"
+ 
+ const ErrorResponse = Schema.Struct({ error: Schema.String })
++const QueryFailures = [
++	Schema.Struct({ error: Schema.String, code: Schema.Literals(["QUERY_OVERLOADED", "QUERY_UNAVAILABLE"]) }).pipe(HttpApiSchema.status(503)),
++	Schema.Struct({ error: Schema.String, code: Schema.Literal("QUERY_DEADLINE") }).pipe(HttpApiSchema.status(504)),
++] as const
++
+ const Meta = Schema.Struct({
+ 	limit: Schema.Number,
+ 	lookback: Schema.String,
+@@ -99,7 +104,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 					.annotate(OpenApi.Summary, "Ingest OTLP logs")
+ 					.annotate(OpenApi.Description, "Accepts OTLP HTTP log export requests and stores them in the local SQLite telemetry store."),
+ 
+-				HttpApiEndpoint.get("services", "/api/services", { success: ServiceList })
++				HttpApiEndpoint.get("services", "/api/services", { success: ServiceList, error: QueryFailures })
+ 					.annotate(OpenApi.Summary, "List active services")
+ 					.annotate(OpenApi.Description, "Returns service names that have emitted spans or logs within the default lookback window. Use this to discover what services are reporting, then query their traces or logs."),
+ 
+@@ -111,6 +116,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						cursor: CursorParam,
+ 					},
+ 					success: TraceSummaryList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "List recent traces")
+ 					.annotate(OpenApi.Description, "Returns compact trace summaries ordered by start time descending. Use /api/traces/{traceId} for the full span tree. Supports cursor pagination and applies default/max limit and lookback bounds."),
+@@ -135,6 +141,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						cursor: CursorParam,
+ 					},
+ 					success: TraceSummaryList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "Search traces with filters")
+ 					.annotate(OpenApi.Description, "Search compact trace summaries with filters. Use /api/traces/{traceId} for full details. Supports cursor pagination, attr.<key> filters in the query string, and aiText for full-text search across LLM prompt/response content."),
+@@ -151,7 +158,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						limit: LimitParam,
+ 					},
+ 					success: StatList,
+-					error: ErrorResponse,
++					error: [ErrorResponse, ...QueryFailures],
+ 				})
+ 					.annotate(OpenApi.Summary, "Aggregate trace statistics")
+ 					.annotate(OpenApi.Description, "Returns grouped trace aggregates such as count, average duration, p95 duration, or error rate. Supports the same core filters as trace search plus groupBy dimensions like service, operation, status, and attr.<key>."),
+@@ -161,7 +168,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						traceId: Schema.String.pipe(Schema.annotateKey({ description: "Full 32-character hex trace ID" })),
+ 					},
+ 					success: TraceResponse,
+-					error: ErrorResponse,
++					error: [ErrorResponse, ...QueryFailures],
+ 				})
+ 					.annotate(OpenApi.Summary, "Get a single trace")
+ 					.annotate(OpenApi.Description, "Returns the full trace with all spans ordered by parent-child hierarchy. Returns 404 if the trace ID is not found or has expired."),
+@@ -171,7 +178,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						traceId: Schema.String.pipe(Schema.annotateKey({ description: "Full 32-character hex trace ID" })),
+ 					},
+ 					success: HtmlText,
+-					error: ErrorResponse,
++					error: [ErrorResponse, ...QueryFailures],
+ 				})
+ 					.annotate(OpenApi.Summary, "Render a browser trace page")
+ 					.annotate(OpenApi.Description, "Renders a simple HTML waterfall/log view for one trace, suitable for opening from the TUI or browser."),
+@@ -186,6 +193,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						cursor: CursorParam,
+ 					},
+ 					success: LogList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "Get logs for a trace")
+ 					.annotate(OpenApi.Description, "Returns log records correlated with the given trace, across all spans. Ordered by timestamp descending. Supports cursor pagination and bounded lookback/limit defaults."),
+@@ -195,6 +203,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						traceId: Schema.String.pipe(Schema.annotateKey({ description: "Full 32-character hex trace ID" })),
+ 					},
+ 					success: SpanList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "List spans for a trace")
+ 					.annotate(OpenApi.Description, "Returns the flat list of spans for one trace, preserving trace context on each row. Useful for span-level filtering and sorting without traversing the full tree shape."),
+@@ -204,7 +213,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						spanId: Schema.String.pipe(Schema.annotateKey({ description: "Full 16-character hex span ID" })),
+ 					},
+ 					success: SpanResponse,
+-					error: ErrorResponse,
++					error: [ErrorResponse, ...QueryFailures],
+ 				})
+ 					.annotate(OpenApi.Summary, "Get a single span")
+ 					.annotate(OpenApi.Description, "Returns a span by its ID, including the parent trace ID and root operation name for context. Returns 404 if the span is not found."),
+@@ -219,6 +228,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						cursor: CursorParam,
+ 					},
+ 					success: LogList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "Get logs for a span")
+ 					.annotate(OpenApi.Description, "Returns log records correlated with the given span. Ordered by timestamp descending. Supports cursor pagination and bounded lookback/limit defaults."),
+@@ -236,6 +246,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						limit: LimitParam,
+ 					},
+ 					success: PaginatedSpanList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "Search spans directly")
+ 					.annotate(OpenApi.Description, "Search spans directly instead of root traces. Supports service, traceId, operation, parentOperation, status, lookback, limit, attr.<key>=<value> (exact match), and attrContains.<key>=<substring> (case-insensitive substring search inside attribute values) in the query string."),
+@@ -260,6 +271,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						cursor: CursorParam,
+ 					},
+ 					success: LogList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "Search logs")
+ 					.annotate(OpenApi.Description, "Search log records by service, severity, trace/span correlation, or body text (case-insensitive). Supports attr.<key>=<value> (exact match) and attrContains.<key>=<substring> (case-insensitive substring) in the query string. Cursor pagination and bounded lookback/limit defaults. Ordered by timestamp descending."),
+@@ -278,6 +290,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						cursor: CursorParam,
+ 					},
+ 					success: LogList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "Alias for log search")
+ 					.annotate(OpenApi.Description, "Same behavior as GET /api/logs. Exists as an explicit search endpoint for agents and scripts that distinguish list vs search routes."),
+@@ -294,7 +307,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						limit: LimitParam,
+ 					},
+ 					success: StatList,
+-					error: ErrorResponse,
++					error: [ErrorResponse, ...QueryFailures],
+ 				})
+ 					.annotate(OpenApi.Summary, "Aggregate log statistics")
+ 					.annotate(OpenApi.Description, "Returns grouped log counts by fields like severity, service, scope, or attr.<key>. Useful for quickly understanding log distribution before drilling into raw entries."),
+@@ -329,7 +342,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						limit: LimitParam,
+ 					},
+ 					success: FacetList,
+-					error: ErrorResponse,
++					error: [ErrorResponse, ...QueryFailures],
+ 				})
+ 					.annotate(OpenApi.Summary, "Get facet value counts")
+ 					.annotate(OpenApi.Description, "Returns distinct values and their counts for a given field, useful for discovering what data exists before querying. Examples: ?type=logs&field=severity returns log level distribution; ?type=traces&field=attribute_keys&service=opencode lists top span attribute keys; ?type=traces&field=attribute_values&key=ai.model.id lists values seen for that key."),
+@@ -351,6 +364,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						limit: LimitParam,
+ 					},
+ 					success: AiCallList,
++					error: QueryFailures,
+ 				})
+ 					.annotate(OpenApi.Summary, "Search AI calls")
+ 					.annotate(OpenApi.Description, "Search AI SDK calls (streamText, generateText, etc.) with normalized fields. Returns compact summaries with previews — use /api/ai/calls/{spanId} for full prompt/response payloads. Supports filtering by service, session, model, provider, function, operation, status, duration, and free-text search across prompt/response content."),
+@@ -360,7 +374,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						spanId: Schema.String.pipe(Schema.annotateKey({ description: "The span ID of the AI call" })),
+ 					},
+ 					success: AiCallDetailResponse,
+-					error: ErrorResponse,
++					error: [ErrorResponse, ...QueryFailures],
+ 				})
+ 					.annotate(OpenApi.Summary, "Get AI call detail")
+ 					.annotate(OpenApi.Description, "Returns the full detail of a single AI call including complete prompt messages, response text, tool calls with args, token usage, timing, provider metadata, and correlated logs."),
+@@ -386,7 +400,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 						limit: LimitParam,
+ 					},
+ 					success: StatList,
+-					error: ErrorResponse,
++					error: [ErrorResponse, ...QueryFailures],
+ 				})
+ 					.annotate(OpenApi.Summary, "Aggregate AI call statistics")
+ 					.annotate(OpenApi.Description, "Returns grouped statistics for AI calls. Supports grouping by provider, model, functionId, sessionId, or status with aggregations: count, avg_duration, p95_duration, total_input_tokens, total_output_tokens."),
+diff --git a/src/localServer.ts b/src/localServer.ts
+index 6be51ff..7a6aac7 100644
+--- a/src/localServer.ts
++++ b/src/localServer.ts
+@@ -12,6 +12,7 @@ import { AI_LIST, LOG_LIST, LOG_STATS, SPAN_LIST, TRACE_LIST, TRACE_STATS, listM
+ import { MOTEL_SERVICE_ID, MOTEL_VERSION, processIdentity, removeRegistryEntry, writeRegistryEntry } from "./registry.js"
+ import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
+ import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
++import { QueryOverloaded, QueryDeadlineExceeded, QueryUnavailable } from "./services/queryRpc.js"
+ import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
+ import type { LogItem, TraceItem } from "./domain.js"
+ import { lifecycleLabel } from "./ui/format.js"
+@@ -48,14 +49,21 @@ const withRead = <A>(f: (store: TelemetryStoreReadonly["Service"]) => Effect.Eff
+ // Response-building helpers are generic in R so a handler can depend
+ // on AsyncIngest (worker-RPC path) or TelemetryStoreReadonly (query
+ // path) without forcing every handler onto the same service surface.
++const queryErrorResponse = (error: unknown) => {
++	const message = error instanceof Error ? error.message : String(error)
++	if (error instanceof QueryOverloaded) return jsonResponse({ error: message, code: "QUERY_OVERLOADED" }, 503)
++	if (error instanceof QueryDeadlineExceeded) return jsonResponse({ error: message, code: "QUERY_DEADLINE" }, 504)
++	if (error instanceof QueryUnavailable) return jsonResponse({ error: message, code: "QUERY_UNAVAILABLE" }, 503)
++	return jsonResponse({ error: message }, 500)
++}
+ const respondJson = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
+ 	Effect.match(effect, {
+-		onFailure: (error) => jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500),
++		onFailure: queryErrorResponse,
+ 		onSuccess: (value) => jsonResponse(value),
+ 	})
+ const respondRaw = <R>(effect: Effect.Effect<ReturnType<typeof jsonResponse>, unknown, R>) =>
+ 	Effect.match(effect, {
+-		onFailure: (error) => jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500),
++		onFailure: queryErrorResponse,
+ 		onSuccess: (value) => value,
+ 	})
+ 
+@@ -559,13 +567,14 @@ export const ServerLive = HttpRouter.serve(
+ 	// to the spans table as noise.
+ 	Layer.provide(HttpMiddleware.layerTracerDisabledForUrls(["/api/health", "/api/readiness", "/v1/traces", "/v1/logs"])),
+ 	// The telemetry worker owns ingest, migrations, and bounded maintenance.
+-	// The HTTP thread only opens an existing database read-only (or bootstraps
+-	// a brand-new empty one), keeping health independent of writer work.
++	// Readonly subprocesses keep native SQLite calls off the HTTP event loop and
++	// can be terminated on deadline without retiring the ingestion worker.
+ 	Layer.provideMerge(AsyncIngestLive),
+ 	Layer.provideMerge(TelemetryQueryLive),
+ 	Layer.provideMerge(BunHttpServer.layer({
+ 		port: config.otel.port,
+ 		hostname: config.otel.host,
++		idleTimeout: Math.ceil(config.otel.queryDeadlineMs / 1000) + 5,
+ 		reusePort: true,
+ 		routes: {
+ 			"/api/health": () => Response.json(healthPayload()),
+diff --git a/src/queryHttp.test.ts b/src/queryHttp.test.ts
+new file mode 100644
+index 0000000..608e4c2
+--- /dev/null
++++ b/src/queryHttp.test.ts
+@@ -0,0 +1,34 @@
++import { expect, test } from "bun:test"
++import { Effect } from "effect"
++import { mkdtempSync, rmSync } from "node:fs"
++import { tmpdir } from "node:os"
++import { join } from "node:path"
++import { createDaemonManager } from "./daemon.ts"
++
++test("HTTP overload and deadline responses are typed and leave ingestion usable", async () => {
++	const root = mkdtempSync(join(tmpdir(), "motel-query-http-"))
++	const port = 38000 + Math.floor(Math.random() * 1000)
++	const manager = createDaemonManager({ runtimeDir: root, databasePath: join(root, "db.sqlite"), port })
++	const previousCapacity = process.env.MOTEL_OTEL_QUERY_CAPACITY
++	const previousDeadline = process.env.MOTEL_OTEL_QUERY_DEADLINE_MS
++	try {
++		process.env.MOTEL_OTEL_QUERY_CAPACITY = "1"
++		process.env.MOTEL_OTEL_QUERY_DEADLINE_MS = "25"
++		await Effect.runPromise(manager.ensure)
++		const responses = await Promise.all([1, 2].map(async () => {
++			const response = await fetch(`http://127.0.0.1:${port}/api/services`)
++			return { status: response.status, body: await response.json() as { code: string } }
++		}))
++		expect(responses.map((response) => response.status).sort()).toEqual([503, 504])
++		expect(responses.map((response) => response.body.code).sort()).toEqual(["QUERY_DEADLINE", "QUERY_OVERLOADED"])
++		expect((await fetch(`http://127.0.0.1:${port}/v1/logs`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } })).status).toBe(200)
++		expect((await fetch(`http://127.0.0.1:${port}/api/readiness`)).status).toBe(200)
++	} finally {
++		if (previousCapacity === undefined) delete process.env.MOTEL_OTEL_QUERY_CAPACITY
++		else process.env.MOTEL_OTEL_QUERY_CAPACITY = previousCapacity
++		if (previousDeadline === undefined) delete process.env.MOTEL_OTEL_QUERY_DEADLINE_MS
++		else process.env.MOTEL_OTEL_QUERY_DEADLINE_MS = previousDeadline
++		await Effect.runPromise(manager.stop)
++		rmSync(root, { recursive: true, force: true })
++	}
++}, 15000)
+diff --git a/src/runtime.ts b/src/runtime.ts
+index 1fb399c..cb53745 100644
+--- a/src/runtime.ts
++++ b/src/runtime.ts
+@@ -5,7 +5,9 @@ import { SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs"
+ import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base"
+ import { Layer, ManagedRuntime } from "effect"
+ import { config } from "./config.js"
+-import { TelemetryStoreLive, TelemetryStoreReadonlyLive } from "./services/TelemetryStore.js"
++import { TelemetryStoreLive } from "./services/TelemetryStore.js"
++
++import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
+ 
+ const telemetryLayer = NodeSdk.layer(() => ({
+ 	spanProcessor: new SimpleSpanProcessor(
+@@ -31,7 +33,7 @@ const telemetryLayer = NodeSdk.layer(() => ({
+ // TUI-side runtime is readonly — a daemon/worker writer owns the DB
+ // lock while ingests are in flight, and trying to grab the write lock
+ // for schema init on startup causes "database is locked" on bun dev.
+-const QueryRuntimeLive = config.otel.enabled ? Layer.mergeAll(TelemetryStoreReadonlyLive, telemetryLayer) : TelemetryStoreReadonlyLive
++const QueryRuntimeLive = config.otel.enabled ? Layer.mergeAll(TelemetryQueryLive, telemetryLayer) : TelemetryQueryLive
+ 
+ export const queryRuntime = ManagedRuntime.make(QueryRuntimeLive)
+ // `storeRuntime` is the full writer runtime, exposed for the telemetry
+diff --git a/src/services/TelemetryQuery.ts b/src/services/TelemetryQuery.ts
+index d103f9a..da2dfb4 100644
+--- a/src/services/TelemetryQuery.ts
++++ b/src/services/TelemetryQuery.ts
+@@ -1,39 +1,26 @@
+-import * as BunWorker from "@effect/platform-bun/BunWorker"
+-import { Effect, Layer, Scope } from "effect"
+-import * as RpcClient from "effect/unstable/rpc/RpcClient"
+-import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+-import type { WorkerError } from "effect/unstable/workers/WorkerError"
+-import type { RpcClientError } from "effect/unstable/rpc/RpcClientError"
++import { Effect, Layer } from "effect"
++import { config } from "../config.js"
+ import { TelemetryStoreReadonly, type TelemetryStoreReader } from "./TelemetryStore.js"
+-import { QueryRpcs } from "./queryRpc.js"
+-
+-type QueryMethod = keyof TelemetryStoreReader
+-type QueryClient = RpcClient.FromGroup<typeof QueryRpcs, RpcClientError | WorkerError>
+-
+-const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
+-	Layer.provide(RpcSerialization.layerMsgPack),
+-	Layer.provide(BunWorker.layer(() => new Worker(new URL("./telemetryQueryWorker.ts", import.meta.url)))),
+-)
+-
+-const query = <A>(getClient: Effect.Effect<QueryClient, unknown>, method: QueryMethod, args: readonly unknown[] = []) =>
+-	Effect.flatMap(getClient, (client) => client.query({ method, args })).pipe(
+-		Effect.map((result) => result as A),
+-		Effect.mapError((error) => error instanceof Error ? error : new Error(String(error))),
+-	)
++import { QueryScheduler } from "./queryScheduler.js"
++import { QueryError, QueryOverloaded, QueryDeadlineExceeded, QueryUnavailable } from "./queryRpc.js"
+ 
+ export const TelemetryQueryLive = Layer.effect(
+ 	TelemetryStoreReadonly,
+ 	Effect.gen(function*() {
+-		const scope = yield* Scope.Scope
+-		const getClient = yield* Effect.cached(Effect.gen(function*() {
+-			const clientScope = yield* Scope.fork(scope, "sequential")
+-			const protocolContext = yield* Layer.buildWithScope(WorkerProtocol, clientScope)
+-			return yield* RpcClient.make(QueryRpcs).pipe(
+-				Effect.provide(protocolContext),
+-				Effect.provideService(Scope.Scope, clientScope),
+-			)
+-		}))
+-		const run = <A>(method: QueryMethod, args: readonly unknown[] = []) => query<A>(getClient, method, args)
++		const scheduler = yield* Effect.acquireRelease(
++			Effect.sync(() => new QueryScheduler({
++				workerUrl: new URL("./telemetryQueryProcess.ts", import.meta.url),
++				capacity: config.otel.queryCapacity,
++			environment: { ...process.env, MOTEL_OTEL_DB_PATH: config.otel.databasePath },
++				deadlineMs: config.otel.queryDeadlineMs,
++			})),
++			(scheduler) => Effect.promise(() => scheduler.close()),
++		)
++		const run = <A>(method: keyof TelemetryStoreReader, args: readonly unknown[] = []) => Effect.tryPromise({
++			try: (signal) => scheduler.query(method, args, signal) as Promise<A>,
++			catch: (error) => error instanceof QueryError || error instanceof QueryOverloaded || error instanceof QueryDeadlineExceeded || error instanceof QueryUnavailable
++				? error : new QueryUnavailable({ message: String(error) }),
++		})
+ 		return TelemetryStoreReadonly.of({
+ 			listServices: run("listServices"),
+ 			listRecentTraces: (serviceName, options) => run("listRecentTraces", [serviceName, options]),
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index de3c899..9dbb77e 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -784,7 +784,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			try { db.exec(`PRAGMA busy_timeout = 15000;`) } catch { /* ignore */ }
+ 		} // end: if (!opts.readonly) writer init
+ 
+-		if (!opts.readonly) installRetentionSchema(db)
++		if (!opts.readonly) {
++			installRetentionSchema(db)
++			db.exec("CREATE INDEX IF NOT EXISTS idx_spans_roots ON spans(trace_id, start_time_ms) WHERE parent_span_id IS NULL")
++		}
+ 		const hasRetention = db.query("SELECT 1 FROM sqlite_master WHERE name = 'retained_spans'").get() !== null
+ 		const spanSource = hasRetention ? "retained_spans" : "spans"
+ 		const logSource = hasRetention ? "retained_logs" : "logs"
+@@ -1462,75 +1465,60 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 				}
+ 
+ 				const candidateRows = db.query(`
+-					SELECT s.trace_id, s.span_id, s.parent_span_id, s.operation_name, s.start_time_ms
++					SELECT s.trace_id, s.span_id, s.parent_span_id, s.operation_name, s.start_time_ms,
++						(SELECT p.operation_name FROM ${spanSource} p WHERE p.trace_id = s.trace_id AND p.span_id = s.parent_span_id) AS parent_operation_name
+ 					${fromSql}
+ 					WHERE ${clauses.join(" AND ")}
+ 					ORDER BY s.start_time_ms DESC
+ 					LIMIT ?
+-				`).all(...joinParams, ...params, candidateLimit) as Array<{ trace_id: string; span_id: string; parent_span_id: string | null; operation_name: string; start_time_ms: number }>
+-
+-				const traceIds = [...new Set(candidateRows.map((row) => row.trace_id))]
+-				if (traceIds.length === 0) return [] as readonly SpanItem[]
++				`).all(...joinParams, ...params, candidateLimit) as Array<{ trace_id: string; span_id: string; parent_span_id: string | null; operation_name: string; start_time_ms: number; parent_operation_name: string | null }>
+ 
++				// Keep the public Unicode substring matching and candidate-window semantics.
++				// Parent metadata is an indexed point lookup, not whole-trace hydration.
++				const parentOperationNeedle = input.parentOperation?.toLowerCase() ?? null
++				const filteredLite = candidateRows.filter((row) => !parentOperationNeedle || row.parent_operation_name?.toLowerCase().includes(parentOperationNeedle)).slice(0, limit)
++				if (filteredLite.length === 0) return [] as readonly SpanItem[]
+ 				const keyOf = (traceId: string, spanId: string) => `${traceId}:${spanId}`
+-				const spanContextById = new Map<string, { readonly parentSpanId: string | null; readonly operationName: string }>()
+-
+-				// Bulk-prefetch parent metadata for every span in every trace
+-				// touched by the candidate set. One indexed scan per trace_id
+-				// is much cheaper than a per-span lookup loop while computing
+-				// depth, and we get the trace-root lookup in the same pass.
+-				const placeholders = traceIds.map(() => "?").join(", ")
+-				const allSpanRows = db.query(`
+-					SELECT trace_id, span_id, parent_span_id, operation_name, start_time_ms
+-					FROM ${spanSource}
+-					WHERE trace_id IN (${placeholders})
+-				`).all(...traceIds) as Array<{ trace_id: string; span_id: string; parent_span_id: string | null; operation_name: string; start_time_ms: number }>
+-
+-				const rootOperationByTraceId = new Map<string, { operationName: string; startTimeMs: number }>()
+-				for (const row of allSpanRows) {
+-					spanContextById.set(keyOf(row.trace_id, row.span_id), {
+-						parentSpanId: row.parent_span_id,
+-						operationName: row.operation_name,
+-					})
+-					if (row.parent_span_id === null) {
+-						const existing = rootOperationByTraceId.get(row.trace_id)
+-						if (!existing || row.start_time_ms < existing.startTimeMs) {
+-							rootOperationByTraceId.set(row.trace_id, { operationName: row.operation_name, startTimeMs: row.start_time_ms })
+-						}
+-					}
+-				}
+-
++				const anchorValues = filteredLite.map(() => "(?, ?)").join(", ")
++				// UNION deduplicates cycles. Only ancestors of returned spans are loaded;
++				// unrelated siblings and their large metadata never enter this traversal.
++				const ancestors = db.query(`
++					WITH RECURSIVE ancestors(trace_id, span_id, parent_span_id, operation_name) AS (
++						SELECT trace_id, span_id, parent_span_id, operation_name FROM ${spanSource}
++						WHERE (trace_id, span_id) IN (VALUES ${anchorValues})
++						UNION
++						SELECT s.trace_id, s.span_id, s.parent_span_id, s.operation_name
++						FROM ${spanSource} s JOIN ancestors a ON s.trace_id = a.trace_id AND s.span_id = a.parent_span_id
++					) SELECT * FROM ancestors
++				`).all(...filteredLite.flatMap((row) => [row.trace_id, row.span_id])) as Array<{ trace_id: string; span_id: string; parent_span_id: string | null; operation_name: string }>
++				const spanContextById = new Map(ancestors.map((row) => [keyOf(row.trace_id, row.span_id), { parentSpanId: row.parent_span_id, operationName: row.operation_name }]))
+ 				const getSpanContext = (traceId: string, spanId: string) => spanContextById.get(keyOf(traceId, spanId)) ?? null
+-
+-				const depthById = new Map<string, number>()
+-				const getDepth = (traceId: string, spanId: string, visiting = new Set<string>()): number => {
+-					const key = keyOf(traceId, spanId)
+-					const cached = depthById.get(key)
+-					if (cached !== undefined) return cached
+-					if (visiting.has(key)) return 0
+-					visiting.add(key)
+-					const context = getSpanContext(traceId, spanId)
+-					const depth = context?.parentSpanId ? getDepth(traceId, context.parentSpanId, visiting) + 1 : 0
+-					depthById.set(key, depth)
+-					return depth
++				const rootOperationByTraceId = new Map<string, { operationName: string }>()
++				for (const traceId of new Set(filteredLite.map((row) => row.trace_id))) {
++					const root = db.query(`SELECT operation_name FROM ${spanSource} WHERE trace_id = ? AND parent_span_id IS NULL ORDER BY start_time_ms LIMIT 1`).get(traceId) as { operation_name: string } | null
++					if (root) rootOperationByTraceId.set(traceId, { operationName: root.operation_name })
+ 				}
+-
+-				// Apply parentOperation post-filter on the lite candidate set
+-				// (cheap — string compare against cached parent op) and then
+-				// slice down to the final result size before parsing any JSON.
+-				const parentOperationNeedle = input.parentOperation?.toLowerCase() ?? null
+-				const filteredLite: typeof candidateRows = []
+-				for (const row of candidateRows) {
+-					if (parentOperationNeedle) {
+-						const parent = row.parent_span_id ? getSpanContext(row.trace_id, row.parent_span_id) : null
+-						if (!parent?.operationName.toLowerCase().includes(parentOperationNeedle)) continue
++				const depthById = new Map<string, number>()
++				const getDepth = (traceId: string, spanId: string): number => {
++					const path: string[] = []
++					const visiting = new Set<string>()
++					let current: string | null = spanId
++					let depth = 0
++					while (current) {
++						const key = keyOf(traceId, current)
++						const cached = depthById.get(key)
++						if (cached !== undefined) { depth = cached; break }
++						if (visiting.has(key)) break
++						const context = getSpanContext(traceId, current)
++						if (!context?.parentSpanId) { depthById.set(key, 0); break }
++						visiting.add(key)
++						path.push(key)
++						current = context.parentSpanId
+ 					}
+-					filteredLite.push(row)
+-					if (filteredLite.length >= limit) break
++					for (const key of path.reverse()) depthById.set(key, ++depth)
++					return depthById.get(keyOf(traceId, spanId)) ?? 0
+ 				}
+ 
+-				if (filteredLite.length === 0) return [] as readonly SpanItem[]
+-
+ 				// Hydrate only the kept rows: one batched fetch of the full
+ 				// SpanRow (with resource_json / attributes_json / events_json)
+ 				// using SQLite's row-value `IN` syntax, then parseSpanRow per
+diff --git a/src/services/queryRpc.ts b/src/services/queryRpc.ts
+index b818c1d..4d25466 100644
+--- a/src/services/queryRpc.ts
++++ b/src/services/queryRpc.ts
+@@ -1,15 +1,15 @@
+ import { Schema } from "effect"
+-import * as Rpc from "effect/unstable/rpc/Rpc"
+-import * as RpcGroup from "effect/unstable/rpc/RpcGroup"
+ 
+-export class QueryError extends Schema.TaggedError<QueryError>()("QueryError", {
+-	message: Schema.String,
+-}) {}
++export class QueryError extends Schema.TaggedError<QueryError>()("QueryError", { message: Schema.String }) {}
++export class QueryOverloaded extends Schema.TaggedError<QueryOverloaded>()("QueryOverloaded", { message: Schema.String }) {}
++export class QueryDeadlineExceeded extends Schema.TaggedError<QueryDeadlineExceeded>()("QueryDeadlineExceeded", { message: Schema.String }) {}
++export class QueryUnavailable extends Schema.TaggedError<QueryUnavailable>()("QueryUnavailable", { message: Schema.String }) {}
+ 
+-export const QueryRpcs = RpcGroup.make(
+-	Rpc.make("query", {
+-		payload: { method: Schema.String, args: Schema.Array(Schema.Unknown) },
+-		success: Schema.Any,
+-		error: QueryError,
+-	}),
+-)
++export const QueryRequest = Schema.Struct({ id: Schema.Int, method: Schema.String, args: Schema.Array(Schema.Unknown) })
++export const QueryReply = Schema.TaggedUnion({
++	ready: {},
++	result: { id: Schema.Int, value: Schema.Unknown },
++	error: { id: Schema.Int, message: Schema.String },
++})
++export type QueryRequest = typeof QueryRequest.Type
++export type QueryReply = typeof QueryReply.Type
+diff --git a/src/services/queryScheduler.test.ts b/src/services/queryScheduler.test.ts
+new file mode 100644
+index 0000000..8f3f1e3
+--- /dev/null
++++ b/src/services/queryScheduler.test.ts
+@@ -0,0 +1,102 @@
++import { Database } from "bun:sqlite"
++import { expect, test } from "bun:test"
++import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
++import { tmpdir } from "node:os"
++import { join } from "node:path"
++import { pathToFileURL } from "node:url"
++import { QueryScheduler } from "./queryScheduler.ts"
++import { QueryDeadlineExceeded, QueryOverloaded, QueryUnavailable } from "./queryRpc.ts"
++import { checkpointPassive } from "./retention.ts"
++
++const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
++const fixture = (capacity = 2, deadlineMs = 800) => {
++	const root = mkdtempSync(join(tmpdir(), "motel-query-cancel-"))
++	const path = join(root, "db.sqlite")
++	const events = join(root, "events")
++	writeFileSync(events, "")
++	const db = new Database(path)
++	db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(1); PRAGMA wal_checkpoint(PASSIVE)")
++	const worker = join(root, "readonly worker.ts")
++	writeFileSync(worker, `
++import { Database } from "bun:sqlite"
++import { appendFileSync } from "node:fs"
++const db = new Database(${JSON.stringify(path)}, { readonly: true })
++process.on("message", request => {
++ appendFileSync(${JSON.stringify(events)}, request.method + "\\n")
++ if (request.method === "slow") {
++  db.exec("BEGIN")
++  db.query("SELECT * FROM t").all()
++  appendFileSync(${JSON.stringify(events)}, "reader-held\\n")
++  db.query("WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n").get()
++ }
++ process.send({_tag:"result", id:request.id, value:db.query("SELECT count(*) AS n FROM t").get()})
++})
++process.send({_tag:"ready"})
++`)
++	const scheduler = new QueryScheduler({ workerUrl: pathToFileURL(worker), capacity, deadlineMs })
++	const held = async () => {
++		for (let i = 0; i < 100 && !readFileSync(events, "utf8").includes("reader-held"); i++) await sleep(5)
++		expect(readFileSync(events, "utf8")).toContain("reader-held")
++	}
++	return { scheduler, db, held, events: () => readFileSync(events, "utf8"), close: async () => { await scheduler.close(); db.close(); rmSync(root, { recursive: true, force: true }) } }
++}
++
++test("deadline stops executing SQLite, releases its reader, and allows the next useful query", async () => {
++	const f = fixture()
++	try {
++		const slow = f.scheduler.query("slow", [], new AbortController().signal).catch((error) => error)
++		await f.held()
++		f.db.exec("INSERT INTO t VALUES(2)")
++		expect(checkpointPassive(f.db).deferred).toBe(true)
++		await sleep(200)
++		const next = f.scheduler.query("short", [], new AbortController().signal)
++		await expect(f.scheduler.query("overflow", [], new AbortController().signal)).rejects.toBeInstanceOf(QueryOverloaded)
++		expect(await slow).toBeInstanceOf(QueryDeadlineExceeded)
++		expect(checkpointPassive(f.db).deferred).toBe(false)
++		expect(await next).toEqual({ n: 2 })
++		expect(f.events()).not.toContain("overflow")
++	} finally { await f.close() }
++}, 5000)
++
++test("cancelling queued work prevents dispatch without interrupting the current reader", async () => {
++	const f = fixture()
++	try {
++		const active = new AbortController()
++		const slow = f.scheduler.query("slow", [], active.signal).catch((error) => error)
++		await f.held()
++		const queued = new AbortController()
++		const obsolete = f.scheduler.query("obsolete", [], queued.signal).catch((error) => error)
++		queued.abort()
++		expect(await obsolete).toBeInstanceOf(QueryUnavailable)
++		f.db.exec("INSERT INTO t VALUES(2)")
++		expect(checkpointPassive(f.db).deferred).toBe(true)
++		active.abort()
++		expect(await slow).toBeInstanceOf(QueryUnavailable)
++		expect(checkpointPassive(f.db).deferred).toBe(false)
++		expect(await f.scheduler.query("short", [], new AbortController().signal)).toEqual({ n: 2 })
++		expect(f.events()).not.toContain("obsolete")
++	} finally { await f.close() }
++}, 5000)
++
++test("expired queued requests are removed before a replacement process can dispatch them", async () => {
++	const f = fixture(4, 400)
++	try {
++		const queries = ["slow", "expired-one", "expired-two", "expired-three"].map((method) => f.scheduler.query(method, [], new AbortController().signal).catch((error) => error))
++		const results = await Promise.all(queries)
++		for (const result of results) expect(result).toBeInstanceOf(QueryDeadlineExceeded)
++		expect(f.events()).not.toContain("expired-")
++		expect(await f.scheduler.query("short", [], new AbortController().signal)).toEqual({ n: 1 })
++	} finally { await f.close() }
++}, 5000)
++
++
++test("query processes receive the explicit runtime environment", async () => {
++	const root = mkdtempSync(join(tmpdir(), "motel-query-env-"))
++	const worker = join(root, "environment.ts")
++	writeFileSync(worker, `process.on("message", request => process.send({_tag:"result", id:request.id, value:process.env.MOTEL_OTEL_DB_PATH})); process.send({_tag:"ready"})`)
++	const databasePath = join(root, "isolated.sqlite")
++	const scheduler = new QueryScheduler({ workerUrl: pathToFileURL(worker), capacity: 1, deadlineMs: 2000, environment: { ...process.env, MOTEL_OTEL_DB_PATH: databasePath } })
++	try {
++		expect(await scheduler.query("path", [], new AbortController().signal)).toBe(databasePath)
++	} finally { await scheduler.close(); rmSync(root, { recursive: true, force: true }) }
++})
+diff --git a/src/services/queryScheduler.ts b/src/services/queryScheduler.ts
+new file mode 100644
+index 0000000..9c8ff02
+--- /dev/null
++++ b/src/services/queryScheduler.ts
+@@ -0,0 +1,157 @@
++import { fileURLToPath } from "node:url"
++import { Schema } from "effect"
++import { QueryDeadlineExceeded, QueryError, QueryOverloaded, QueryReply, QueryUnavailable, type QueryRequest } from "./queryRpc.js"
++
++type Pending = {
++	readonly request: QueryRequest
++	readonly resolve: (value: unknown) => void
++	readonly reject: (error: Error) => void
++	readonly signal: AbortSignal
++	timer?: ReturnType<typeof setTimeout>
++	onAbort?: () => void
++	cancelled?: Error
++	generation?: QueryProcess
++}
++
++/** One readonly process. SIGKILL is required to interrupt synchronous SQLite native code. */
++class QueryProcess {
++	readonly child: ReturnType<typeof Bun.spawn>
++	readonly ready: Promise<void>
++	closed = false
++	private stopping?: Promise<void>
++	private call?: { id: number; resolve: (value: unknown) => void; reject: (error: Error) => void }
++
++	constructor(workerUrl: URL, environment: NodeJS.ProcessEnv) {
++		const ready = Promise.withResolvers<void>()
++		this.ready = ready.promise
++		// A process may exit between requests; keep its bootstrap rejection observed.
++		void this.ready.catch(() => {})
++		this.child = Bun.spawn([process.execPath, fileURLToPath(workerUrl)], {
++			stdin: "ignore", stdout: "ignore", stderr: "inherit",
++			env: environment,
++			serialization: "advanced",
++			ipc: (data: unknown) => {
++				let reply: QueryReply
++				try { reply = Schema.decodeUnknownSync(QueryReply)(data) }
++				catch {
++					ready.reject(new QueryUnavailable({ message: "Invalid reply from query process" }))
++					void this.stop()
++					return
++				}
++				if (this.closed) return
++				if (reply._tag === "ready") { ready.resolve(); return }
++				if (this.call?.id !== reply.id) return
++				const call = this.call
++				this.call = undefined
++				if (reply._tag === "result") call.resolve(reply.value)
++				else call.reject(new QueryError({ message: reply.message }))
++			},
++			onExit: () => {
++				this.closed = true
++				const error = new QueryUnavailable({ message: "Readonly query process exited" })
++				ready.reject(error)
++				this.call?.reject(error)
++				this.call = undefined
++			},
++		})
++	}
++
++	request(request: QueryRequest) {
++		return new Promise<unknown>((resolve, reject) => {
++			if (this.closed) { reject(new QueryUnavailable({ message: "Readonly query process is closed" })); return }
++			this.call = { id: request.id, resolve, reject }
++			try { this.child.send(request) }
++			catch (error) { this.call = undefined; reject(new QueryUnavailable({ message: String(error) })) }
++		})
++	}
++
++	stop(): Promise<void> {
++		return this.stopping ??= (async () => {
++			this.closed = true
++			this.child.kill("SIGKILL")
++			await this.child.exited
++		})()
++	}
++}
++
++/** FIFO admission includes startup and queue time in each request's deadline. */
++export class QueryScheduler {
++	private readonly queued: Pending[] = []
++	private readonly outstanding = new Set<Pending>()
++	private active?: Pending
++	private generation?: QueryProcess
++	private nextId = 0
++	private closed = false
++
++	constructor(private readonly options: { workerUrl: URL; capacity: number; deadlineMs: number; environment?: NodeJS.ProcessEnv }) {}
++
++	query(method: string, args: readonly unknown[], signal: AbortSignal): Promise<unknown> {
++		if (this.closed) return Promise.reject(new QueryUnavailable({ message: "Query scheduler is closed" }))
++		if (signal.aborted) return Promise.reject(new QueryUnavailable({ message: "Query cancelled before admission" }))
++		if (this.outstanding.size >= this.options.capacity) return Promise.reject(new QueryOverloaded({ message: "Readonly query capacity is exhausted; retry later" }))
++		return new Promise((resolve, reject) => {
++			const entry: Pending = { request: { id: ++this.nextId, method, args }, resolve, reject, signal }
++			entry.onAbort = () => this.cancel(entry, new QueryUnavailable({ message: "Query cancelled by caller" }))
++			entry.timer = setTimeout(() => this.cancel(entry, new QueryDeadlineExceeded({ message: `Query exceeded its ${this.options.deadlineMs} ms budget` })), this.options.deadlineMs)
++			signal.addEventListener("abort", entry.onAbort, { once: true })
++			this.outstanding.add(entry)
++			this.queued.push(entry)
++			this.pump()
++		})
++	}
++
++	private finish(entry: Pending) {
++		clearTimeout(entry.timer)
++		if (entry.onAbort) entry.signal.removeEventListener("abort", entry.onAbort)
++		this.outstanding.delete(entry)
++	}
++
++	private cancel(entry: Pending, error: Error) {
++		if (!this.outstanding.has(entry) || entry.cancelled) return
++		entry.cancelled = error
++		if (this.active === entry) {
++			// Do not release admission or report a deadline until the OS has closed the
++			// process, including its SQLite connection and any retained WAL snapshot.
++			void entry.generation?.stop()
++		} else {
++			const index = this.queued.indexOf(entry)
++			if (index !== -1) this.queued.splice(index, 1)
++			this.finish(entry)
++			entry.reject(error)
++		}
++	}
++
++	private pump() {
++		if (this.active || this.closed) return
++		const entry = this.queued.shift()
++		if (!entry) return
++		this.active = entry
++		void this.execute(entry)
++	}
++
++	private async execute(entry: Pending) {
++		try {
++			const generation = this.generation && !this.generation.closed ? this.generation : new QueryProcess(this.options.workerUrl, this.options.environment ?? { ...process.env })
++			this.generation = generation
++			entry.generation = generation
++			await generation.ready
++			if (entry.cancelled) throw entry.cancelled
++			const value = await generation.request(entry.request)
++			if (entry.cancelled) throw entry.cancelled
++			entry.resolve(value)
++		} catch (error) {
++			if (entry.cancelled) await entry.generation?.stop()
++			entry.reject(entry.cancelled ?? (error instanceof Error ? error : new QueryUnavailable({ message: String(error) })))
++		} finally {
++			this.finish(entry)
++			this.active = undefined
++			this.pump()
++		}
++	}
++
++	async close() {
++		this.closed = true
++		for (const entry of [...this.outstanding]) this.cancel(entry, new QueryUnavailable({ message: "Query scheduler is closing" }))
++		await this.generation?.stop()
++	}
++}
+diff --git a/src/services/telemetryQueryProcess.ts b/src/services/telemetryQueryProcess.ts
+new file mode 100644
+index 0000000..fc6501a
+--- /dev/null
++++ b/src/services/telemetryQueryProcess.ts
+@@ -0,0 +1,10 @@
++// Keep the IPC owner outside SQLite's native call stack. If the daemon/TUI exits
++// unexpectedly, disconnect can terminate this process even while its thread is
++// executing a long SQLite query. A worker thread alone cannot interrupt that call.
++const worker = new Worker(new URL("./telemetryQueryWorker.ts", import.meta.url))
++worker.addEventListener("message", ({ data }) => process.send?.(data))
++worker.addEventListener("error", () => process.exit(1))
++worker.addEventListener("close", () => process.exit(1))
++process.on("message", (message) => worker.postMessage(message))
++process.on("disconnect", () => process.exit(0))
++process.on("SIGTERM", () => process.exit(0))
+diff --git a/src/services/telemetryQueryWorker.ts b/src/services/telemetryQueryWorker.ts
+index a179101..64782f2 100644
+--- a/src/services/telemetryQueryWorker.ts
++++ b/src/services/telemetryQueryWorker.ts
+@@ -1,32 +1,31 @@
+ import { BunRuntime } from "@effect/platform-bun"
+-import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
+-import { Effect, Layer } from "effect"
+-import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+-import * as RpcServer from "effect/unstable/rpc/RpcServer"
++import { Effect, Schema } from "effect"
+ import { TelemetryStoreQueryWorkerLive, TelemetryStoreReadonly, type TelemetryStoreReader } from "./TelemetryStore.js"
+-import { QueryError, QueryRpcs } from "./queryRpc.js"
++import { QueryRequest, type QueryReply } from "./queryRpc.js"
+ 
+-type QueryMethod = keyof TelemetryStoreReader
++const send = (reply: QueryReply) => postMessage(reply)
+ 
+-const QueryHandlers = QueryRpcs.toLayer(Effect.gen(function*() {
++// This thread owns only a readonly SQLite connection. Its enclosing process is
++// retired on query deadlines; the ingestion worker is never part of that process.
++Effect.scoped(Effect.gen(function*() {
+ 	const store = yield* TelemetryStoreReadonly
+-	return {
+-		query: ({ method, args }) => {
+-			const member = Reflect.get(store, method as QueryMethod) as unknown
+-			const result = typeof member === "function" ? Reflect.apply(member, store, args) : member
+-			return (result as Effect.Effect<unknown, Error>).pipe(
+-				Effect.mapError((error) => new QueryError({ message: String(error) })),
+-			)
+-		},
++	let busy = false
++	const receive = ({ data }: MessageEvent<unknown>) => {
++		const request = Schema.decodeUnknownSync(QueryRequest)(data)
++		if (!Object.hasOwn(store, request.method) || busy) {
++			send({ _tag: "error", id: request.id, message: "Invalid or concurrent query request" })
++			return
++		}
++		busy = true
++		const member = store[request.method as keyof TelemetryStoreReader]
++		const result = typeof member === "function" ? Reflect.apply(member, store, request.args) : member
++		void Effect.runPromise(result as Effect.Effect<unknown, Error>).then(
++			(value) => { busy = false; send({ _tag: "result", id: request.id, value }) },
++			(error) => { busy = false; send({ _tag: "error", id: request.id, message: String(error) }) },
++		)
+ 	}
+-}))
+-
+-const WorkerLive = RpcServer.layer(QueryRpcs).pipe(
+-	Layer.provide(QueryHandlers),
+-	Layer.provide(TelemetryStoreQueryWorkerLive),
+-	Layer.provide(RpcServer.layerProtocolWorkerRunner),
+-	Layer.provide(RpcSerialization.layerMsgPack),
+-	Layer.provide(BunWorkerRunner.layer),
+-)
+-
+-Layer.launch(WorkerLive).pipe(BunRuntime.runMain)
++	addEventListener("message", receive)
++	yield* Effect.addFinalizer(() => Effect.sync(() => removeEventListener("message", receive)))
++	send({ _tag: "ready" })
++	return yield* Effect.never
++})).pipe(Effect.provide(TelemetryStoreQueryWorkerLive), BunRuntime.runMain)
+diff --git a/src/ui/app/useTraceScreenData.ts b/src/ui/app/useTraceScreenData.ts
+index f0e8dfc..7c0cf2f 100644
+--- a/src/ui/app/useTraceScreenData.ts
++++ b/src/ui/app/useTraceScreenData.ts
+@@ -146,7 +146,6 @@ export const useTraceScreenData = () => {
+ 	}, [parsedFilter.aiText])
+ 
+ 	const selectedTraceRef = useRef<string | null>(null)
+-	const cacheEpochRef = useRef(0)
+ 	const traceDetailCacheRef = useRef(new Map<string, { data: TraceItem | null; fetchedAt: Date }>())
+ 	const traceLogCacheRef = useRef(new Map<string, { data: readonly LogItem[]; fetchedAt: Date }>())
+ 	const serviceLogCacheRef = useRef(new Map<string, { data: readonly LogItem[]; fetchedAt: Date }>())
+@@ -164,12 +163,9 @@ export const useTraceScreenData = () => {
+ 	}, [autoRefresh, setRefreshNonce])
+ 
+ 	useEffect(() => {
+-		cacheEpochRef.current += 1
+ 		traceDetailCacheRef.current.clear()
+ 		traceLogCacheRef.current.clear()
+ 		serviceLogCacheRef.current.clear()
+-		traceDetailInflightRef.current.clear()
+-		traceLogInflightRef.current.clear()
+ 		invalidateAiCallDetailCache()
+ 	}, [refreshNonce])
+ 
+@@ -181,13 +177,15 @@ export const useTraceScreenData = () => {
+ 	// actually opens the picker.
+ 	useEffect(() => {
+ 		if (!selectedTraceService) return
+-		void ensureTraceAttributeKeys(selectedTraceService)
+-			.then((entry) => Promise.allSettled(
+-				entry.data
+-					.slice(0, 6)
+-					.map((row) => ensureTraceAttributeValues(selectedTraceService, row.value)),
+-			))
+-			.catch(() => {})
++		let cancelled = false
++		void (async () => {
++			const entry = await ensureTraceAttributeKeys(selectedTraceService)
++			for (const row of entry.data.slice(0, 2)) {
++				if (cancelled) return
++				await ensureTraceAttributeValues(selectedTraceService, row.value)
++			}
++		})().catch(() => {})
++		return () => { cancelled = true }
+ 	}, [selectedTraceService])
+ 
+ 	useEffect(() => {
+@@ -278,10 +276,8 @@ export const useTraceScreenData = () => {
+ 			return existing
+ 		}
+ 
+-		const epoch = cacheEpochRef.current
+ 		const request = loadTraceDetail(traceId)
+ 			.then((trace) => {
+-				if (cacheEpochRef.current !== epoch) return { error: null }
+ 				const fetchedAt = new Date()
+ 				traceDetailCacheRef.current.set(traceId, { data: trace, fetchedAt })
+ 				if (hydrateSelection && selectedTraceRef.current === traceId) {
+@@ -291,7 +287,7 @@ export const useTraceScreenData = () => {
+ 			})
+ 			.catch((error) => {
+ 				const message = error instanceof Error ? error.message : String(error)
+-				if (cacheEpochRef.current === epoch && hydrateSelection && selectedTraceRef.current === traceId) {
++				if (hydrateSelection && selectedTraceRef.current === traceId) {
+ 					setTraceDetailState({ status: "error", traceId, data: null, error: message, fetchedAt: null })
+ 				}
+ 				return { error: message }
+@@ -331,10 +327,8 @@ export const useTraceScreenData = () => {
+ 			return existing
+ 		}
+ 
+-		const epoch = cacheEpochRef.current
+ 		const request = loadTraceLogs(traceId)
+ 			.then((logs) => {
+-				if (cacheEpochRef.current !== epoch) return { error: null }
+ 				const fetchedAt = new Date()
+ 				traceLogCacheRef.current.set(traceId, { data: logs, fetchedAt })
+ 				if (hydrateSelection && selectedTraceRef.current === traceId) {
+@@ -344,7 +338,7 @@ export const useTraceScreenData = () => {
+ 			})
+ 			.catch((error) => {
+ 				const message = error instanceof Error ? error.message : String(error)
+-				if (cacheEpochRef.current === epoch && hydrateSelection && selectedTraceRef.current === traceId) {
++				if (hydrateSelection && selectedTraceRef.current === traceId) {
+ 					setLogState({ status: "error", traceId, data: [], error: message, fetchedAt: null })
+ 				}
+ 				return { error: message }
+diff --git a/src/ui/cachedLoader.test.ts b/src/ui/cachedLoader.test.ts
+index 1535f50..3841e7d 100644
+--- a/src/ui/cachedLoader.test.ts
++++ b/src/ui/cachedLoader.test.ts
+@@ -21,3 +21,23 @@ describe("makeCachedLoader", () => {
+ 		expect(loader.get("key")).toBe(2)
+ 	})
+ })
++
++it("refresh and invalidation coalesce an in-flight request without stale cleanup deleting its successor", async () => {
++	let resolve: (value: number) => void = () => {}
++	let loads = 0
++	const loader = makeCachedLoader<string, number>({ load: () => { loads++; return new Promise((done) => { resolve = done }) } })
++	const first = loader.ensure("key")
++	loader.invalidate()
++	expect(loader.refresh("key")).toBe(first)
++	expect(loader.ensure("key")).toBe(first)
++	expect(loads).toBe(1)
++	resolve(1)
++	expect(await first).toBe(1)
++	expect(loader.get("key")).toBe(1)
++	const second = loader.refresh("key")
++	expect(loads).toBe(2)
++	expect(loader.refresh("key")).toBe(second)
++	resolve(2)
++	await second
++	expect(loader.get("key")).toBe(2)
++})
+diff --git a/src/ui/cachedLoader.ts b/src/ui/cachedLoader.ts
+index a5dc72f..c707b98 100644
+--- a/src/ui/cachedLoader.ts
++++ b/src/ui/cachedLoader.ts
+@@ -12,7 +12,7 @@ export interface CachedLoader<K, V> {
+ 	readonly ensure: (key: K) => Promise<V>
+ 	/** Loads the latest value while deduplicating any load already running for this key. */
+ 	readonly refresh: (key: K) => Promise<V>
+-	/** Drops every cached value and aborts dedup tracking for in-flight loads. */
++	/** Drops cached values while preserving in-flight deduplication; refresh joins the current load. */
+ 	readonly invalidate: () => void
+ }
+ 
+@@ -53,7 +53,6 @@ export const makeCachedLoader = <K, V>(opts: CachedLoaderOptions<K, V>): CachedL
+ 
+ 	const invalidate = () => {
+ 		cache.clear()
+-		inflight.clear()
+ 	}
+ 
+ 	return { get, ensure, refresh, invalidate }
+diff --git a/src/ui/loaders.ts b/src/ui/loaders.ts
+index 857f0d0..d867f78 100644
+--- a/src/ui/loaders.ts
++++ b/src/ui/loaders.ts
+@@ -4,11 +4,22 @@ import { queryRuntime } from "../runtime.ts"
+ import { TelemetryStoreReadonly } from "../services/TelemetryStore.ts"
+ import { makeCachedLoader } from "./cachedLoader.ts"
+ 
++// Refreshes join matching in-flight work; settled results are not retained here.
++const pendingLoads = new Map<string, Promise<unknown>>()
++const query = <A>(key: readonly unknown[], effect: Effect.Effect<A, Error, TelemetryStoreReadonly>): Promise<A> => {
++	const hash = JSON.stringify(key)
++	const existing = pendingLoads.get(hash)
++	if (existing) return existing as Promise<A>
++	const request = queryRuntime.runPromise(effect).finally(() => pendingLoads.delete(hash))
++	pendingLoads.set(hash, request)
++	return request
++}
++
+ export const loadTraceServices = () =>
+-	queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (service) => service.listServices))
++	query(["services"], Effect.flatMap(TelemetryStoreReadonly, (service) => service.listServices))
+ 
+ export const loadRecentTraceSummaries = (serviceName: string) =>
+-	queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (service) => service.listTraceSummaries(serviceName)))
++	query(["summaries", serviceName], Effect.flatMap(TelemetryStoreReadonly, (service) => service.listTraceSummaries(serviceName)))
+ 
+ /**
+  * Server-side trace summary search. Accepts any combination of:
+@@ -29,7 +40,7 @@ export const loadFilteredTraceSummaries = (
+ 		readonly aiText?: string | null
+ 	},
+ ) =>
+-	queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (service) => service.searchTraceSummaries({
++	query(["summaries", serviceName, options], Effect.flatMap(TelemetryStoreReadonly, (service) => service.searchTraceSummaries({
+ 		serviceName,
+ 		attributeFilters: options.attributeFilters,
+ 		aiText: options.aiText ?? null,
+@@ -92,10 +103,10 @@ export const invalidateFacetCaches = () => {
+ }
+ 
+ export const loadTraceDetail = (traceId: string) =>
+-	queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (service) => service.getTrace(traceId)))
++	query(["trace", traceId], Effect.flatMap(TelemetryStoreReadonly, (service) => service.getTrace(traceId)))
+ 
+ export const loadTraceLogs = (traceId: string) =>
+-	queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (service) => service.listTraceLogs(traceId)))
++	query(["trace-logs", traceId], Effect.flatMap(TelemetryStoreReadonly, (service) => service.listTraceLogs(traceId)))
+ 
+ export const loadServiceLogs = (serviceName: string) =>
+-	queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (service) => service.listRecentLogs(serviceName)))
++	query(["service-logs", serviceName], Effect.flatMap(TelemetryStoreReadonly, (service) => service.listRecentLogs(serviceName)))

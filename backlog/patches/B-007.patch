@@ -1,0 +1,350 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 24fb989..f574409 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -90,7 +90,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+ - `src/ui/useKeyboardNav.ts` centralises the keyboard handlers and
+   cross-pane navigation state transitions.
+ - `src/motel.ts` composes and runs the public Effect command tree; `src/cli.ts` exports typed telemetry query leaves and handlers.
+-- `src/runtime.ts` wires the Effect beta runtime and OTEL trace + log exporters.
++- `src/runtime.ts` wires the Effect runtime and OTEL trace + log exporters.
+ - `src/localServer.ts` starts the local Bun OTLP/query server.
+ - `src/httpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
+ - `src/httpListPolicy.ts` owns pure HTTP list/search parameter decoding, bounds, cursors, and pagination metadata shaping.
+@@ -118,7 +118,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+ ## Effect Observability Guidance
+ - Inspect the target repo’s existing Effect runtime and observability wiring before adding anything new.
+ - Prefer the repo’s existing Effect-native observability APIs if available.
+-- If `effect/unstable/observability` is already the best fit, prefer it over adding `@effect/opentelemetry`.
++- If `effect/observability` is already the best fit, prefer it over adding `@effect/opentelemetry`.
+ - Only add new OpenTelemetry SDK packages when the repo already uses them or they are clearly required.
+ - Merge telemetry into the main runtime once, not per-feature.
+ - Prefer structured log annotations so fields like `sessionID`, `modelID`, `providerID`, and `tool` are queryable.
+diff --git a/bun.lock b/bun.lock
+index b3ba1cc..e07705c 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -5,10 +5,10 @@
+     "": {
+       "name": "motel",
+       "dependencies": {
+-        "@effect/atom-react": "4.0.0-rc.117",
+-        "@effect/opentelemetry": "4.0.0-rc.117",
+-        "@effect/platform-bun": "4.0.0-rc.117",
+-        "@effect/platform-node-shared": "4.0.0-rc.117",
++        "@effect/atom-react": "4.0.0",
++        "@effect/opentelemetry": "4.0.0",
++        "@effect/platform-bun": "4.0.0",
++        "@effect/platform-node-shared": "4.0.0",
+         "@opentelemetry/api": "^1.9.0",
+         "@opentelemetry/exporter-logs-otlp-http": "^0.219.0",
+         "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
+@@ -19,7 +19,7 @@
+         "@opentelemetry/sdk-trace-node": "^2.8.0",
+         "@opentui/core": "0.4.2",
+         "@opentui/react": "0.4.2",
+-        "effect": "4.0.0-rc.117",
++        "effect": "4.0.0",
+         "protobufjs": "7.6.4",
+         "react": "^19.2.7",
+         "scheduler": "^0.27.0",
+@@ -35,10 +35,10 @@
+     "web": {
+       "name": "motel-web",
+       "dependencies": {
+-        "@effect/atom-react": "4.0.0-rc.117",
++        "@effect/atom-react": "4.0.0",
+         "@tailwindcss/vite": "^4.3.1",
+         "@tanstack/react-virtual": "^3.14.3",
+-        "effect": "4.0.0-rc.117",
++        "effect": "4.0.0",
+         "react": "^19.2.7",
+         "react-dom": "^19.2.7",
+         "react-router-dom": "^7.18.0",
+@@ -65,15 +65,15 @@
+ 
+     "@clack/prompts": ["@clack/prompts@1.7.0", "", { "dependencies": { "@clack/core": "1.4.3", "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^1.0.5" } }, "sha512-y7/yvZ2TPAnR9+jnc00klvNNLkJiXFFrQA/hlLCcxA9a2A4zQIOimyFQ9XfwYKiGD1fb5GY8vbKIIgO8d5Tb2A=="],
+ 
+-    "@effect/atom-react": ["@effect/atom-react@4.0.0-rc.117", "", { "peerDependencies": { "effect": "^4.0.0-rc.117", "react": ">=19.0.0 <20.0.0", "scheduler": ">=0.25.0 <0.28.0" } }, "sha512-e6swZzC+2sPY9LfICB1YQBdn6DvnNmS1p4KwppzfHjT9lv+fyDVI9IxymUQ/Oduc58rOV/4jBhZv1tu7vgx47w=="],
++    "@effect/atom-react": ["@effect/atom-react@4.0.0", "", { "peerDependencies": { "effect": "^4.0.0", "react": ">=19.0.0 <20.0.0", "scheduler": ">=0.25.0 <0.28.0" } }, "sha512-VPP2oOjj56iwOpL5aIGbu7Qhb4+1sFNdU16aI5of3JqToqWWX9eJPBfeiPyQ1eTYof1hnNX1auyRiTORSfLT6g=="],
+ 
+     "@effect/language-service": ["@effect/language-service@0.87.2", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-CfiSoaVQO8pZgaMZGw5VvMvRGybsJ2LaSDoLYaqiVGvo/YYPYVR2GzUKY0h1NtIweq/+SQ5XLrvtzPIttWQ0GQ=="],
+ 
+-    "@effect/opentelemetry": ["@effect/opentelemetry@4.0.0-rc.117", "", { "peerDependencies": { "@opentelemetry/api": ">=1.9.0 <2.0.0", "@opentelemetry/api-logs": ">=0.203.0 <0.300.0", "@opentelemetry/resources": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-logs": ">=0.203.0 <0.300.0", "@opentelemetry/sdk-metrics": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-base": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-node": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-web": ">=2.0.0 <3.0.0", "@opentelemetry/semantic-conventions": ">=1.33.0 <2.0.0", "effect": "^4.0.0-rc.117" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/api-logs", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@opentelemetry/sdk-trace-web"] }, "sha512-IWAn2rU/RZLStkXfcdF1nGxcKQ7kbHct7N98T/5yOmSYiXvD8ZIxsGZhuAcRPPjc0NbNU2Ay8DZLPesyhJhUgA=="],
++    "@effect/opentelemetry": ["@effect/opentelemetry@4.0.0", "", { "peerDependencies": { "@opentelemetry/api": ">=1.9.0 <2.0.0", "@opentelemetry/api-logs": ">=0.203.0 <0.300.0", "@opentelemetry/resources": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-logs": ">=0.203.0 <0.300.0", "@opentelemetry/sdk-metrics": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-base": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-node": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-web": ">=2.0.0 <3.0.0", "@opentelemetry/semantic-conventions": ">=1.33.0 <2.0.0", "effect": "^4.0.0" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/api-logs", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@opentelemetry/sdk-trace-web"] }, "sha512-vXVhqlcADHtmKlw2gIqRRlXFve4ms4JJ5ykAqzNe37QQ/5N5A5gJ9VOXkMBORHZC5O4gdHZwxhAzGZb0zvFf/Q=="],
+ 
+-    "@effect/platform-bun": ["@effect/platform-bun@4.0.0-rc.117", "", { "dependencies": { "@effect/platform-node-shared": "^4.0.0-rc.117" }, "peerDependencies": { "effect": "^4.0.0-rc.117" } }, "sha512-jyvoxPjT9562z5Tc2gib9GB16jcgh43jhpsuNQxs9B8WJ7RB2doPBQdrYLSSWRodGPLJBKJGzToRRbJiaGblsw=="],
++    "@effect/platform-bun": ["@effect/platform-bun@4.0.0", "", { "dependencies": { "@effect/platform-node-shared": "^4.0.0" }, "peerDependencies": { "effect": "^4.0.0" } }, "sha512-g9O41Sub/+JKfLjvBNEoqR1Pg6wtc2bbYzv7Kw8YsMihbt/ypCn7ZoydEXaHvTTUvbVrXOQbVFlfplyo84Clug=="],
+ 
+-    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.0.0-rc.117", "", { "dependencies": { "@types/ws": "^8.18.1", "ws": "^8.21.3" }, "peerDependencies": { "effect": "^4.0.0-rc.117" } }, "sha512-GyRkEfLBG49MwJe+/XDPiXYcQ44RA9p2z0AurlsWhR1cd1PqOUMEZU1pORL+/R5hR8aH6ZuqoJYD8lAc6h+wlA=="],
++    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.0.0", "", { "dependencies": { "@types/ws": "^8.18.1", "ws": "^8.22.0" }, "peerDependencies": { "effect": "^4.0.0" } }, "sha512-VBXHJU9UXVZPdQGGDRjGXpo+TpOzRwZuMrdKAtIxi1qwcRftmacZ1zTgIrzBa0Z2RA2KVkoOecQUsTlt/nJZhw=="],
+ 
+     "@emnapi/core": ["@emnapi/core@1.11.1", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-RSvbQmHzdKzNsLYa/wHrbc3KN4sYLKAdPZxqiM2HATqv/SBk2/ENSHpvXGaLOMcsAyz0poEGqkmmKYG3OWiJEQ=="],
+ 
+@@ -309,7 +309,7 @@
+ 
+     "diff": ["diff@9.0.0", "", {}, "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="],
+ 
+-    "effect": ["effect@4.0.0-rc.117", "", {}, "sha512-UUyi9QiOW4nySFIBM3KnYbNMd9EZliOdKfBcyLD0mPMPheO2fkuXS5y0opjWc9oqzlJxPQICEGm8gGw3kh9j/w=="],
++    "effect": ["effect@4.0.0", "", {}, "sha512-ooc1TG5t+FfzgYnFz2ff6BBKyZ7EwBRVXC7c4RhQUAD6/TZ2gTXXMeb4WX7a19ozQo4J73/QW+S00YAIresoMQ=="],
+ 
+     "emoji-regex": ["emoji-regex@10.6.0", "", {}, "sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A=="],
+ 
+diff --git a/package.json b/package.json
+index cf447c9..ac86ac5 100644
+--- a/package.json
++++ b/package.json
+@@ -98,10 +98,10 @@
+     "typescript": "^6.0.3"
+   },
+   "dependencies": {
+-    "@effect/atom-react": "4.0.0-rc.117",
+-    "@effect/opentelemetry": "4.0.0-rc.117",
+-    "@effect/platform-bun": "4.0.0-rc.117",
+-    "@effect/platform-node-shared": "4.0.0-rc.117",
++    "@effect/atom-react": "4.0.0",
++    "@effect/opentelemetry": "4.0.0",
++    "@effect/platform-bun": "4.0.0",
++    "@effect/platform-node-shared": "4.0.0",
+     "@opentelemetry/api": "^1.9.0",
+     "@opentelemetry/exporter-logs-otlp-http": "^0.219.0",
+     "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
+@@ -112,7 +112,7 @@
+     "@opentelemetry/sdk-trace-node": "^2.8.0",
+     "@opentui/core": "0.4.2",
+     "@opentui/react": "0.4.2",
+-    "effect": "4.0.0-rc.117",
++    "effect": "4.0.0",
+     "protobufjs": "7.6.4",
+     "react": "^19.2.7",
+     "scheduler": "^0.27.0"
+diff --git a/skills/motel-debug/references/effect.md b/skills/motel-debug/references/effect.md
+index 6dcff09..38906c4 100644
+--- a/skills/motel-debug/references/effect.md
++++ b/skills/motel-debug/references/effect.md
+@@ -6,7 +6,7 @@ Apply these only when the target repo already uses Effect or `@effect/*`.
+ 
+ - Inspect the existing runtime and observability wiring before adding anything new.
+ - Prefer the repo's existing Effect-native observability APIs if they already exist.
+-- If `effect/unstable/observability` is already the best fit, prefer it over adding new OTEL packages.
++- If `effect/observability` is already the best fit, prefer it over adding new OTEL packages.
+ - Merge telemetry into the main runtime once, not per feature or per request path.
+ 
+ ## Instrumentation
+diff --git a/src/cli.ts b/src/cli.ts
+index 673b24f..f80a52c 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,5 +1,5 @@
+ import { Console, Effect, Option, References } from "effect"
+-import { Argument, Command } from "effect/unstable/cli"
++import { Argument, Command } from "effect/cli"
+ import { config } from "./config.js"
+ import { otelServerInstructions } from "./instructions.js"
+ import { attributeFiltersFromArgs, isAttributeFilterToken } from "./queryFilters.js"
+diff --git a/src/httpApi.ts b/src/httpApi.ts
+index a98c941..5c17029 100644
+--- a/src/httpApi.ts
++++ b/src/httpApi.ts
+@@ -1,5 +1,5 @@
+ import { Schema } from "effect"
+-import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/unstable/httpapi"
++import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
+ import {
+ 	AiCallSummary, AiCallDetail,
+ 	FacetItem, StatsItem, TraceSpanStatus,
+diff --git a/src/localServer.ts b/src/localServer.ts
+index 7a6aac7..f1d2367 100644
+--- a/src/localServer.ts
++++ b/src/localServer.ts
+@@ -1,11 +1,11 @@
+ import path from "node:path"
+ import { Effect, FileSystem, Layer } from "effect"
+ import { config } from "./config.js"
+-import { HttpApiBuilder, HttpApiScalar } from "effect/unstable/httpapi"
+-import * as HttpMiddleware from "effect/unstable/http/HttpMiddleware"
+-import * as HttpRouter from "effect/unstable/http/HttpRouter"
+-import * as HttpServerResponse from "effect/unstable/http/HttpServerResponse"
+-import * as HttpStaticServer from "effect/unstable/http/HttpStaticServer"
++import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
++import * as HttpMiddleware from "effect/http/HttpMiddleware"
++import * as HttpRouter from "effect/http/HttpRouter"
++import * as HttpServerResponse from "effect/http/HttpServerResponse"
++import * as HttpStaticServer from "effect/http/HttpStaticServer"
+ import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
+ import { MotelHttpApi } from "./httpApi.js"
+ import { AI_LIST, LOG_LIST, LOG_STATS, SPAN_LIST, TRACE_LIST, TRACE_STATS, listMeta, logCursorArgs, paginateLogs, paginateSummaries, parseLimit, parseListParams as decodeListParams, parseLookbackMinutes, requestUrl as decodeRequestUrl, traceCursorArgs, type ListBounds, type ListParams } from "./httpListPolicy.js"
+diff --git a/src/mcp.ts b/src/mcp.ts
+index d1708bb..36f32a5 100755
+--- a/src/mcp.ts
++++ b/src/mcp.ts
+@@ -2,7 +2,7 @@
+ import { BunRuntime, BunStdio } from "@effect/platform-bun"
+ import { Effect, Layer, Logger, Schema } from "effect"
+ import { MOTEL_VERSION } from "./registry.js"
+-import { McpProtocol, McpServer, Tool, Toolkit } from "effect/unstable/ai"
++import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
+ import { TraceSpanStatus } from "./domain.js"
+ import { MotelClient, MotelClientLive } from "./motelClient.js"
+ import { Locator, LocatorLive } from "./locator.js"
+diff --git a/src/motel.ts b/src/motel.ts
+index d9c51f5..54f54da 100755
+--- a/src/motel.ts
++++ b/src/motel.ts
+@@ -2,7 +2,7 @@
+ 
+ import { BunRuntime, BunServices } from "@effect/platform-bun"
+ import { Console, Effect, Layer } from "effect"
+-import { CliOutput, Command, Flag } from "effect/unstable/cli"
++import { CliOutput, Command, Flag } from "effect/cli"
+ import packageJson from "../package.json" with { type: "json" }
+ import { queryCommands } from "./cli.js"
+ import { applyManagedDaemonEnv } from "./daemon.js"
+diff --git a/src/services/AsyncIngest.ts b/src/services/AsyncIngest.ts
+index 0af0786..32050e7 100644
+--- a/src/services/AsyncIngest.ts
++++ b/src/services/AsyncIngest.ts
+@@ -21,9 +21,9 @@
+ 
+ import * as BunWorker from "@effect/platform-bun/BunWorker"
+ import { Context, Effect, Latch, Layer, Scope, Schema } from "effect"
+-import * as RpcClient from "effect/unstable/rpc/RpcClient"
+-import type { RpcClientError } from "effect/unstable/rpc/RpcClientError"
+-import type { WorkerError } from "effect/unstable/workers/WorkerError"
++import * as RpcClient from "effect/rpc/RpcClient"
++import type { RpcClientError } from "effect/rpc/RpcClientError"
++import type { WorkerError } from "effect/workers/WorkerError"
+ import { IngestProgress, WriterEvent, type IngestReadiness } from "../ingestReadiness.ts"
+ import { IngestRpcs } from "./ingestRpc.ts"
+ 
+diff --git a/src/services/ingestRpc.ts b/src/services/ingestRpc.ts
+index 1cd6af3..b0c6938 100644
+--- a/src/services/ingestRpc.ts
++++ b/src/services/ingestRpc.ts
+@@ -18,8 +18,8 @@
+  */
+ 
+ import { Schema } from "effect"
+-import * as Rpc from "effect/unstable/rpc/Rpc"
+-import * as RpcGroup from "effect/unstable/rpc/RpcGroup"
++import * as Rpc from "effect/rpc/Rpc"
++import * as RpcGroup from "effect/rpc/RpcGroup"
+ 
+ export class IngestError extends Schema.TaggedError<IngestError>()("IngestError", {
+ 	message: Schema.String,
+diff --git a/src/services/telemetryWorker.ts b/src/services/telemetryWorker.ts
+index b7a2533..ca7c91f 100644
+--- a/src/services/telemetryWorker.ts
++++ b/src/services/telemetryWorker.ts
+@@ -17,7 +17,7 @@
+ import { BunRuntime } from "@effect/platform-bun"
+ import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
+ import { Effect, Layer } from "effect"
+-import * as RpcServer from "effect/unstable/rpc/RpcServer"
++import * as RpcServer from "effect/rpc/RpcServer"
+ import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
+ import { WriterDiagnostics, type WriterEvent } from "../ingestReadiness.ts"
+ import { IngestError, IngestRpcs } from "./ingestRpc.ts"
+diff --git a/src/ui/aiState.ts b/src/ui/aiState.ts
+index f568d31..73a7ff3 100644
+--- a/src/ui/aiState.ts
++++ b/src/ui/aiState.ts
+@@ -1,5 +1,5 @@
+ import { Effect } from "effect"
+-import * as Atom from "effect/unstable/reactivity/Atom"
++import * as Atom from "effect/reactivity/Atom"
+ import type { AiCallDetail } from "../domain.ts"
+ import { queryRuntime } from "../runtime.ts"
+ import { TelemetryStoreReadonly } from "../services/TelemetryStore.ts"
+diff --git a/src/ui/atoms.ts b/src/ui/atoms.ts
+index 900218d..d10845b 100644
+--- a/src/ui/atoms.ts
++++ b/src/ui/atoms.ts
+@@ -1,4 +1,4 @@
+-import * as Atom from "effect/unstable/reactivity/Atom"
++import * as Atom from "effect/reactivity/Atom"
+ import { config, explicitServiceName } from "../config.ts"
+ import type { LogItem, TraceItem, TraceSummaryItem } from "../domain.ts"
+ import type { ThemeName } from "./theme.ts"
+diff --git a/src/ui/serviceSelection.test.ts b/src/ui/serviceSelection.test.ts
+index c1ba5bf..8ca1231 100644
+--- a/src/ui/serviceSelection.test.ts
++++ b/src/ui/serviceSelection.test.ts
+@@ -20,7 +20,7 @@ describe("initial TUI service selection", () => {
+ 
+ 					// Fresh processes exercise import-time config and persistence without module-cache leakage.
+ 					const result = Bun.spawnSync([process.execPath, "--no-env-file", "--eval", `
+-						import * as AtomRegistry from "effect/unstable/reactivity/AtomRegistry"
++						import * as AtomRegistry from "effect/reactivity/AtomRegistry"
+ 						import { config } from "./src/config.ts"
+ 						import { selectedTraceServiceAtom } from "./src/ui/atoms.ts"
+ 						const registry = AtomRegistry.make()
+diff --git a/web/package.json b/web/package.json
+index 8bd126f..de2be97 100644
+--- a/web/package.json
++++ b/web/package.json
+@@ -8,10 +8,10 @@
+     "preview": "vite preview"
+   },
+   "dependencies": {
+-    "@effect/atom-react": "4.0.0-rc.117",
++    "@effect/atom-react": "4.0.0",
+     "@tailwindcss/vite": "^4.3.1",
+     "@tanstack/react-virtual": "^3.14.3",
+-    "effect": "4.0.0-rc.117",
++    "effect": "4.0.0",
+     "react": "^19.2.7",
+     "react-dom": "^19.2.7",
+     "react-router-dom": "^7.18.0",
+diff --git a/web/src/api.ts b/web/src/api.ts
+index ee84bf8..2bcc5f4 100644
+--- a/web/src/api.ts
++++ b/web/src/api.ts
+@@ -1,6 +1,6 @@
+ import { Layer } from "effect"
+-import { FetchHttpClient } from "effect/unstable/http"
+-import { AtomHttpApi } from "effect/unstable/reactivity"
++import { FetchHttpClient } from "effect/http"
++import { AtomHttpApi } from "effect/reactivity"
+ import { MotelHttpApi } from "@motel/httpApi"
+ 
+ export const MotelClient = AtomHttpApi.Service()("MotelClient", {
+diff --git a/web/src/pages/AiCallsPage.tsx b/web/src/pages/AiCallsPage.tsx
+index cccb79c..765d760 100644
+--- a/web/src/pages/AiCallsPage.tsx
++++ b/web/src/pages/AiCallsPage.tsx
+@@ -1,7 +1,7 @@
+ import { Fragment, useMemo, Suspense, useState } from "react"
+ import { useSearchParams, Link } from "react-router-dom"
+ import { useAtomValue } from "@effect/atom-react"
+-import type { AsyncResult } from "effect/unstable/reactivity"
++import type { AsyncResult } from "effect/reactivity"
+ import { MotelClient } from "../api"
+ import { PageHeader, RefreshButton, LoadingState, ErrorState, EmptyState } from "../components/shared"
+ import { formatDuration, formatRelativeTime } from "../format"
+diff --git a/web/src/pages/LogsPage.tsx b/web/src/pages/LogsPage.tsx
+index baab474..eb2a9c0 100644
+--- a/web/src/pages/LogsPage.tsx
++++ b/web/src/pages/LogsPage.tsx
+@@ -1,7 +1,7 @@
+ import { useMemo, useState, Suspense } from "react"
+ import { useSearchParams, Link } from "react-router-dom"
+ import { useAtomValue } from "@effect/atom-react"
+-import type { AsyncResult } from "effect/unstable/reactivity"
++import type { AsyncResult } from "effect/reactivity"
+ import { MotelClient } from "../api"
+ import {
+ 	PageContainer,
+diff --git a/web/src/pages/TracesPage.tsx b/web/src/pages/TracesPage.tsx
+index 4d16224..ef7a824 100644
+--- a/web/src/pages/TracesPage.tsx
++++ b/web/src/pages/TracesPage.tsx
+@@ -2,7 +2,7 @@ import { useMemo, useRef, Suspense } from "react"
+ import { useSearchParams, useNavigate } from "react-router-dom"
+ import { useAtomValue } from "@effect/atom-react"
+ import { useVirtualizer } from "@tanstack/react-virtual"
+-import type { AsyncResult } from "effect/unstable/reactivity"
++import type { AsyncResult } from "effect/reactivity"
+ import { MotelClient } from "../api"
+ import { PageHeader, RefreshButton, LiveBadge, LoadingState, ErrorState, EmptyState } from "../components/shared"
+ import { formatDuration, formatRelativeTime, serviceColor } from "../format"
