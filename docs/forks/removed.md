@@ -33,6 +33,29 @@ These stay in the catalog; the extra work is named so it is not lost when the po
 | endalk200 | Normalize log severity casing across store queries and web badges | `170809b325` | store-side NOCASE is in the base, the web badge normalization is not | web SeverityBadge still needs case normalization |
 | phall1 | Add duration filter and sort to span search | `dbe302d29a` | minDurationMs is already in the base; the duration sort is not | sort=duration_desc\|start_desc end to end (httpApi, localServer, mcp, motelClient, TelemetryStore) |
 
+## Audited and kept — the base does not have it
+
+Candidates that looked implemented from the subject line but are not. Each was read against
+the base tree and stays in the catalog.
+
+| fork | change | commits | why it stays |
+| --- | --- | --- | --- |
+| Actabl | Test protobuf and JSON ingest equivalence end to end | `f5b856eec6` | the base has no JSON-vs-protobuf equivalence test at any level |
+| UsefulSoftwareCo | Deep-copy query worker results; republish as @executor-js/motel | `5ae4219af4` | base still serializes shared span objects through msgpack without a deep copy — **also renames the package to @executor-js/motel, fork-specific** |
+| UsefulSoftwareCo | Keep collector workers alive after request cancellation | `edca7f8dd4`, `d100750a6b` | base invalidates the shared worker on any failure, including caller cancellation |
+| UsefulSoftwareCo | Count every unstored export and hold the size bound per export | `c9422c309f` | base counts no unstored exports |
+| UsefulSoftwareCo | Bind SQL lists as one JSON parameter | `ce0c446fd7`, `b94957cbfa` | base binds no JSON parameter lists |
+| UsefulSoftwareCo | Test exports larger than one statement's parameters | `15bcdea051`, `7cbec5a924` | base has no workerd collector to test — **only meaningful with the workerd epic** |
+| aryasaatvik | Stop a detached daemon when the service is unloaded | `906656e5b4`, `a95c2b2524`, `5b25d8bc42` | depends on the LaunchAgent layer, which base does not have — **only meaningful with the LaunchAgent epic** |
+| aryasaatvik | Wait for ingest readiness and stop churning the writer | `11fb1365b0`, `794435ca4a` | base has no ingest readiness probe |
+| aryasaatvik | Wait for the worker handshake before closing the writer | `a77d4efa3a` | base closes the writer without waiting for the worker handshake |
+| hynj | Add debug logging across the worker RPC ingest paths | `6f00b71a1d` | base has no payload summaries on the ingest RPC path |
+| jyecusch | Pin LC_ALL=C when reading daemon process identity via ps | `954c8c85c6` | base runs `ps -p <pid> -o lstart=` with no locale pinning |
+| msutkowski | Honor MOTEL_OTEL_PORT/HOST and adopt a running daemon's URL | `7f27eaba4b` | base has no env adoption before config evaluation — **the commit also bundles /api/db-stats and `motel reset`, both absent from the base** |
+| msutkowski | Only stop the daemon registered on our own URL | `f89d77d775` | base picks a registry entry by workdir with no URL filter |
+| tim-smart | Select the first service that actually has traces | `32476c590a` | base resolves the service without probing which one has traces |
+| tim-smart | Decode query params and errors through HttpApi schemas | `3f2f13e4b4` | base decodes query params by hand; no typed schemas or NotFoundError — **known defect in that commit: Schema.isBetween has min/max swapped, so ?limit= fails** |
+
 ## Salvage — work inside a removed change that the base lacks
 
 These changes are not port work, but their diff carries something real. Each line is a
