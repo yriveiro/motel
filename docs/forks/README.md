@@ -13,7 +13,8 @@ everything here is work that exists only in a fork and could be ported onto that
 | unique commits (not in upstream `main`) | **214** |
 | logical changes (commits with the same diff collapsed) | **158** |
 | changes removed as already implemented at the fork point | **12** |
-| **changes still to port** | **146** |
+| changes dropped by request | **1** |
+| **changes still to port** | **145** |
 | capabilities implemented independently in ≥2 forks | **12** |
 | changes carrying a cross-fork overlap tag | **62** |
 
@@ -52,7 +53,7 @@ everything here is work that exists only in a fork and could be ported onto that
 | [timothy-taylor](by-fork/timothy-taylor.md) | 2 | 2 | 0 | `effect-upgrade` | 2026-11-12 |
 | [DomiR](by-fork/domir.md) | 1 | 0 | 1 | — | 2026-06-19 |
 | [davemooreuws](by-fork/davemooreuws.md) | 1 | 1 | 0 | `windows-support` | 2026-09-23 |
-| [isaac-renner](by-fork/isaac-renner.md) | 1 | 1 | 0 | `nix-packaging` | 2026-04-22 |
+| [isaac-renner](by-fork/isaac-renner.md) | 1 | 0 | 1 | — | 2026-04-22 |
 | [julianarchila](by-fork/julianarchila.md) | 1 | 1 | 0 | `ai-call-detection` | 2026-07-15 |
 | [maxandron](by-fork/maxandron.md) | 1 | 1 | 0 | `effect-upgrade` | 2026-10-16 |
 | [meeladdawood](by-fork/meeladdawood.md) | 1 | 1 | 0 | `effect-upgrade` | 2026-08-30 |

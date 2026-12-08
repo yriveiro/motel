@@ -45,7 +45,6 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 | [`ingest/diagnostics`](#fix-ingest-diagnostics) | the ingest RPC path gave no debug signal when it stalled | 1 | 1 |
 | [`ingest/shutdown-race`](#fix-ingest-shutdown-race) | the writer was closed before the worker handshake finished | 1 | 1 |
 | [`ingest/status-codes`](#fix-ingest-status-codes) | ingest failures returned an untyped error instead of 415/400/500 | 1 | 1 |
-| [`platform/nix`](#fix-platform-nix) | there was no Nix or Home Manager packaging | 1 | 1 |
 | [`platform/windows`](#fix-platform-windows) | process identity had no Windows implementation | 1 | 1 |
 | [`query/ai-index`](#fix-query-ai-index) | AI-call queries had no index and scanned spans | 1 | 1 |
 | [`query/event-loop-blocking`](#fix-query-event-loop-blocking) | telemetry queries ran on the HTTP event loop and could not be cancelled | 1 | 1 |
@@ -590,18 +589,6 @@ ingest failures returned an untyped error instead of 415/400/500
 | fork | change | commits | upstream check |
 | --- | --- | --- | --- |
 | phall1 | Return typed HTTP statuses on OTLP ingest failures | `77a674e6d5` | gap |
-
-<a id="fix-platform-nix"></a>
-
-## `platform/nix`
-
-there was no Nix or Home Manager packaging
-
-1 changes in 1 forks: [isaac-renner](by-fork/isaac-renner.md)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| isaac-renner | Add flake-based Nix packaging for Home Manager | `c1d5c49595` | gap |
 
 <a id="fix-platform-windows"></a>
 

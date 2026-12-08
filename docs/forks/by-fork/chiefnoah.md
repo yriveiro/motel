@@ -5,7 +5,7 @@
 - fork: https://github.com/chiefnoah/motel
 - created 2026-04-19 · last push 2026-04-19
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **1** · removed as already implemented: **1**
+- changes to port: **1** · removed from the working catalog: **1**
 - areas: `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -25,9 +25,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **port-risk:** low — one line in `src/services/TelemetryStore.ts`, but upstream v0.2.8 routes ids through `normalizeOtlpBinaryId` (which returns `null` for falsy values) before the insert, so the line no longer matches verbatim and the behaviour is largely already present upstream.
 
 <!-- removed-start -->
-## Removed — already implemented at the fork point
+## Removed from the working catalog
 
-Not port work: the base tree `3118621` already does this. Each row keeps its SHA and links to the evidence.
+Not port work: already in the base tree `3118621`, superseded by it, or dropped by request. Each row keeps its SHA and links to the evidence.
 
 | sha | change | why removed |
 | --- | --- | --- |

@@ -5,7 +5,7 @@
 - fork: https://github.com/Actabl/motel
 - created 2026-04-18 · last push 2026-04-18
 - unique commits vs upstream `3118621`: **6**
-- changes to port: **4** · removed as already implemented: **2**
+- changes to port: **4** · removed from the working catalog: **2**
 - areas: `ingest`, `tests`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -59,9 +59,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **port-risk:** low — no content; the three landed commits are entries 3-5.
 
 <!-- removed-start -->
-## Removed — already implemented at the fork point
+## Removed from the working catalog
 
-Not port work: the base tree `3118621` already does this. Each row keeps its SHA and links to the evidence.
+Not port work: already in the base tree `3118621`, superseded by it, or dropped by request. Each row keeps its SHA and links to the evidence.
 
 | sha | change | why removed |
 | --- | --- | --- |

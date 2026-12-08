@@ -5,7 +5,7 @@
 - fork: https://github.com/hynj/motel
 - created 2026-04-20 · last push 2026-04-26
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **2** · removed as already implemented: **0**
+- changes to port: **2** · removed from the working catalog: **0**
 - areas: `ingest`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.

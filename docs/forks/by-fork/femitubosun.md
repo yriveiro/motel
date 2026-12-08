@@ -5,7 +5,7 @@
 - fork: https://github.com/femitubosun/motel
 - created 2026-04-18 · last push 2026-04-18
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **1** · removed as already implemented: **1**
+- changes to port: **1** · removed from the working catalog: **1**
 - areas: `ingest`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -26,9 +26,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **port-risk:** medium — collides with `src/localServer.ts`, where upstream now routes ingest through `readOtlpBody()` (JSON *or* `application/x-protobuf`); the decompression belongs before that branch, not in a JSON-only helper. Also note the fork only matches the literal `"gzip"` (no case folding, no `x-gzip`) and decompresses synchronously with no size cap, which conflicts with this repo's stated goal of keeping `localServer.ts` off the event loop for heavy work.
 
 <!-- removed-start -->
-## Removed — already implemented at the fork point
+## Removed from the working catalog
 
-Not port work: the base tree `3118621` already does this. Each row keeps its SHA and links to the evidence.
+Not port work: already in the base tree `3118621`, superseded by it, or dropped by request. Each row keeps its SHA and links to the evidence.
 
 | sha | change | why removed |
 | --- | --- | --- |

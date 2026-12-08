@@ -5,7 +5,7 @@
 - fork: https://github.com/tim-smart/motel
 - created 2026-04-20 · last push 2026-04-23
 - unique commits vs upstream `3118621`: **7**
-- changes to port: **5** · removed as already implemented: **2**
+- changes to port: **5** · removed from the working catalog: **2**
 - areas: `platform`, `query`, `tui`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -72,9 +72,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - **port-risk:** high — rewrites `src/httpApi.ts` schemas and every handler in `src/localServer.ts`, so it collides with any param, response-shape or error-handling work, and the swapped `isBetween` bounds must be corrected rather than copied.
 
 <!-- removed-start -->
-## Removed — already implemented at the fork point
+## Removed from the working catalog
 
-Not port work: the base tree `3118621` already does this. Each row keeps its SHA and links to the evidence.
+Not port work: already in the base tree `3118621`, superseded by it, or dropped by request. Each row keeps its SHA and links to the evidence.
 
 | sha | change | why removed |
 | --- | --- | --- |

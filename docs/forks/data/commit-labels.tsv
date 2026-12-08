@@ -168,7 +168,7 @@ femitubosun	01eb5299f854d0f98e813cdef73d21f1f13a6e6f	removed	daemon/spawn-cwd	Fi
 femitubosun	9a79d602a6ddd3676cdb05da2e8a11e1ec7b437c	keep	ingest/gzip	Accept gzip-compressed OTLP ingest bodies
 hynj	6f00b71a1ddfee6f0e5f168f57696eac216edd98	keep	ingest/diagnostics	Add debug logging across the worker RPC ingest paths
 hynj	97589cbbec56478659270ad1b6e64cc30ee3a14e	keep	ui/lan-access	Expose the Vite web dev server on all interfaces
-isaac-renner	c1d5c495954c6b46a6c848fe54968bcaf3c10253	keep	platform/nix	Add flake-based Nix packaging for Home Manager
+isaac-renner	c1d5c495954c6b46a6c848fe54968bcaf3c10253	removed	platform/nix	Add flake-based Nix packaging for Home Manager
 julianarchila	3e7f8c65112a96fdc2f4c1530e0644601d48f6f9	keep	query/ai-semconv	Detect AI calls from GenAI semantic convention attributes
 jyecusch	954c8c85c673c99fbaa055efb122ce682454d95e	keep	daemon/identity-locale	Pin LC_ALL=C when reading daemon process identity via ps
 jyecusch	61b78ba2e11f075e83c46d1d87ee2f0e3e42dce4	keep	deps/toolchain-pin	Pin @effect/platform-node-shared to the pinned effect beta

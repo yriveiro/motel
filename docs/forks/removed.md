@@ -1,11 +1,11 @@
-# Removed from the catalog — already implemented at the fork point
+# Removed from the catalog
 
 Baseline: `3118621`, which is both the upstream tip and the commit `yriveiro/motel` forked.
-An entry is removed only when the base tree already contains an equivalent implementation,
-or when the base has moved past the fork's approach. Everything else is kept, including
-changes the base partly covers — those list what is still missing under `still missing`.
+Two reasons remove an entry: the base tree already contains an equivalent implementation
+(or has moved past the fork's approach), or the change was dropped by request. Everything
+else is kept, including changes the base partly covers — those name what is still missing.
 
-12 changes removed, 146 kept.
+13 changes removed (12 already implemented, 1 dropped by request), 145 kept.
 
 | fork | change | commits | verdict | evidence | still missing from base |
 | --- | --- | --- | --- | --- | --- |
@@ -18,6 +18,7 @@ changes the base partly covers — those list what is still missing under `still
 | sms-swe | Accept OTLP protobuf bodies on the ingest endpoints | `06663d3955` | implemented — the base already does this | src/localServer.ts:62 readOtlpBody; exact duplicate of b07e851d by patch-id | salvage: same docs and otlpProtobuf.test.ts as b07e851d |
 | stephanschubert | Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service | `aedc8ee644` | implemented — the base already does this | src/config.ts:26 explicitServiceName; src/ui/atoms.ts:80 uses it first | none |
 | tim-smart | Hold the ingest worker client in one scoped fiber | `40973ff293` | implemented — the base already does this | src/services/AsyncIngest.ts:70 forkScoped getClient, :72/:76 flatMap(getClient) | none |
+| isaac-renner | Add flake-based Nix packaging for Home Manager | `c1d5c49595` | dropped by request — not wanted in this fork | flake.nix, flake.lock, nix/ modules and a devshell; the base has no Nix files (ls-tree 3118621 \| grep -E 'flake\|\.nix$' returns none) | salvage: the commit also pins Bun's node_modules as a fixed-output derivation, which is the only part a non-Nix user would miss — nothing else in it is portable |
 | notkadez | Port Effect 4.0.0-beta.66 service-tag access | `00e107acfa` | superseded — the base moved past it | `git grep 'asEffect()' 3118621 -- src` returns nothing | none |
 | phall1 | Support Effect beta 66 service access | `a300751b97` | superseded — the base moved past it | `git grep 'asEffect()' 3118621 -- src` returns nothing | none |
 | tim-smart | Recreate the ingest RPC client per acquisition via RcRef | `ad53592429` | superseded — the base moved past it | src/services/AsyncIngest.ts:70 forkScoped getClient; no RcRef in base | salvage: prettier config + devDependency, .direnv ignore, Effect.fn -> Effect.withSpan in daemon.ts (base still has Effect.fn at :459/:468/:474) |
@@ -63,6 +64,7 @@ small standalone task, not a reason to port the whole commit.
 
 - **Actabl ed26859e** — src/services/AsyncIngest.test.ts, the base has no AsyncIngest test at all
 - **Actabl 48019f56** — src/otlpProtobuf.test.ts pins events, bytesValue->base64, kvlist/array values, parentSpanId and status.message, which the base's otlp.test.ts never asserts
+- **isaac-renner c1d5c495** — the commit also pins Bun's node_modules as a fixed-output derivation, which is the only part a non-Nix user would miss — nothing else in it is portable
 - **phall1 b07e851d** — protobuf is undocumented in base README, skills/motel-debug/SKILL.md:19, src/instructions.ts:10 and the two OpenAPI ingest descriptions; also carries otlpProtobuf.test.ts
 - **sms-swe 06663d39** — same docs and otlpProtobuf.test.ts as b07e851d
 - **tim-smart ad535924** — prettier config + devDependency, .direnv ignore, Effect.fn -> Effect.withSpan in daemon.ts (base still has Effect.fn at :459/:468/:474)

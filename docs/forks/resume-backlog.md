@@ -98,7 +98,7 @@ low-water acceptance tests, msutkowski's worker offload for the write path.
 | source | commits | change |
 | --- | --- | --- |
 | [UsefulSoftwareCo](by-fork/usefulsoftwareco.md) | `173a24d1` (28 files) | Run the collector on workerd behind a Durable Object, with its own SQL adapter and bound tests |
-| [isaac-renner](by-fork/isaac-renner.md) | `c1d5c495` | Nix flake / Home Manager packaging |
+| ~~isaac-renner~~ | `c1d5c495` | **dropped by request** — Nix / Home Manager packaging is out of scope for this fork; see [removed.md](removed.md) |
 | [davemooreuws](by-fork/davemooreuws.md) | `f404acd0` | Windows `processIdentity` via kernel32 FFI |
 | [chiefnoah](by-fork/chiefnoah.md) | `57244c97` | Empty OTLP `parentSpanId` → NULL (one line) |
 | [julianarchila](by-fork/julianarchila.md) | `3e7f8c65` | AI-call detection across GenAI semconv variants — upstream detects `gen_ai.*` already, so read both before choosing |

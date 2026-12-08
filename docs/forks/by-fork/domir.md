@@ -5,8 +5,8 @@
 - fork: https://github.com/DomiR/motel
 - created 2026-05-01 · last push 2026-06-19
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **0** · removed as already implemented: **1**
-- areas: 
+- changes to port: **0** · removed from the working catalog: **1**
+- areas: —
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
@@ -14,9 +14,9 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 ---
 
 <!-- removed-start -->
-## Removed — already implemented at the fork point
+## Removed from the working catalog
 
-Not port work: the base tree `3118621` already does this. Each row keeps its SHA and links to the evidence.
+Not port work: already in the base tree `3118621`, superseded by it, or dropped by request. Each row keeps its SHA and links to the evidence.
 
 | sha | change | why removed |
 | --- | --- | --- |

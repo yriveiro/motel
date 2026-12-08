@@ -5,7 +5,7 @@
 - fork: https://github.com/aryasaatvik/motel
 - created 2026-07-23 · last push 2026-11-16
 - unique commits vs upstream `3118621`: **114**
-- changes to port: **71** · removed as already implemented: **0**
+- changes to port: **71** · removed from the working catalog: **0**
 - areas: `cli`, `daemon`, `deps`, `docs`, `ingest`, `platform`, `query`, `release`, `search`, `store`, `tests`, `tui`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.

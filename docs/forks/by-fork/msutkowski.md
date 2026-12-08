@@ -5,7 +5,7 @@
 - fork: https://github.com/msutkowski/motel
 - created 2026-05-20 · last push 2026-10-10
 - unique commits vs upstream `3118621`: **7**
-- changes to port: **7** · removed as already implemented: **0**
+- changes to port: **7** · removed from the working catalog: **0**
 - areas: `daemon`, `search`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.

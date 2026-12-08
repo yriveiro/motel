@@ -14,7 +14,8 @@ everything here is work that exists only in a fork and could be ported onto that
 | unique commits (not in upstream `main`) | **214** |
 | logical changes (commits with the same diff collapsed) | **158** |
 | changes removed as already implemented at the fork point | **12** |
-| **changes still to port** | **146** |
+| changes dropped by request | **1** |
+| **changes still to port** | **145** |
 | capabilities implemented independently in ≥2 forks | **12** |
 | changes carrying a cross-fork overlap tag | **62** |
 
@@ -72,7 +73,7 @@ everything here is work that exists only in a fork and could be ported onto that
 | [timothy-taylor](#fork-timothy-taylor) | 2 | 2 | 0 | `effect-upgrade` | 2026-11-12 |
 | [DomiR](#fork-domir) | 1 | 0 | 1 | — | 2026-06-19 |
 | [davemooreuws](#fork-davemooreuws) | 1 | 1 | 0 | `windows-support` | 2026-09-23 |
-| [isaac-renner](#fork-isaac-renner) | 1 | 1 | 0 | `nix-packaging` | 2026-04-22 |
+| [isaac-renner](#fork-isaac-renner) | 1 | 0 | 1 | — | 2026-04-22 |
 | [julianarchila](#fork-julianarchila) | 1 | 1 | 0 | `ai-call-detection` | 2026-07-15 |
 | [maxandron](#fork-maxandron) | 1 | 1 | 0 | `effect-upgrade` | 2026-10-16 |
 | [meeladdawood](#fork-meeladdawood) | 1 | 1 | 0 | `effect-upgrade` | 2026-08-30 |
@@ -163,7 +164,6 @@ Labels are `area/symptom`: the area is the subsystem, the symptom is what was wr
 | [`ingest/diagnostics`](#fix-ingest-diagnostics) | the ingest RPC path gave no debug signal when it stalled | 1 | 1 |
 | [`ingest/shutdown-race`](#fix-ingest-shutdown-race) | the writer was closed before the worker handshake finished | 1 | 1 |
 | [`ingest/status-codes`](#fix-ingest-status-codes) | ingest failures returned an untyped error instead of 415/400/500 | 1 | 1 |
-| [`platform/nix`](#fix-platform-nix) | there was no Nix or Home Manager packaging | 1 | 1 |
 | [`platform/windows`](#fix-platform-windows) | process identity had no Windows implementation | 1 | 1 |
 | [`query/ai-index`](#fix-query-ai-index) | AI-call queries had no index and scanned spans | 1 | 1 |
 | [`query/event-loop-blocking`](#fix-query-event-loop-blocking) | telemetry queries ran on the HTTP event loop and could not be cancelled | 1 | 1 |
@@ -709,18 +709,6 @@ ingest failures returned an untyped error instead of 415/400/500
 | --- | --- | --- | --- |
 | phall1 | Return typed HTTP statuses on OTLP ingest failures | `77a674e6d5` | gap |
 
-<a id="fix-platform-nix"></a>
-
-### `platform/nix`
-
-there was no Nix or Home Manager packaging
-
-1 changes in 1 forks: [isaac-renner](#fork-isaac-renner)
-
-| fork | change | commits | upstream check |
-| --- | --- | --- | --- |
-| isaac-renner | Add flake-based Nix packaging for Home Manager | `c1d5c49595` | gap |
-
 <a id="fix-platform-windows"></a>
 
 ### `platform/windows`
@@ -1182,7 +1170,7 @@ the SHAs are listed together and none is dropped.
 <a id="commit-catalog"></a>
 ## Commit catalog
 
-146 logical changes across 23 forks. Each entry keeps every commit SHA that carries the change.
+145 logical changes across 23 forks. Each entry keeps every commit SHA that carries the change.
 
 <a id="fork-actabl"></a>
 
@@ -1191,7 +1179,7 @@ the SHAs are listed together and none is dropped.
 - fork: https://github.com/Actabl/motel
 - created 2026-04-18 · last push 2026-04-18
 - unique commits vs upstream `3118621`: **6**
-- changes to port: **4** · removed as already implemented: **2**
+- changes to port: **4** · removed from the working catalog: **2**
 - areas: `ingest`, `tests`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -1251,7 +1239,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/aryasaatvik/motel
 - created 2026-07-23 · last push 2026-11-16
 - unique commits vs upstream `3118621`: **114**
-- changes to port: **71** · removed as already implemented: **0**
+- changes to port: **71** · removed from the working catalog: **0**
 - areas: `cli`, `daemon`, `deps`, `docs`, `ingest`, `platform`, `query`, `release`, `search`, `store`, `tests`, `tui`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2105,7 +2093,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/chiefnoah/motel
 - created 2026-04-19 · last push 2026-04-19
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **1** · removed as already implemented: **1**
+- changes to port: **1** · removed from the working catalog: **1**
 - areas: `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2131,7 +2119,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/davemooreuws/motel
 - created 2026-09-23 · last push 2026-09-23
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **1** · removed as already implemented: **0**
+- changes to port: **1** · removed from the working catalog: **0**
 - areas: `daemon`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2157,8 +2145,8 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/DomiR/motel
 - created 2026-05-01 · last push 2026-06-19
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **0** · removed as already implemented: **1**
-- areas: 
+- changes to port: **0** · removed from the working catalog: **1**
+- areas: —
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
@@ -2172,7 +2160,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/endalk200/motel
 - created 2026-06-03 · last push 2026-06-03
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **2** · removed as already implemented: **0**
+- changes to port: **2** · removed from the working catalog: **0**
 - areas: `store`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2210,7 +2198,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/fbehrens/motel
 - created 2026-10-05 · last push 2026-11-21
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **2** · removed as already implemented: **0**
+- changes to port: **2** · removed from the working catalog: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2249,7 +2237,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/femitubosun/motel
 - created 2026-04-18 · last push 2026-04-18
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **1** · removed as already implemented: **1**
+- changes to port: **1** · removed from the working catalog: **1**
 - areas: `ingest`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2276,7 +2264,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/hynj/motel
 - created 2026-04-20 · last push 2026-04-26
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **2** · removed as already implemented: **0**
+- changes to port: **2** · removed from the working catalog: **0**
 - areas: `ingest`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2315,24 +2303,13 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/isaac-renner/motel
 - created 2026-04-22 · last push 2026-04-22
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **1** · removed as already implemented: **0**
-- areas: `platform`
+- changes to port: **0** · removed from the working catalog: **1**
+- areas: —
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
 
 ---
-
-#### 1. Add flake-based Nix packaging for Home Manager
-
-- **diff-id:** `34eee148c2` · **area:** `platform` · **upstream check:** gap (0% of added lines already in upstream tree)
-- **commits (1):**
-  - `c1d5c495954c6b46a6c848fe54968bcaf3c10253` · 2026-04-22 · Add flake-based Nix packaging for Home Manager · [diff](https://github.com/isaac-renner/motel/commit/c1d5c495954c6b46a6c848fe54968bcaf3c10253)
-- **implements:** Adds `flake.nix` (186 lines) and `flake.lock` (pinning `NixOS/nixpkgs` `nixpkgs-unstable` at rev `b86751bc4085`), plus a new `## Nix / Home Manager` README section and two `.gitignore` entries (`.direnv/`, `.envrc`). `flake.nix` builds `mkMotel` with `stdenvNoCC`: a `fileset`-based `source` excluding `.git`, `node_modules` (root and `web/`), `web/dist`, `.motel-data`, `.otel-data`, `.direnv`, `.envrc`, and `result`; a fixed-output derivation `motel-node-modules` running `bun install --frozen-lockfile` into `$out/lib/node_modules` with `outputHashMode = "recursive"` and hardcoded `outputHash = "sha256-6cvUQ2Q0FWSbqHYPU0NlAM53gQVLSGdqTQ1pVpK2Ra8="`; and the package derivation that copies those modules back, runs `bun run web:build`, installs `src/`, `web/dist/`, `package.json`, `bun.lock`, `tsconfig.json`, `LICENSE`, `README.md`, `AGENTS.md`, and wraps `${pkgs.bun}/bin/bun` into `$out/bin/motel` (flag `src/motel.ts`) and `$out/bin/motel-mcp` (flag `src/mcp.ts`). Exposes `overlays.default`, `packages.<system>.{motel,default}` for x86_64/aarch64 linux and darwin, matching `apps.<system>.{motel,default}`, and a `devShells.<system>.default` containing `pkgs.bun`. Version comes from `lib.importJSON ./package.json`.
-- **solves:** There was no way to install motel declaratively on NixOS or via Home Manager, so users had to hand-install Bun and clone the repo; this makes motel an overlay/package input (`motel.packages.${system}.default`) and gives contributors a reproducible `nix develop` shell with Bun.
-- **candidates:** `nix-flake` `home-manager-packaging` `nix-overlay` `devshell` `fixed-output-bun-node-modules`
-- **labels:** `platform/nix`
-- **port-risk:** medium — self-contained as new files, but the `outputHash` is bound to a specific `bun.lock` (must be refreshed for this fork's lockfile), the flake copies an explicit file allowlist (`AGENTS.md`, `tsconfig.json`, `src/motel.ts`, `src/mcp.ts`, `web:build`) that drifts as the tree grows, and the commit also edits `README.md` and `.gitignore`, which collide with any concurrent docs/gitignore change.
 
 <a id="fork-julianarchila"></a>
 
@@ -2341,7 +2318,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/julianarchila/motel
 - created 2026-07-15 · last push 2026-07-15
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **1** · removed as already implemented: **0**
+- changes to port: **1** · removed from the working catalog: **0**
 - areas: `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2368,7 +2345,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/jyecusch/motel
 - created 2026-09-24 · last push 2026-09-24
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **2** · removed as already implemented: **0**
+- changes to port: **2** · removed from the working catalog: **0**
 - areas: `daemon`, `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2407,7 +2384,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/maxandron/motel
 - created 2026-10-16 · last push 2026-10-16
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **1** · removed as already implemented: **0**
+- changes to port: **1** · removed from the working catalog: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2434,7 +2411,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/meeladdawood/motel
 - created 2026-08-30 · last push 2026-08-30
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **1** · removed as already implemented: **0**
+- changes to port: **1** · removed from the working catalog: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2461,7 +2438,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/msutkowski/motel
 - created 2026-05-20 · last push 2026-10-10
 - unique commits vs upstream `3118621`: **7**
-- changes to port: **7** · removed as already implemented: **0**
+- changes to port: **7** · removed from the working catalog: **0**
 - areas: `daemon`, `search`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2559,7 +2536,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/notkadez/motel
 - created 2026-05-15 · last push 2026-05-19
 - unique commits vs upstream `3118621`: **14**
-- changes to port: **9** · removed as already implemented: **1**
+- changes to port: **9** · removed from the working catalog: **1**
 - areas: `deps`, `docs`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2681,7 +2658,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/PepijnSenders/motel
 - created 2026-07-04 · last push 2026-07-04
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **2** · removed as already implemented: **0**
+- changes to port: **2** · removed from the working catalog: **0**
 - areas: `query`, `web`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2718,7 +2695,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/phall1/motel
 - created 2026-04-22 · last push 2026-06-03
 - unique commits vs upstream `3118621`: **7**
-- changes to port: **5** · removed as already implemented: **2**
+- changes to port: **5** · removed from the working catalog: **2**
 - areas: `ingest`, `platform`, `search`, `store`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2791,8 +2768,8 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/sms-swe/motel
 - created 2026-04-24 · last push 2026-04-24
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **0** · removed as already implemented: **1**
-- areas: 
+- changes to port: **0** · removed from the working catalog: **1**
+- areas: —
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
@@ -2806,8 +2783,8 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/stephanschubert/motel
 - created 2026-07-14 · last push 2026-07-14
 - unique commits vs upstream `3118621`: **1**
-- changes to port: **0** · removed as already implemented: **1**
-- areas: 
+- changes to port: **0** · removed from the working catalog: **1**
+- areas: —
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
 `Overlap` marks a capability that another fork also implemented — the tag links to the shared cluster.
@@ -2821,7 +2798,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/tim-smart/motel
 - created 2026-04-20 · last push 2026-04-23
 - unique commits vs upstream `3118621`: **7**
-- changes to port: **5** · removed as already implemented: **2**
+- changes to port: **5** · removed from the working catalog: **2**
 - areas: `platform`, `query`, `tui`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2894,7 +2871,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/timothy-taylor/motel
 - created 2026-10-19 · last push 2026-11-12
 - unique commits vs upstream `3118621`: **2**
-- changes to port: **2** · removed as already implemented: **0**
+- changes to port: **2** · removed from the working catalog: **0**
 - areas: `deps`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -2933,7 +2910,7 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 - fork: https://github.com/UsefulSoftwareCo/motel
 - created 2026-06-12 · last push 2026-11-12
 - unique commits vs upstream `3118621`: **35**
-- changes to port: **26** · removed as already implemented: **0**
+- changes to port: **26** · removed from the working catalog: **0**
 - areas: `ingest`, `platform`, `query`, `release`, `store`, `tests`
 
 Commits that carry the same diff (rebases, merges, re-releases) are one entry; every SHA is kept.
@@ -3258,11 +3235,11 @@ Commits that carry the same diff (rebases, merges, re-releases) are one entry; e
 
 
 Baseline: `3118621`, which is both the upstream tip and the commit `yriveiro/motel` forked.
-An entry is removed only when the base tree already contains an equivalent implementation,
-or when the base has moved past the fork's approach. Everything else is kept, including
-changes the base partly covers — those list what is still missing under `still missing`.
+Two reasons remove an entry: the base tree already contains an equivalent implementation
+(or has moved past the fork's approach), or the change was dropped by request. Everything
+else is kept, including changes the base partly covers — those name what is still missing.
 
-12 changes removed, 146 kept.
+13 changes removed (12 already implemented, 1 dropped by request), 145 kept.
 
 | fork | change | commits | verdict | evidence | still missing from base |
 | --- | --- | --- | --- | --- | --- |
@@ -3275,6 +3252,7 @@ changes the base partly covers — those list what is still missing under `still
 | sms-swe | Accept OTLP protobuf bodies on the ingest endpoints | `06663d3955` | implemented — the base already does this | src/localServer.ts:62 readOtlpBody; exact duplicate of b07e851d by patch-id | salvage: same docs and otlpProtobuf.test.ts as b07e851d |
 | stephanschubert | Let an explicit MOTEL_OTEL_SERVICE_NAME beat the remembered TUI service | `aedc8ee644` | implemented — the base already does this | src/config.ts:26 explicitServiceName; src/ui/atoms.ts:80 uses it first | none |
 | tim-smart | Hold the ingest worker client in one scoped fiber | `40973ff293` | implemented — the base already does this | src/services/AsyncIngest.ts:70 forkScoped getClient, :72/:76 flatMap(getClient) | none |
+| isaac-renner | Add flake-based Nix packaging for Home Manager | `c1d5c49595` | dropped by request — not wanted in this fork | flake.nix, flake.lock, nix/ modules and a devshell; the base has no Nix files (ls-tree 3118621 \| grep -E 'flake\|\.nix$' returns none) | salvage: the commit also pins Bun's node_modules as a fixed-output derivation, which is the only part a non-Nix user would miss — nothing else in it is portable |
 | notkadez | Port Effect 4.0.0-beta.66 service-tag access | `00e107acfa` | superseded — the base moved past it | `git grep 'asEffect()' 3118621 -- src` returns nothing | none |
 | phall1 | Support Effect beta 66 service access | `a300751b97` | superseded — the base moved past it | `git grep 'asEffect()' 3118621 -- src` returns nothing | none |
 | tim-smart | Recreate the ingest RPC client per acquisition via RcRef | `ad53592429` | superseded — the base moved past it | src/services/AsyncIngest.ts:70 forkScoped getClient; no RcRef in base | salvage: prettier config + devDependency, .direnv ignore, Effect.fn -> Effect.withSpan in daemon.ts (base still has Effect.fn at :459/:468/:474) |
@@ -3320,6 +3298,7 @@ small standalone task, not a reason to port the whole commit.
 
 - **Actabl ed26859e** — src/services/AsyncIngest.test.ts, the base has no AsyncIngest test at all
 - **Actabl 48019f56** — src/otlpProtobuf.test.ts pins events, bytesValue->base64, kvlist/array values, parentSpanId and status.message, which the base's otlp.test.ts never asserts
+- **isaac-renner c1d5c495** — the commit also pins Bun's node_modules as a fixed-output derivation, which is the only part a non-Nix user would miss — nothing else in it is portable
 - **phall1 b07e851d** — protobuf is undocumented in base README, skills/motel-debug/SKILL.md:19, src/instructions.ts:10 and the two OpenAPI ingest descriptions; also carries otlpProtobuf.test.ts
 - **sms-swe 06663d39** — same docs and otlpProtobuf.test.ts as b07e851d
 - **tim-smart ad535924** — prettier config + devDependency, .direnv ignore, Effect.fn -> Effect.withSpan in daemon.ts (base still has Effect.fn at :459/:468/:474)
@@ -3426,7 +3405,7 @@ low-water acceptance tests, msutkowski's worker offload for the write path.
 | source | commits | change |
 | --- | --- | --- |
 | [UsefulSoftwareCo](#fork-usefulsoftwareco) | `173a24d1` (28 files) | Run the collector on workerd behind a Durable Object, with its own SQL adapter and bound tests |
-| [isaac-renner](#fork-isaac-renner) | `c1d5c495` | Nix flake / Home Manager packaging |
+| ~~isaac-renner~~ | `c1d5c495` | **dropped by request** — Nix / Home Manager packaging is out of scope for this fork; see [removed.md](removed.md) |
 | [davemooreuws](#fork-davemooreuws) | `f404acd0` | Windows `processIdentity` via kernel32 FFI |
 | [chiefnoah](#fork-chiefnoah) | `57244c97` | Empty OTLP `parentSpanId` → NULL (one line) |
 | [julianarchila](#fork-julianarchila) | `3e7f8c65` | AI-call detection across GenAI semconv variants — upstream detects `gen_ai.*` already, so read both before choosing |
