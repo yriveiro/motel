@@ -1,0 +1,13 @@
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index 4e78374..986a852 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -978,7 +978,7 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 					);
+ 
+ 					CREATE INDEX IF NOT EXISTS idx_span_attributes_key_value ON span_attributes(key, value, trace_id, span_id);
+-					CREATE INDEX IF NOT EXISTS idx_span_attributes_trace_span ON span_attributes(trace_id, span_id);
++					DROP INDEX IF EXISTS idx_span_attributes_trace_span;
+ 
+ 					CREATE TABLE IF NOT EXISTS log_attributes (
+ 						log_id INTEGER NOT NULL,

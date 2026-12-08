@@ -1,0 +1,617 @@
+diff --git a/README.md b/README.md
+index c6f2124..01fd384 100644
+--- a/README.md
++++ b/README.md
+@@ -135,3 +135,22 @@ telemetry. Correlated logs may include secrets, tokens, or PII if your
+ app logs them; AI call traces may include full prompt content and
+ response text. Treat the local SQLite store as sensitive development
+ data when pointing motel at real workloads.
++
++### Ingestion readiness
++
++`GET /api/health` reports process identity and liveness. `GET /api/readiness` reports cached
++writer diagnostics without querying SQLite or joining the ingestion queue. It returns HTTP
++200 for `ready`, and 503 for `starting`, `overloaded`, or `failed`. `motel status` includes this
++snapshot when the daemon supports it; older servers remain compatible.
++
++`overloaded` means an awaiting request is at least five seconds old or at least 64 requests
++are outstanding. This is a pressure signal, not an instruction to restart a shared daemon.
++Idle time does not imply failure. `failed` records worker exit/error and requires operator
++inspection. Outstanding counts/bytes describe awaiting callers, not durable queued data;
++client cancellation cannot undo a SQLite commit. Empty probes do not advance `lastCommitAt`.
++Maintenance reports its latest operation, duration, and outcome without telemetry payloads.
++
++Run `bun scripts/bench-shared-daemon.ts` for an isolated reduced-cap mixed workload, or add
++`--1gib` for the representative capacity profile. Both create and remove their own database,
++include a held reader, and report request latency percentiles, failures, and database/WAL size.
++They never benchmark the shared machine-global database.
+diff --git a/scripts/bench-shared-daemon.ts b/scripts/bench-shared-daemon.ts
+new file mode 100644
+index 0000000..830cc30
+--- /dev/null
++++ b/scripts/bench-shared-daemon.ts
+@@ -0,0 +1,87 @@
++/** Isolated contention benchmark. Never opens the machine-global telemetry database. */
++import { Database } from "bun:sqlite"
++import { mkdtempSync, rmSync, statSync } from "node:fs"
++import { tmpdir } from "node:os"
++import { join } from "node:path"
++import { Effect } from "effect"
++import { createDaemonManager } from "../src/daemon.ts"
++
++const representative = process.argv.includes("--1gib")
++const capMb = representative ? 1024 : 16
++const root = mkdtempSync(join(tmpdir(), "motel-contention-"))
++const databasePath = join(root, "telemetry.sqlite")
++const port = 33000 + Math.floor(Math.random() * 2000)
++process.env.MOTEL_OTEL_MAX_DB_SIZE_MB = String(capMb)
++process.env.MOTEL_OTEL_RETENTION_INTERVAL_SECONDS = "1"
++process.env.MOTEL_OTEL_RETENTION_LOG_BATCH = "250"
++const manager = createDaemonManager({ runtimeDir: root, databasePath, port })
++const base = `http://127.0.0.1:${port}`
++const samples: Record<string, number[]> = {}
++let failures = 0
++let records = 0
++const request = async (name: string, path: string, body?: unknown) => {
++	const started = performance.now()
++	try {
++		const response = await fetch(`${base}${path}`, {
++			signal: AbortSignal.timeout(30000),
++			...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
++		})
++		await response.arrayBuffer()
++		if (!response.ok) failures++
++	} catch { failures++ }
++	;(samples[name] ??= []).push(performance.now() - started)
++}
++const attributes = (run: number) => [
++	{ key: "service.name", value: { stringValue: "contention" } },
++	{ key: "samva.qa.run.id", value: { stringValue: `run-${run}` } },
++]
++const logs = (run: number) => ({ resourceLogs: [{ resource: { attributes: attributes(run) }, scopeLogs: [{ logRecords: Array.from({ length: 250 }, (_, index) => ({
++	timeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
++	body: { stringValue: `${run}-${records++}-${index} ${"representative log payload ".repeat(160)}` },
++})) }] }] })
++const traces = (run: number) => ({ resourceSpans: [{ resource: { attributes: attributes(run) }, scopeSpans: [{ spans: Array.from({ length: 50 }, () => ({
++	traceId: crypto.randomUUID().replaceAll("-", ""), spanId: crypto.randomUUID().replaceAll("-", "").slice(0, 16), name: "harvest.run", status: { code: 1 },
++	startTimeUnixNano: String(BigInt(Date.now() - 100) * 1_000_000n), endTimeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
++})) }] }] })
++const bytes = (file: string) => { try { return statSync(file).size } catch { return 0 } }
++try {
++	await Effect.runPromise(manager.ensure)
++	// Seed beyond the configured live-page target while retention is active.
++	const rounds = representative ? 1400 : 30
++	for (let round = 0; round < rounds; round++) {
++		await request("seed", "/v1/logs", logs(round % 4))
++		if (round % 100 === 0) process.stderr.write(`seed ${round}/${rounds}\n`)
++	}
++	const db = new Database(databasePath, { readonly: true })
++	const before = { database: bytes(databasePath), wal: bytes(`${databasePath}-wal`) }
++	// Hold a WAL snapshot across subsequent writes, then run ingest and harvest together.
++	db.exec("BEGIN")
++	db.query("SELECT count(*) FROM logs").get()
++	await request("logs", "/v1/logs", logs(0))
++	const started = performance.now()
++	try {
++		while (performance.now() - started < 15000) {
++			await Promise.all([
++				...Array.from({ length: 4 }, (_, run) => request("logs", "/v1/logs", logs(run))),
++				request("traces", "/v1/traces", traces(0)),
++				request("search", "/api/spans/search?service=contention&attr.samva.qa.run.id=run-0&limit=100"),
++				request("harvest", "/api/logs/search?service=contention&attr.samva.qa.run.id=run-1&limit=100"),
++				request("health", "/api/health"),
++				request("readiness", "/api/readiness"),
++			])
++		}
++	} finally { db.exec("ROLLBACK"); db.close() }
++	const inspect = new Database(databasePath, { readonly: true })
++	const pages = inspect.query("PRAGMA page_count").get()
++	const free = inspect.query("PRAGMA freelist_count").get()
++	inspect.close()
++	const summary = Object.fromEntries(Object.entries(samples).map(([name, values]) => {
++		values.sort((a, b) => a - b)
++		const quantile = (q: number) => Math.round(values[Math.min(values.length - 1, Math.floor(values.length * q))]! * 100) / 100
++		return [name, { count: values.length, p50: quantile(.5), p95: quantile(.95), p99: quantile(.99), max: quantile(1) }]
++	}))
++	console.log(JSON.stringify({ profile: representative ? "1gib" : "reduced", capMb, failures, before, after: { database: bytes(databasePath), wal: bytes(`${databasePath}-wal`), pages, free }, milliseconds: summary }, null, 2))
++} finally {
++	await Effect.runPromise(manager.stop)
++	rmSync(root, { recursive: true, force: true })
++}
+diff --git a/src/daemon.ts b/src/daemon.ts
+index 078fd2c..51ae5b9 100644
+--- a/src/daemon.ts
++++ b/src/daemon.ts
+@@ -1,7 +1,8 @@
+ import * as fs from "node:fs"
+ import { promises as fsp } from "node:fs"
+ import * as path from "node:path"
+-import { Effect } from "effect"
++import { Effect, Schema } from "effect"
++import { IngestReadiness } from "./ingestReadiness.ts"
+ import { isAlive, isManagedDaemonProcess, listAliveEntries, motelStateDir, MOTEL_SERVICE_ID, processIdentity, removeRegistryEntry, type RegistryEntry } from "./registry.js"
+ 
+ const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")
+@@ -58,6 +59,7 @@ type DaemonConfig = {
+ }
+ 
+ export type DaemonStatus = {
++	readonly readiness?: IngestReadiness
+ 	readonly running: boolean
+ 	readonly managed: boolean
+ 	readonly service: string | null
+@@ -321,8 +323,18 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager
+ 		}
+ 
+ 		const mismatch = describeManagedMismatch(health)
++		let readiness: IngestReadiness | undefined
++		if (mismatch === null) {
++			try {
++				const response = await fetch(`${config.baseUrl}/api/readiness`, { signal: AbortSignal.timeout(timeoutMs) })
++				if (response.status === 200 || response.status === 503) {
++					readiness = Schema.decodeUnknownSync(IngestReadiness)(await response.json())
++				}
++			} catch { /* Older daemons can still answer the identity handshake. */ }
++		}
+ 		const managed = mismatch === null && registry?.pid === health.pid && registry.instanceId === health.instanceId && isManagedDaemonProcess(registry)
+ 		return {
++			readiness,
+ 			running: mismatch === null,
+ 			managed,
+ 			service: health.service,
+diff --git a/src/httpApi.ts b/src/httpApi.ts
+index 69f24f6..a8df31b 100644
+--- a/src/httpApi.ts
++++ b/src/httpApi.ts
+@@ -6,6 +6,8 @@ import {
+ 	TraceItem, TraceSummaryItem, SpanItem, LogItem,
+ } from "./domain.js"
+ 
++import { IngestReadiness } from "./ingestReadiness.js"
++
+ const ErrorResponse = Schema.Struct({ error: Schema.String })
+ const Meta = Schema.Struct({
+ 	limit: Schema.Number,
+@@ -80,6 +82,9 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
+ 					.annotate(OpenApi.Summary, "Health check and identity handshake")
+ 					.annotate(OpenApi.Description, "Returns liveness plus identity fields (pid, url, workdir, startedAt, version). Doubles as the MCP discovery handshake: clients compare the returned pid against a registry entry to detect stale registrations that now point at an impostor process on the same port."),
+ 
++				HttpApiEndpoint.get("readiness", "/api/readiness", { success: IngestReadiness, error: IngestReadiness.pipe(HttpApiSchema.status(503)) })
++					.annotate(OpenApi.Summary, "Cached writer readiness and progress; does not enqueue database work"),
++
+ 				HttpApiEndpoint.post("ingestTraces", "/v1/traces", {
+ 					payload: Schema.Unknown,
+ 					success: IngestTraceResponse,
+diff --git a/src/ingestReadiness.test.ts b/src/ingestReadiness.test.ts
+new file mode 100644
+index 0000000..ad0fe68
+--- /dev/null
++++ b/src/ingestReadiness.test.ts
+@@ -0,0 +1,70 @@
++import { Database } from "bun:sqlite"
++import { expect, test } from "bun:test"
++import { mkdtempSync, rmSync } from "node:fs"
++import { tmpdir } from "node:os"
++import { join } from "node:path"
++import { Effect } from "effect"
++import { createDaemonManager } from "./daemon.ts"
++import { IngestProgress, type IngestReadiness } from "./ingestReadiness.ts"
++
++const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
++
++test("idle readiness, overload age, empty commits, and terminal failure are distinct", () => {
++	const progress = new IngestProgress()
++	expect(progress.snapshot().state).toBe("starting")
++	progress.receive({ _tag: "ready" })
++	expect(progress.snapshot(Date.now() + 86_400_000).state).toBe("ready")
++	const finish = progress.begin(42, 100)
++	expect(progress.snapshot(5100)).toMatchObject({ state: "overloaded", outstandingBytes: 42, outstandingRequests: 1 })
++	progress.receive({ _tag: "commit", records: 0, at: 500 })
++	expect(progress.snapshot().lastCommitAt).toBeNull()
++	finish()
++	finish()
++	expect(progress.snapshot()).toMatchObject({ state: "ready", outstandingBytes: 0, outstandingRequests: 0 })
++	progress.fail()
++	progress.receive({ _tag: "ready" })
++	expect(progress.snapshot().state).toBe("failed")
++})
++
++test("cached readiness bypasses a blocked writer and acknowledgement follows commit", async () => {
++	const runtimeDir = mkdtempSync(join(tmpdir(), "motel-readiness-"))
++	const databasePath = join(runtimeDir, "telemetry.sqlite")
++	const port = 31000 + Math.floor(Math.random() * 2000)
++	const manager = createDaemonManager({ runtimeDir, databasePath, port })
++	let lock: Database | undefined
++	try {
++		await Effect.runPromise(manager.ensure)
++		const base = `http://127.0.0.1:${port}`
++		const readiness = async () => {
++			const response = await fetch(`${base}/api/readiness`, { signal: AbortSignal.timeout(1500) })
++			return await response.json() as IngestReadiness
++		}
++		expect((await readiness()).state).toBe("ready")
++		lock = new Database(databasePath)
++		lock.exec("BEGIN IMMEDIATE")
++		const body = JSON.stringify({ resourceLogs: [{ resource: { attributes: [{ key: "service.name", value: { stringValue: "readiness-test" } }] }, scopeLogs: [{ logRecords: [{ timeUnixNano: String(BigInt(Date.now()) * 1_000_000n), body: { stringValue: "commit barrier" } }] }] }] })
++		let acknowledged = false
++		const ingestion = fetch(`${base}/v1/logs`, { method: "POST", headers: { "content-type": "application/json" }, body }).then(async (response) => {
++			expect(response.status).toBe(200)
++			acknowledged = true
++			return response.json()
++		})
++		await sleep(150)
++		const snapshot = await readiness()
++		expect(snapshot.outstandingRequests).toBe(1)
++		expect(snapshot.outstandingBytes).toBe(Buffer.byteLength(body))
++		expect(acknowledged).toBe(false)
++		expect(lock.query("SELECT count(*) AS n FROM logs WHERE body = 'commit barrier'").get()).toEqual({ n: 0 })
++		lock.exec("COMMIT")
++		expect(await ingestion).toEqual({ insertedLogs: 1 })
++		for (let i = 0; i < 50 && (await readiness()).committedRecords === 0; i++) await sleep(10)
++		expect(await readiness()).toMatchObject({ state: "ready", outstandingRequests: 0, outstandingBytes: 0, committedRecords: 1 })
++		expect(lock.query("SELECT count(*) AS n FROM logs WHERE body = 'commit barrier'").get()).toEqual({ n: 1 })
++		expect((await Effect.runPromise(manager.getStatus)).readiness?.state).toBe("ready")
++	} finally {
++		try { lock?.exec("ROLLBACK") } catch { /* The successful path committed. */ }
++		lock?.close()
++		await Effect.runPromise(manager.stop)
++		rmSync(runtimeDir, { recursive: true, force: true })
++	}
++}, 30000)
+diff --git a/src/ingestReadiness.ts b/src/ingestReadiness.ts
+new file mode 100644
+index 0000000..4b76315
+--- /dev/null
++++ b/src/ingestReadiness.ts
+@@ -0,0 +1,82 @@
++import { Context, Schema } from "effect"
++
++const Maintenance = Schema.Struct({
++	operation: Schema.String,
++	startedAt: Schema.Number,
++	durationMs: Schema.NullOr(Schema.Number),
++	outcome: Schema.Literals(["running", "completed", "failed"]),
++})
++
++/** Cached writer diagnostics; reading this snapshot never dispatches SQLite work. */
++export const IngestReadiness = Schema.Struct({
++	state: Schema.Literals(["starting", "ready", "overloaded", "failed"]),
++	outstandingRequests: Schema.Number,
++	outstandingBytes: Schema.Number,
++	oldestRequestAgeMs: Schema.Number,
++	lastCommitAt: Schema.NullOr(Schema.Number),
++	committedRecords: Schema.Number,
++	maintenance: Schema.NullOr(Maintenance),
++})
++export type IngestReadiness = typeof IngestReadiness.Type
++
++export const WriterEvent = Schema.TaggedUnion({
++	ready: {},
++	commit: { records: Schema.Number, at: Schema.Number },
++	maintenance: { value: Maintenance },
++})
++export type WriterEvent = typeof WriterEvent.Type
++
++/** Worker-local publisher defaults to no-op for standalone store consumers. */
++export const WriterDiagnostics = Context.Reference<(event: WriterEvent) => void>("motel/WriterDiagnostics", {
++	defaultValue: (): ((event: WriterEvent) => void) => () => {},
++})
++
++/** Tracks awaiting callers, not durable queued work. Cancellation does not undo a commit. */
++export class IngestProgress {
++	private ready = false
++	private failed = false
++	private readonly requests = new Map<symbol, { at: number; bytes: number }>()
++	private lastCommitAt: number | null = null
++	private committedRecords = 0
++	private maintenance: IngestReadiness["maintenance"] = null
++
++	begin(bytes: number, now = Date.now()) {
++		const id = Symbol()
++		this.requests.set(id, { at: now, bytes })
++		return () => { this.requests.delete(id) }
++	}
++
++	fail() { this.failed = true }
++
++	receive(event: WriterEvent) {
++		switch (event._tag) {
++			case "ready": this.ready = true; break
++			case "commit":
++				if (event.records > 0) {
++					this.lastCommitAt = event.at
++					this.committedRecords += event.records
++				}
++				break
++			case "maintenance": this.maintenance = event.value; break
++		}
++	}
++
++	snapshot(now = Date.now()): IngestReadiness {
++		let oldestRequestAgeMs = 0
++		let outstandingBytes = 0
++		for (const request of this.requests.values()) {
++			oldestRequestAgeMs = Math.max(oldestRequestAgeMs, now - request.at)
++			outstandingBytes += request.bytes
++		}
++		return {
++			state: this.failed ? "failed" : !this.ready ? "starting" :
++				oldestRequestAgeMs >= 5000 || this.requests.size >= 64 ? "overloaded" : "ready",
++			outstandingRequests: this.requests.size,
++			outstandingBytes,
++			oldestRequestAgeMs,
++			lastCommitAt: this.lastCommitAt,
++			committedRecords: this.committedRecords,
++			maintenance: this.maintenance,
++		}
++	}
++}
+diff --git a/src/localServer.ts b/src/localServer.ts
+index eb0f1f7..29780ab 100644
+--- a/src/localServer.ts
++++ b/src/localServer.ts
+@@ -66,12 +66,14 @@ const readOtlpBody = <T>(
+ 		readonly headers: Readonly<Record<string, string | undefined>>
+ 	},
+ 	decodeProtobuf: (bytes: Uint8Array) => T,
+-): Effect.Effect<T, unknown> => {
++): Effect.Effect<{ payload: T; bytes: number }, unknown> => {
+ 	const contentType = (request.headers["content-type"] ?? "").toLowerCase()
+-	if (contentType.includes("application/x-protobuf") || contentType.includes("application/protobuf")) {
+-		return Effect.map(request.arrayBuffer, (buffer) => decodeProtobuf(new Uint8Array(buffer)))
+-	}
+-	return Effect.map(request.json, (payload) => payload as T)
++	return Effect.flatMap(request.arrayBuffer, (buffer) => Effect.try(() => ({
++		bytes: buffer.byteLength,
++		payload: contentType.includes("application/x-protobuf") || contentType.includes("application/protobuf")
++			? decodeProtobuf(new Uint8Array(buffer))
++			: JSON.parse(new TextDecoder().decode(buffer)) as T,
++	})))
+ }
+ 
+ // Log page loader: takes the parsed list params + any resource-specific
+@@ -191,6 +193,10 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 			.handle("health", () =>
+ 				HttpMiddleware.withLoggerDisabled(Effect.succeed(healthPayload())),
+ 			)
++			.handleRaw("readiness", () => HttpMiddleware.withLoggerDisabled(
++				Effect.flatMap(AsyncIngest, (ingest) => Effect.map(ingest.readiness,
++					(snapshot) => jsonResponse(snapshot, snapshot.state === "ready" ? 200 : 503))),
++			))
+ 			// OTLP ingest is routed to the worker thread via AsyncIngest
+ 			// so the main event loop stays free during heavy SQLite writes.
+ 			// Read queries use a separate query worker so synchronous SQLite
+@@ -199,8 +205,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 				HttpMiddleware.withLoggerDisabled(respondRaw(
+ 					Effect.flatMap(
+ 						readOtlpBody<OtlpTraceExportRequest>(request, decodeProtobufTraces),
+-						(payload) => Effect.map(
+-							Effect.flatMap(AsyncIngest, (ingest) => ingest.ingestTraces({ payload })),
++						(input) => Effect.map(
++							Effect.flatMap(AsyncIngest, (ingest) => ingest.ingestTraces(input)),
+ 							(result) => jsonResponse(result),
+ 						),
+ 					),
+@@ -210,8 +216,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 				HttpMiddleware.withLoggerDisabled(respondRaw(
+ 					Effect.flatMap(
+ 						readOtlpBody<OtlpLogExportRequest>(request, decodeProtobufLogs),
+-						(payload) => Effect.map(
+-							Effect.flatMap(AsyncIngest, (ingest) => ingest.ingestLogs({ payload })),
++						(input) => Effect.map(
++							Effect.flatMap(AsyncIngest, (ingest) => ingest.ingestLogs(input)),
+ 							(result) => jsonResponse(result),
+ 						),
+ 					),
+diff --git a/src/services/AsyncIngest.ts b/src/services/AsyncIngest.ts
+index d7e1dc4..64f7210 100644
+--- a/src/services/AsyncIngest.ts
++++ b/src/services/AsyncIngest.ts
+@@ -20,11 +20,12 @@
+  */
+ 
+ import * as BunWorker from "@effect/platform-bun/BunWorker"
+-import { Context, Effect, Layer, Scope } from "effect"
++import { Context, Effect, Layer, Scope, Schema } from "effect"
+ import * as RpcClient from "effect/unstable/rpc/RpcClient"
+ import type { RpcClientError } from "effect/unstable/rpc/RpcClientError"
+ import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+ import type { WorkerError } from "effect/unstable/workers/WorkerError"
++import { IngestProgress, WriterEvent, type IngestReadiness } from "../ingestReadiness.ts"
+ import { IngestRpcs } from "./ingestRpc.ts"
+ 
+ // RpcClient.make always surfaces RpcClientError in addition to the
+@@ -34,23 +35,35 @@ import { IngestRpcs } from "./ingestRpc.ts"
+ // unrelated structural mismatches.
+ export class AsyncIngest extends Context.Service<
+ 	AsyncIngest,
+-	RpcClient.FromGroup<typeof IngestRpcs, RpcClientError | WorkerError>
++	RpcClient.FromGroup<typeof IngestRpcs, RpcClientError | WorkerError> & { readonly readiness: Effect.Effect<IngestReadiness> }
+ >()("@motel/AsyncIngest") {}
+ 
+-// Protocol: RpcClient.layerProtocolWorker manages a worker pool and
+-// speaks msgpack over structured-clone messages. `size: 1` matches
+-// SQLite's single-writer constraint.
+-const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
+-	Layer.provide(RpcSerialization.layerMsgPack),
+-	Layer.provide(
+-		BunWorker.layer(() => new Worker(new URL("./telemetryWorker.ts", import.meta.url))),
+-	),
+-)
+-
+ export const AsyncIngestLive = Layer.effect(
+ 	AsyncIngest,
+ 	Effect.gen(function*() {
+ 		const scope = yield* Scope.Scope
++		const progress = new IngestProgress()
++		const channelName = `motel-ingest-${crypto.randomUUID()}`
++		const channel = yield* Effect.acquireRelease(
++			Effect.sync(() => new BroadcastChannel(channelName)),
++			(channel) => Effect.sync(() => channel.close()),
++		)
++		channel.onmessage = ({ data }) => {
++			const event = Schema.decodeUnknownSync(WriterEvent)(data)
++			progress.receive(event)
++		}
++		const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
++			Layer.provide(RpcSerialization.layerMsgPack),
++			Layer.provide(BunWorker.layer(() => {
++				const worker = new Worker(new URL("./telemetryWorker.ts", import.meta.url), {
++					env: { ...process.env, MOTEL_INGEST_DIAGNOSTICS_CHANNEL: channelName },
++				})
++				worker.addEventListener("error", () => progress.fail())
++				worker.addEventListener("close", () => progress.fail())
++				return worker
++			})),
++		)
++
+ 		// Keep daemon startup cheap: creating the RPC client here would eagerly
+ 		// spawn the worker and make /api/health wait on the worker's SQLite
+ 		// bootstrap. Cache a lazy initializer instead so the worker only starts
+@@ -59,7 +72,7 @@ export const AsyncIngestLive = Layer.effect(
+ 		// failures must not replace it: concurrent stale failures can otherwise
+ 		// invalidate a newer cached generation and orphan its SQLite writer and
+ 		// maintenance fibers. A poisoned worker stays failed until the managed
+-		// daemon is restarted, which the external ingest readiness probe handles.
++		// daemon is restarted, and diagnostics expose that failure for explicit operator recovery.
+ 		const getClient = yield* Effect.cached(Effect.gen(function*() {
+ 			const clientScope = yield* Scope.fork(scope, "sequential")
+ 			const protocolContext = yield* Layer.buildWithScope(WorkerProtocol, clientScope)
+@@ -71,10 +84,17 @@ export const AsyncIngestLive = Layer.effect(
+ 		// Start the sole writer/maintenance worker immediately, but do not make
+ 		// HTTP health wait for SQLite bootstrap. Managed readiness still verifies
+ 		// the worker through explicit ingest probes.
+-		yield* Effect.forkScoped(getClient.pipe(Effect.ignore))
++		yield* Effect.forkScoped(getClient.pipe(Effect.tapCause(() => Effect.sync(() => progress.fail())), Effect.ignore))
++		const track = <A, E, R>(bytes: number, effect: Effect.Effect<A, E, R>) =>
++			Effect.acquireUseRelease(
++				Effect.sync(() => progress.begin(bytes)),
++				() => effect,
++				(finish) => Effect.sync(finish),
++			)
+ 		return {
+-			ingestTraces: (input, options) => Effect.flatMap(getClient, (client) => client.ingestTraces(input, options)),
+-			ingestLogs: (input, options) => Effect.flatMap(getClient, (client) => client.ingestLogs(input, options)),
++			readiness: Effect.sync(() => progress.snapshot()),
++			ingestTraces: (input, options) => track(input.bytes ?? 0, Effect.flatMap(getClient, (client) => client.ingestTraces(input, options))),
++			ingestLogs: (input, options) => track(input.bytes ?? 0, Effect.flatMap(getClient, (client) => client.ingestLogs(input, options))),
+ 		}
+ 	}),
+ )
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index e0dfd38..08b5a3d 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite"
+ import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
+ import { dirname } from "node:path"
+ import { Cause, Clock, Effect, FileSystem, Layer, Schedule, Context } from "effect"
++import { WriterDiagnostics } from "../ingestReadiness.ts"
+ import { config } from "../config.js"
+ import type { AiCallDetail, AiCallSummary, FacetItem, LogItem, SpanItem, StatsItem, TraceItem, TraceSummaryItem, TraceSpanEvent, TraceSpanItem } from "../domain.js"
+ import { AI_ATTR_MAP, AI_FTS_KEYS, AI_TEXT_SEARCH_KEYS, truncatePreview } from "../domain.js"
+@@ -946,6 +947,16 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			}
+ 		}
+ 
++		const publishDiagnostic = yield* WriterDiagnostics
++		const observeMaintenance = <A, E, R>(operation: string, effect: Effect.Effect<A, E, R>) =>
++			Effect.suspend(() => {
++				const startedAt = Date.now()
++				publishDiagnostic({ _tag: "maintenance", value: { operation, startedAt, durationMs: null, outcome: "running" } })
++				return effect.pipe(Effect.onExit((exit) => Effect.sync(() => publishDiagnostic({
++					_tag: "maintenance", value: { operation, startedAt, durationMs: Date.now() - startedAt, outcome: exit._tag === "Success" ? "completed" : "failed" },
++				}))))
++			})
++
+ 		const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(function* () {
+ 			yield* Effect.sync(() => {
+ 				const pageCount = (db.query(`PRAGMA page_count`).get() as { page_count: number }).page_count
+@@ -1079,7 +1090,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 		if (opts.runRetention) {
+ 			// Cleanup runs on the telemetry worker, never the HTTP event loop.
+ 			yield* Effect.forkScoped(Effect.repeat(
+-				Effect.andThen(reconcileTraceSummaries, cleanupExpired()).pipe(Effect.catchCause((cause) => Effect.logWarning(`motel: maintenance pass failed: ${Cause.pretty(cause)}`))),
++				observeMaintenance("retention", Effect.andThen(reconcileTraceSummaries, cleanupExpired())).pipe(Effect.catchCause((cause) => Effect.logWarning(`motel: maintenance pass failed: ${Cause.pretty(cause)}`))),
+ 				Schedule.spaced(`${config.otel.retentionIntervalSeconds} seconds`),
+ 			))
+ 
+@@ -1089,7 +1100,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			// burst of inserts grows the freelist again. Decoupling lets us
+ 			// catch up adaptively (see VACUUM_PAGES_BUSY/PANIC) without
+ 			// changing the cost of the heavier delete sweep.
+-			yield* Effect.forkScoped(Effect.repeat(reclaimSpace(), Schedule.spaced("10 seconds")))
++			yield* Effect.forkScoped(Effect.repeat(observeMaintenance("reclaim", reclaimSpace()), Schedule.spaced("10 seconds")))
+ 
+ 			// Periodically refresh query planner stats. `PRAGMA optimize` is a
+ 			// no-op when nothing has changed, so this is essentially free on idle
+@@ -1099,7 +1110,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			const refreshPlannerStats = Effect.sync(() => {
+ 				try { db.exec(`PRAGMA optimize;`) } catch { /* ignore */ }
+ 			})
+-			yield* Effect.forkScoped(Effect.repeat(refreshPlannerStats, Schedule.spaced("15 minutes")))
++			yield* Effect.forkScoped(Effect.repeat(observeMaintenance("planner", refreshPlannerStats), Schedule.spaced("15 minutes")))
+ 		}
+ 
+ 		// Incrementally rebuild historical AI attributes in bounded batches.
+diff --git a/src/services/ingestRpc.ts b/src/services/ingestRpc.ts
+index 65a4863..1cd6af3 100644
+--- a/src/services/ingestRpc.ts
++++ b/src/services/ingestRpc.ts
+@@ -27,12 +27,12 @@ export class IngestError extends Schema.TaggedError<IngestError>()("IngestError"
+ 
+ export const IngestRpcs = RpcGroup.make(
+ 	Rpc.make("ingestTraces", {
+-		payload: { payload: Schema.Unknown },
++		payload: { payload: Schema.Unknown, bytes: Schema.optionalKey(Schema.Number) },
+ 		success: Schema.Struct({ insertedSpans: Schema.Number }),
+ 		error: IngestError,
+ 	}),
+ 	Rpc.make("ingestLogs", {
+-		payload: { payload: Schema.Unknown },
++		payload: { payload: Schema.Unknown, bytes: Schema.optionalKey(Schema.Number) },
+ 		success: Schema.Struct({ insertedLogs: Schema.Number }),
+ 		error: IngestError,
+ 	}),
+diff --git a/src/services/telemetryWorker.ts b/src/services/telemetryWorker.ts
+index 81af541..9d15a88 100644
+--- a/src/services/telemetryWorker.ts
++++ b/src/services/telemetryWorker.ts
+@@ -20,9 +20,14 @@ import { Effect, Layer } from "effect"
+ import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+ import * as RpcServer from "effect/unstable/rpc/RpcServer"
+ import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
++import { WriterDiagnostics, type WriterEvent } from "../ingestReadiness.ts"
+ import { IngestError, IngestRpcs } from "./ingestRpc.ts"
+ import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
+ 
++const channelName = process.env.MOTEL_INGEST_DIAGNOSTICS_CHANNEL
++const channel = channelName ? new BroadcastChannel(channelName) : undefined
++const publish = (event: WriterEvent) => channel?.postMessage(event)
++
+ // Wire the two RPC methods to the existing TelemetryStore service.
+ // The store's ingest methods already carry their own Effect.fn spans,
+ // so the worker-side traces show up correctly attributed — the RPC
+@@ -32,13 +37,16 @@ import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
+ const IngestHandlers = IngestRpcs.toLayer(
+ 	Effect.gen(function*() {
+ 		const store = yield* TelemetryStore
++		publish({ _tag: "ready" })
+ 		return {
+ 			ingestTraces: ({ payload }) =>
+ 				store.ingestTraces(payload as OtlpTraceExportRequest).pipe(
++					Effect.tap((result) => Effect.sync(() => publish({ _tag: "commit", records: result.insertedSpans, at: Date.now() }))),
+ 					Effect.mapError((cause) => new IngestError({ message: String(cause) })),
+ 				),
+ 			ingestLogs: ({ payload }) =>
+ 				store.ingestLogs(payload as OtlpLogExportRequest).pipe(
++					Effect.tap((result) => Effect.sync(() => publish({ _tag: "commit", records: result.insertedLogs, at: Date.now() }))),
+ 					Effect.mapError((cause) => new IngestError({ message: String(cause) })),
+ 				),
+ 		}
+@@ -56,4 +64,4 @@ const WorkerLive = RpcServer.layer(IngestRpcs).pipe(
+ // BunRuntime.runMain installs signal handlers so the scope closes
+ // cleanly on termination; the BunHttpServer layer pattern from the
+ // main server carries over here.
+-Layer.launch(WorkerLive).pipe(BunRuntime.runMain)
++Layer.launch(WorkerLive).pipe(Effect.provideService(WriterDiagnostics, publish), Effect.ensuring(Effect.sync(() => channel?.close())), BunRuntime.runMain)

@@ -1,0 +1,408 @@
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index f0ed9ee..79a2b34 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -513,12 +513,6 @@ export class TelemetryStore extends Context.Service<
+ 		 * holds between retention passes rather than only after each. A no-op within the bound.
+ 		 */
+ 		readonly holdSizeBound: Effect.Effect<void, Error>
+-		/**
+-		 * Whether the store has room for another export: within `MOTEL_OTEL_MAX_DB_SIZE_MB`, or
+-		 * back within it after one eviction pass. An export that finds no room is refused, so
+-		 * ingest faster than eviction cannot grow the store past its bound.
+-		 */
+-		readonly makeRoom: Effect.Effect<boolean, Error>
+ 		/** Retention passes that evicted traces since the store opened, and how many they evicted. */
+ 		readonly evictions: () => { readonly passes: number; readonly traces: number }
+ 	}
+@@ -542,6 +536,21 @@ export class TelemetryStore extends Context.Service<
+ export interface TelemetryStoreOptions {
+ 	readonly readonly: boolean
+ 	readonly runRetention: boolean
++	/**
++	 * Refuse an export, with `StoreOverBound`, while the store is over `MOTEL_OTEL_MAX_DB_SIZE_MB`
++	 * after one eviction pass, instead of storing it. Set by the workerd collector, which answers
++	 * the refusal with 429 and Retry-After; the native daemon holds its bound with its retention
++	 * loop and stores every export, as before.
++	 */
++	readonly refuseOverBound?: boolean
++}
++
++/** An export the store refused because it is over its size bound and eviction has not caught up. */
++export class StoreOverBound extends Error {
++	readonly _tag = "StoreOverBound"
++	constructor() {
++		super("Telemetry store is over its size bound")
++	}
+ }
+ 
+ /** Construct the shared query and ingest logic over an owned SQLite connection. */
+@@ -909,8 +918,8 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 				//
+ 				// A pass evicts batches until the store is back within its age, span-count and
+ 				// size bounds or its time budget runs out; the next pass continues from there.
+-				// Exports cannot outgrow the size bound meanwhile: `makeRoom` refuses them while
+-				// the store is still over it.
++				// With `refuseOverBound`, exports cannot outgrow the size bound meanwhile: the store
++				// refuses them while it is still over it.
+ 				const passStarted = Date.now()
+ 				let spans = Number((db.query(`SELECT COALESCE(SUM(span_count), 0) AS value FROM trace_summaries`).get() as { value: number }).value)
+ 				let dbSize = db.usedBytes()
+@@ -934,11 +943,9 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 					swept = true
+ 					const orphanAttributes = db.query(`DELETE FROM log_attributes WHERE rowid IN (SELECT log_attributes.rowid FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id) LIMIT ?)`).run(config.otel.retentionLogBatch)
+ 					deletedOrphans = deletedOrphans || Number(orphanAttributes.changes) > 0
+-					try {
++					if (hasFts) {
+ 						const orphanFts = db.query(`DELETE FROM log_body_fts WHERE rowid IN (SELECT rowid FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER)) LIMIT ?)`).run(config.otel.retentionLogBatch)
+ 						deletedOrphans = deletedOrphans || Number(orphanFts.changes) > 0
+-					} catch {
+-						// FTS table may not exist on old DBs.
+ 					}
+ 				}
+ 				while (Date.now() - passStarted < config.otel.retentionPassBudgetMs) {
+@@ -980,6 +987,18 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 						for (const row of oldest) {
+ 							if (batchSpans >= excess || !take(row)) break
+ 						}
++						// The size bound wins over keeping running traces whole. A store over its bound
++						// whose every trace still has a running span would otherwise evict nothing, and
++						// with exports refused while it is over, the spans that would end those traces
++						// could never arrive.
++						if (toEvict.size === 0 && dbSize > maxDbSizeBytes) {
++							const running = db.query(
++								`SELECT trace_id, span_count FROM trace_summaries ORDER BY started_at_ms ASC LIMIT ?`,
++							).all(config.otel.retentionTraceBatch) as readonly { trace_id: string; span_count: number }[]
++							for (const row of running) {
++								if (batchSpans >= excess || !take(row)) break
++							}
++						}
+ 					}
+ 
+ 					// Logs have their own retention boundary. A correlated log may refer
+@@ -1026,12 +1045,9 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 				}
+ 				// The operation index names its trace only in an UNINDEXED column, so a delete from it
+ 				// reads the whole index; one delete covers every trace this pass evicted.
+-				if (evictedTraceIds.length > 0) {
+-					try {
+-						db.query(`DELETE FROM span_operation_fts WHERE trace_id IN ${jsonValues}`).run(JSON.stringify(evictedTraceIds))
+-					} catch {
+-						// FTS table may not exist on old DBs.
+-					}
++				// A failure here fails the pass, and its transaction leaves nothing half-deleted.
++				if (evictedTraceIds.length > 0 && hasFts) {
++					db.query(`DELETE FROM span_operation_fts WHERE trace_id IN ${jsonValues}`).run(JSON.stringify(evictedTraceIds))
+ 				}
+ 				// A pass whose batches deleted no logs still sweeps once, for orphans left by anything else.
+ 				if (!swept) sweepOrphans()
+@@ -1158,8 +1174,17 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 			if (opts.runRetention) yield* Effect.forkScoped(backfillAttrFts)
+ 		}
+ 
++		// Every stored export passes through `ingestTraces` or `ingestLogs`, whichever route or
++		// path spelling it arrived by, so the size bound is held here. The last check and the
++		// write run in one synchronous step, so no other export can be stored between them, and
++		// the store exceeds its bound by at most the rows one export writes.
++		const overBound = () => opts.refuseOverBound === true && db.usedBytes() > maxDbSizeBytes
++		const makeRoom = Effect.suspend(() => (overBound() ? cleanupExpired() : Effect.void))
++
+ 		const ingestTraces = Effect.fn("motel/TelemetryStore.ingestTraces")(function* (payload: OtlpTraceExportRequest) {
+-			return yield* Effect.sync(() => {
++			yield* makeRoom
++			const stored = yield* Effect.sync(() => {
++				if (overBound()) return null
+ 				let insertedSpans = 0
+ 				const transaction = db.transaction((request: OtlpTraceExportRequest) => {
+ 					const touchedTraceIds = new Set<string>()
+@@ -1255,10 +1280,14 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 				transaction(payload)
+ 				return { insertedSpans }
+ 			})
++			if (stored === null) return yield* Effect.fail(new StoreOverBound())
++			return stored
+ 		})
+ 
+ 		const ingestLogs = Effect.fn("motel/TelemetryStore.ingestLogs")(function* (payload: OtlpLogExportRequest) {
+-			return yield* Effect.sync(() => {
++			yield* makeRoom
++			const stored = yield* Effect.sync(() => {
++				if (overBound()) return null
+ 				let insertedLogs = 0
+ 				const transaction = db.transaction((request: OtlpLogExportRequest) => {
+ 					const touchedLogBodies: Array<readonly [string, string]> = []
+@@ -1307,6 +1336,8 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 				transaction(payload)
+ 				return { insertedLogs }
+ 			})
++			if (stored === null) return yield* Effect.fail(new StoreOverBound())
++			return stored
+ 		})
+ 
+ 		const listServices = Effect.fn("motel/TelemetryStore.listServices")(function* () {
+@@ -2545,9 +2576,7 @@ export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryS
+ 			aiCallStats,
+ 			runRetentionNow: Effect.andThen(backfillBatch, Effect.andThen(reconcileTraceSummaries, cleanupExpired())),
+ 			holdSizeBound: Effect.suspend(() => (isDraining() || db.usedBytes() > maxDbSizeBytes ? cleanupExpired() : Effect.void)),
+-			makeRoom: Effect.suspend(() =>
+-				db.usedBytes() <= maxDbSizeBytes ? Effect.succeed(true) : Effect.map(cleanupExpired(), () => db.usedBytes() <= maxDbSizeBytes),
+-			),
++
+ 			evictions: () => ({ ...evictions }),
+ 		})
+ 	})
+diff --git a/src/telemetry.test.ts b/src/telemetry.test.ts
+index f607d37..9059f53 100644
+--- a/src/telemetry.test.ts
++++ b/src/telemetry.test.ts
+@@ -1219,6 +1219,72 @@ describe("motel telemetry store", () => {
+ 		}
+ 	})
+ 
++	it("fails and rolls back a retention pass whose search-index delete fails", async () => {
++		// The pass's delete from the operation index used to swallow any error, so the spans' deletion
++		// was kept and their index rows were left for good.
++		const path = join(tempDir, "failed-index-delete.sqlite")
++		const sqlite = new Database(path)
++		let armed = false
++		const database = {
++			exec: (sql: string) => {
++				sqlite.exec(sql)
++			},
++			query: (sql: string) => {
++				const statement = sqlite.query(sql)
++				if (!sql.startsWith("DELETE FROM span_operation_fts WHERE trace_id IN")) return statement
++				return { ...statement, all: statement.all.bind(statement), get: statement.get.bind(statement), run: (...values: Array<never>) => {
++					if (armed) throw new Error("injected index failure")
++					return statement.run(...values)
++				} }
++			},
++			transaction: <A extends unknown[], B>(run: (...args: A) => B) => sqlite.transaction(run) as (...args: A) => B,
++			usedBytes: () => {
++				const one = (name: string) => Number(Object.values(sqlite.query(`PRAGMA ${name}`).get() as object)[0])
++				return (one("page_count") - one("freelist_count")) * one("page_size")
++			},
++			reclaim: () => {},
++			checkpoint: () => {},
++			optimize: () => {},
++		}
++		const old = BigInt(Date.now() - 48 * 60 * 60 * 1000) * 1_000_000n
++		const counts = () => ({
++			spans: (sqlite.query(`SELECT COUNT(*) AS c FROM spans WHERE trace_id = 'failed-index-trace'`).get() as { c: number }).c,
++			search: (sqlite.query(`SELECT COUNT(*) AS c FROM span_operation_fts WHERE trace_id = 'failed-index-trace'`).get() as { c: number }).c,
++		})
++		try {
++			const [failed, afterFailure, afterRetry] = await Effect.runPromise(
++				Effect.scoped(
++					Effect.gen(function* () {
++						const store = yield* makeTelemetryStoreEffect(database as never, { readonly: false, runRetention: false })
++						yield* store.ingestTraces({
++							resourceSpans: [{
++								resource: { attributes: [{ key: "service.name", value: { stringValue: "failed-index" } }] },
++								scopeSpans: [{ spans: ["a", "b"].map((id, index) => ({
++									traceId: "failed-index-trace",
++									spanId: `failed-index-${id}`,
++									name: `failed.index.${id}`,
++									startTimeUnixNano: String(old + BigInt(index) * 1_000_000n),
++									endTimeUnixNano: String(old + BigInt(index + 1) * 1_000_000n),
++								})) }],
++							}],
++						})
++						armed = true
++						const failed = yield* Effect.exit(store.runRetentionNow)
++						const afterFailure = counts()
++						armed = false
++						yield* store.runRetentionNow
++						return [failed._tag, afterFailure, counts()] as const
++					}),
++				).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
++			)
++			expect(failed).toBe("Failure")
++			expect(afterFailure).toEqual({ spans: 2, search: 2 })
++			expect(afterRetry).toEqual({ spans: 0, search: 0 })
++		} finally {
++			sqlite.close()
++		}
++	})
++
+ 	it("stores an identical resent export without rewriting its rows", async () => {
+ 		const now = BigInt(Date.now()) * 1_000_000n
+ 		const span = (spanId: string, offset: bigint) => ({
+diff --git a/src/workerd.bounds.test.ts b/src/workerd.bounds.test.ts
+index 1d74ab5..d31612e 100644
+--- a/src/workerd.bounds.test.ts
++++ b/src/workerd.bounds.test.ts
+@@ -325,8 +325,14 @@ test("workerd collector holds its size bound under ingest faster than its capped
+ 	let refused = 0
+ 	let status: { refused: Record<string, number>; evictions: { passes: number } }
+ 	try {
++		// Any spelling of the ingest path the collector stores from is held to the same bound.
++		const paths = ["/v1/traces", "/v1/Traces", "/v1/%74races", "//v1/traces/"]
+ 		for (let tick = 0; tick < 100; tick++) {
+-			const response = await post(collector.origin, JSON.stringify(traceExport(400)))
++			const response = await fetch(`${collector.origin}${paths[tick % paths.length]}`, {
++				method: "POST",
++				headers: { "content-type": "application/json" },
++				body: JSON.stringify(traceExport(400)),
++			})
+ 			await response.arrayBuffer()
+ 			if (response.status === 429) {
+ 				expect(response.headers.get("retry-after")).toBe("1")
+@@ -347,6 +353,39 @@ test("workerd collector holds its size bound under ingest faster than its capped
+ 	await rm(collector.directory, { recursive: true, force: true })
+ }, 120_000)
+ 
++test("workerd collector over its bound with only running traces evicts them rather than refuse every export", async () => {
++	// Eviction keeps running traces whole, but the size bound comes first: a store filled with
++	// traces whose spans have not ended would otherwise evict nothing, refuse every export, and
++	// never receive the spans that end those traces.
++	const cap = 4
++	const collector = await startCollector({ MOTEL_OTEL_MAX_SPANS: 10_000_000, MOTEL_OTEL_MAX_DB_SIZE_MB: cap, MOTEL_OTEL_RETENTION_INTERVAL_SECONDS: 3_600 })
++	const running = (spans: number) => {
++		const exported = traceExport(spans)
++		for (const span of exported.resourceSpans[0]!.scopeSpans[0]!.spans as Array<{ endTimeUnixNano: string }>) span.endTimeUnixNano = "0"
++		return exported
++	}
++	let accepted = 0
++	try {
++		// Fill past the bound with running traces only.
++		for (let tick = 0; tick < 40; tick++) {
++			const response = await post(collector.origin, JSON.stringify(running(400)))
++			await response.arrayBuffer()
++		}
++		// Completed exports are stored again once eviction has made room.
++		for (let tick = 0; tick < 20; tick++) {
++			const response = await post(collector.origin, JSON.stringify(traceExport(400)))
++			await response.arrayBuffer()
++			if (response.status === 200) accepted += 1
++			else expect(response.status).toBe(429)
++		}
++	} finally {
++		await collector.stop()
++	}
++	expect(accepted).toBeGreaterThan(0)
++	expect((await storedTelemetry(collector.directory)).bytes).toBeLessThanOrEqual(cap * mebibyte + bounds.MOTEL_OTEL_MAX_INGEST_BYTES)
++	await rm(collector.directory, { recursive: true, force: true })
++}, 120_000)
++
+ test("workerd collector refuses ingest beyond its queue and size bounds and counts what it refused", async () => {
+ 	const collector = await startCollector()
+ 	const held: Array<ReadableStreamDefaultController<Uint8Array>> = []
+diff --git a/src/workerd.ts b/src/workerd.ts
+index aae93a0..cbf816a 100644
+--- a/src/workerd.ts
++++ b/src/workerd.ts
+@@ -5,7 +5,7 @@ import { config } from "./config.js"
+ import { motelApi } from "./httpServer.js"
+ import { AsyncIngest } from "./services/AsyncIngest.js"
+ import { IngestError } from "./services/ingestRpc.js"
+-import { makeTelemetryStoreEffect, TelemetryStoreReadonly, type TelemetryStore } from "./services/TelemetryStore.js"
++import { makeTelemetryStoreEffect, StoreOverBound, TelemetryStoreReadonly, type TelemetryStore } from "./services/TelemetryStore.js"
+ import { workerdDatabase } from "./services/TelemetryStoreWorkerd.js"
+ import { TraceExport, LogExport } from "./otlpSchema.js"
+ import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
+@@ -29,6 +29,20 @@ const health = () => ({
+ })
+ 
+ const ingestPaths = new Set(["/v1/traces", "/v1/logs"])
++/**
++ * The path a request names as the typed routes match it: percent-decoded, case-insensitive, with
++ * repeated and trailing slashes ignored. Every spelling of an ingest path takes the bounded ingest
++ * route; the store refuses over-bound exports from any route anyway.
++ */
++const ingestPath = (pathname: string) => {
++	let decoded = pathname
++	try {
++		decoded = decodeURIComponent(pathname)
++	} catch {
++		// A malformed escape is matched as written.
++	}
++	return decoded.toLowerCase().replace(/\/{2,}/g, "/").replace(/(.)\/+$/, "$1")
++}
+ const refusalLogInterval = 60_000
+ 
+ /** Read a body without a declared length, giving up once it exceeds `limit` bytes. */
+@@ -87,7 +101,7 @@ export class MotelCollector {
+ 		// The actor owns one connection and bootstrap. No native handle or detached fiber
+ 		// escapes this scoped construction; durable alarms own subsequent maintenance.
+ 		this.store = state.blockConcurrencyWhile(() =>
+-			Effect.runPromise(Effect.scoped(makeTelemetryStoreEffect(workerdDatabase(state.storage), { readonly: false, runRetention: false }))),
++			Effect.runPromise(Effect.scoped(makeTelemetryStoreEffect(workerdDatabase(state.storage), { readonly: false, runRetention: false, refuseOverBound: true }))),
+ 		)
+ 		// A failed bootstrap is reported by each request that needs the store.
+ 		this.store.catch(() => {})
+@@ -99,14 +113,14 @@ export class MotelCollector {
+ 					Schema.decodeUnknownEffect(TraceExport)(payload).pipe(
+ 						Effect.mapError(() => new IngestError({ message: "Invalid trace payload" })),
+ 						Effect.flatMap((parsed) =>
+-							store.ingestTraces(parsed).pipe(Effect.mapError(() => new IngestError({ message: "Trace storage failed" }))),
++							store.ingestTraces(parsed).pipe(Effect.mapError((cause) => this.ingestError(cause, "Trace storage failed"))),
+ 						),
+ 					),
+ 				ingestLogs: ({ payload }) =>
+ 					Schema.decodeUnknownEffect(LogExport)(payload).pipe(
+ 						Effect.mapError(() => new IngestError({ message: "Invalid log payload" })),
+ 						Effect.flatMap((parsed) =>
+-							store.ingestLogs(parsed).pipe(Effect.mapError(() => new IngestError({ message: "Log storage failed" }))),
++							store.ingestLogs(parsed).pipe(Effect.mapError((cause) => this.ingestError(cause, "Log storage failed"))),
+ 						),
+ 					),
+ 			})
+@@ -123,6 +137,15 @@ export class MotelCollector {
+ 		this.handler.catch(() => {})
+ 	}
+ 
++	/** An export the typed routes could not store; one refused over the size bound is counted as such. */
++	private ingestError(cause: unknown, message: string) {
++		if (cause instanceof StoreOverBound) {
++			this.refuse("overBound", 0, cause.message, 429)
++			return new IngestError({ message: cause.message })
++		}
++		return new IngestError({ message })
++	}
++
+ 	/** Serve through the same typed HTTP routes as the native collector. */
+ 	async fetch(request: Request): Promise<Response> {
+ 		const url = new URL(request.url)
+@@ -130,7 +153,7 @@ export class MotelCollector {
+ 			const evictions = await this.store.then((store) => store.evictions(), () => null)
+ 			return Response.json({ ...this.ingestStatus(), evictions })
+ 		}
+-		if (request.method === "POST" && ingestPaths.has(url.pathname)) return this.ingest(request)
++		if (request.method === "POST" && ingestPaths.has(ingestPath(url.pathname))) return this.ingest(request)
+ 		return this.serve(request)
+ 	}
+ 
+@@ -162,7 +185,7 @@ export class MotelCollector {
+ 		}
+ 		this.pending += 1
+ 		try {
+-			const signal = new URL(request.url).pathname === "/v1/traces" ? "traces" : "logs"
++			const signal = ingestPath(new URL(request.url).pathname) === "/v1/traces" ? "traces" : "logs"
+ 			const protobuf = /application\/(x-)?protobuf/i.test(request.headers.get("content-type") ?? "")
+ 			if (declared === null && protobuf) return Response.json({ error: "Protobuf exports need a Content-Length" }, { status: 411 })
+ 			let payload: unknown
+@@ -210,16 +233,16 @@ export class MotelCollector {
+ 			if ((await this.state.storage.getAlarm()) === null) {
+ 				await this.state.storage.setAlarm(Date.now() + config.otel.retentionIntervalSeconds * 1000)
+ 			}
+-			// A store still over its size bound after an eviction pass takes nothing more until
+-			// eviction catches up. Storing anyway let ingest faster than eviction grow the store
+-			// without limit; refused, the exporter resends after Retry-After or drops the batch.
+-			if (!(await Effect.runPromise(store.makeRoom))) {
+-				return this.refuse("overBound", bytes, "Collector store is over its size bound", 429, { "retry-after": "1" })
+-			}
+-			// Each export is stored before the response, then the size bound is held again.
++			// Each export is stored before the response, then the size bound is held again. A store
++			// still over its bound after an eviction pass refuses the export instead of storing it:
++			// storing anyway let ingest faster than eviction grow the store without limit. Refused,
++			// the exporter resends after Retry-After or drops the batch.
+ 			const result = await Effect.runPromise(Effect.tap(stored, () => store.holdSizeBound))
+ 			return Response.json(result)
+ 		} catch (cause) {
++			if (cause instanceof StoreOverBound) {
++				return this.refuse("overBound", bytes, cause.message, 429, { "retry-after": "1" })
++			}
+ 			return this.refuse("storeFailed", bytes, `The ${signal} export could not be stored`, 500, {}, cause)
+ 		}
+ 	}

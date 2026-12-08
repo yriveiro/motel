@@ -1,0 +1,55 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 75c517c..92ce723 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -35,6 +35,3 @@ jobs:
+ 
+       - name: Test
+         run: bun run test
+-
+-      - name: Build web
+-        run: bun run web:build
+diff --git a/package.json b/package.json
+index 814d474..92ceeaf 100644
+--- a/package.json
++++ b/package.json
+@@ -61,7 +61,7 @@
+     "restart": "bun run src/motel.ts restart",
+     "server": "bun run src/motel.ts server",
+     "mcp": "bun run src/mcp.ts",
+-    "test": "bun test",
++    "test": "bun run web:build && bun run workerd:build && bun test",
+     "cli": "bun run src/cli.ts",
+     "instructions": "bun run src/cli.ts instructions",
+     "services": "bun run src/cli.ts services",
+@@ -86,7 +86,7 @@
+     "prepublishOnly": "bun run web:build",
+     "workerd:build": "bun run scripts/build-workerd.ts",
+     "workerd:serve": "workerd serve workerd/motel.capnp --experimental",
+-    "workerd:test": "bun test src/workerd.integration.test.ts"
++    "workerd:test": "bun run web:build && bun run workerd:build && bun test src/workerd.integration.test.ts"
+   },
+   "devDependencies": {
+     "@cloudflare/workers-types": "5.20260923.1",
+diff --git a/src/httpListPolicy.test.ts b/src/httpListPolicy.test.ts
+index b5a7c61..0d814c5 100644
+--- a/src/httpListPolicy.test.ts
++++ b/src/httpListPolicy.test.ts
+@@ -11,11 +11,16 @@ describe("HTTP list policy", () => {
+ 		}, LOG_LIST, BASE_URL)
+ 
+ 		expect(params.limit).toBe(500)
+-		expect(params.lookbackMinutes).toBe(24 * 60)
++		expect(params.lookbackMinutes).toBe(7 * 24 * 60)
+ 		expect(params.attributeFilters).toEqual({ "session.id": "abc" })
+ 		expect(params.attributeContainsFilters).toEqual({ message: "failed" })
+ 	})
+ 
++	it("preserves a lookback inside the seven-day retrieval window", () => {
++		const params = parseListParams({ url: "/api/logs?lookback=6d" }, LOG_LIST, BASE_URL)
++		expect(params.lookbackMinutes).toBe(6 * 24 * 60)
++	})
++
+ 	it("round-trips a trace cursor through page metadata", () => {
+ 		const traces: readonly TraceSummaryItem[] = [
+ 			{

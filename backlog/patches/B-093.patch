@@ -1,0 +1,1044 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index b664034..715c72a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,22 +8,22 @@
+ - Start the background daemon only: `bun run daemon` (same as `motel start`)
+ - Stop the managed daemon: `bun run stop`
+ - Daemon status JSON: `bun run status`
+-- Restart daemon + relaunch TUI: `bun run restart`
++- Restart the managed daemon only: `bun run restart`
+ - Run the local server in the foreground (no daemon, no TUI): `bun run server`
+ - Run tests: `bun run test`
+-- Query services via CLI: `bun run cli services`
+-- Query traces via CLI: `bun run cli traces <service> [limit]`
+-- Query a span via CLI: `bun run cli span <span-id>`
+-- Query spans for one trace: `bun run cli trace-spans <trace-id>`
+-- Search spans via CLI: `bun run cli search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]`
+-- Search traces via CLI: `bun run cli search-traces <service> [operation] [attr.key=value ...]`
+-- Query trace stats via CLI: `bun run cli trace-stats <groupBy> <agg> [service] [attr.key=value ...]`
+-- Query logs via CLI: `bun run cli logs <service>`
+-- Search logs via CLI: `bun run cli search-logs <service> [body] [attr.key=value ...]`
+-- Query log stats via CLI: `bun run cli log-stats <groupBy> [service] [attr.key=value ...]`
+-- Query logs for one trace: `bun run cli trace-logs <trace-id>`
+-- Query logs for one span: `bun run cli span-logs <span-id>`
+-- Query facets via CLI: `bun run cli facets <traces|logs> <field>`
++- Query services via CLI: `motel services`
++- Query traces via CLI: `motel traces <service> [limit]`
++- Query a span via CLI: `motel span <span-id>`
++- Query spans for one trace: `motel trace-spans <trace-id>`
++- Search spans via CLI: `motel search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]`
++- Search traces via CLI: `motel search-traces [service] [operation] [attr.key=value ...]`
++- Query trace stats via CLI: `motel trace-stats <groupBy> <agg> [service] [attr.key=value ...]`
++- Query logs via CLI: `motel logs <service>`
++- Search logs via CLI: `motel search-logs [service] [body] [attr.key=value ...]`
++- Query log stats via CLI: `motel log-stats <groupBy> [service] [attr.key=value ...]`
++- Query logs for one trace: `motel trace-logs <trace-id>`
++- Query logs for one span: `motel span-logs <span-id>`
++- Query facets via CLI: `motel facets <traces|logs> <field>`
+ - Print Effect setup instructions: `bun run instructions`
+ - Build the web UI: `bun run web:build`
+ - Dev the web UI (with hot reload): `bun run web:dev`
+@@ -47,7 +47,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+ 
+ ## Verification
+ - The built-in verification step is `bun run typecheck`.
+-- For runtime verification, start the TUI or server once, then query `http://127.0.0.1:27686/api/services`, `http://127.0.0.1:27686/api/spans/<span-id>`, `http://127.0.0.1:27686/openapi.json`, and `bun run cli logs motel-otel-tui`.
++- For runtime verification, start the TUI or server once, then query `http://127.0.0.1:27686/api/services`, `http://127.0.0.1:27686/api/spans/<span-id>`, `http://127.0.0.1:27686/openapi.json`, and `motel logs motel-otel-tui`.
+ - For span-centric debugging, use `http://127.0.0.1:27686/api/spans/search?...`, `http://127.0.0.1:27686/api/spans/<span-id>/logs`, and `http://127.0.0.1:27686/api/traces/<trace-id>/spans`.
+ 
+ ## API Notes
+@@ -89,7 +89,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
+   `src/ui/SpanDetail.tsx` below a header that owns the span identity.
+ - `src/ui/useKeyboardNav.ts` centralises the keyboard handlers and
+   cross-pane navigation state transitions.
+-- `src/cli.ts` exposes trace and log queries through a small local CLI wrapper.
++- `src/motel.ts` composes and runs the public Effect command tree; `src/cli.ts` exports typed telemetry query leaves and handlers.
+ - `src/runtime.ts` wires the Effect beta runtime and OTEL trace + log exporters.
+ - `src/localServer.ts` starts the local Bun OTLP/query server.
+ - `src/httpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
+diff --git a/bun.lock b/bun.lock
+index 3fc9eca..2669fe1 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -5,9 +5,9 @@
+     "": {
+       "name": "motel",
+       "dependencies": {
+-        "@effect/atom-react": "4.0.0-beta.90",
+-        "@effect/opentelemetry": "4.0.0-beta.90",
+-        "@effect/platform-bun": "4.0.0-beta.90",
++        "@effect/atom-react": "4.0.0-beta.101",
++        "@effect/opentelemetry": "4.0.0-beta.101",
++        "@effect/platform-bun": "4.0.0-beta.101",
+         "@opentelemetry/api": "^1.9.0",
+         "@opentelemetry/exporter-logs-otlp-http": "^0.219.0",
+         "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
+@@ -18,13 +18,13 @@
+         "@opentelemetry/sdk-trace-node": "^2.8.0",
+         "@opentui/core": "0.4.2",
+         "@opentui/react": "0.4.2",
+-        "effect": "4.0.0-beta.90",
++        "effect": "4.0.0-beta.101",
+         "protobufjs": "7.6.4",
+         "react": "^19.2.7",
+         "scheduler": "^0.27.0",
+       },
+       "devDependencies": {
+-        "@effect/language-service": "^0.86.2",
++        "@effect/language-service": "0.87.1",
+         "@types/bun": "^1.3.14",
+         "@types/react": "^19.2.17",
+         "typescript": "^6.0.3",
+@@ -33,10 +33,10 @@
+     "web": {
+       "name": "motel-web",
+       "dependencies": {
+-        "@effect/atom-react": "4.0.0-beta.90",
++        "@effect/atom-react": "4.0.0-beta.101",
+         "@tailwindcss/vite": "^4.3.1",
+         "@tanstack/react-virtual": "^3.14.3",
+-        "effect": "4.0.0-beta.90",
++        "effect": "4.0.0-beta.101",
+         "react": "^19.2.7",
+         "react-dom": "^19.2.7",
+         "react-router-dom": "^7.18.0",
+@@ -59,15 +59,15 @@
+     "ws": "8.21.0",
+   },
+   "packages": {
+-    "@effect/atom-react": ["@effect/atom-react@4.0.0-beta.90", "", { "peerDependencies": { "effect": "^4.0.0-beta.90", "react": "^19.2.4", "scheduler": "*" } }, "sha512-E1GFtNT+ZeIA3//g+IcbaAfjVAn5VZ08q4/MTEEV/862AlCfia8nRETJqpvVcTEK4X6EnebjTXdWu7tTV9wggg=="],
++    "@effect/atom-react": ["@effect/atom-react@4.0.0-beta.101", "", { "peerDependencies": { "effect": "^4.0.0-beta.101", "react": "^19.2.4", "scheduler": "*" } }, "sha512-Sjp0K4Yw+xvDtfjuk2n5BCCX2NMEejlRocZEwQ4mdVd82pqI9dtO1QD2fdUzFEZQeBwcEuj8ZCBYbIegj7OLQw=="],
+ 
+-    "@effect/language-service": ["@effect/language-service@0.86.2", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-SaPln+8srOqDJDUwNTDmP5e+IYpEDr9+1epGznnsLqu8xvo6VnxyWARdeLpqvZJlb0Pgy9ca7ppqvvdWbHPXAg=="],
++    "@effect/language-service": ["@effect/language-service@0.87.1", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-kcljlJmEgqg5mFAM6UShJYJjMqJb3TbHHxrK8Qoubvwugc0aVWpRkbdgQvK5b17puOt3BKXXKOmcV+oQt0oQqQ=="],
+ 
+-    "@effect/opentelemetry": ["@effect/opentelemetry@4.0.0-beta.90", "", { "peerDependencies": { "@opentelemetry/api": "^1.9", "@opentelemetry/api-logs": ">=0.203.0 <0.300.0", "@opentelemetry/resources": "^2.0.0", "@opentelemetry/sdk-logs": ">=0.203.0 <0.300.0", "@opentelemetry/sdk-metrics": "^2.0.0", "@opentelemetry/sdk-trace-base": "^2.0.0", "@opentelemetry/sdk-trace-node": "^2.0.0", "@opentelemetry/sdk-trace-web": "^2.0.0", "@opentelemetry/semantic-conventions": "^1.33.0", "effect": "^4.0.0-beta.90" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/api-logs", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@opentelemetry/sdk-trace-web"] }, "sha512-PGThhkj60NKX6HkKXDEmmmVTc8dxedP8XurE+eM1n+eGOQ2wMxLLnFLBEoGCrnyLFo6gG1tHPsSRcJMfUyP2QA=="],
++    "@effect/opentelemetry": ["@effect/opentelemetry@4.0.0-beta.101", "", { "peerDependencies": { "@opentelemetry/api": "^1.9", "@opentelemetry/api-logs": ">=0.203.0 <0.300.0", "@opentelemetry/resources": "^2.0.0", "@opentelemetry/sdk-logs": ">=0.203.0 <0.300.0", "@opentelemetry/sdk-metrics": "^2.0.0", "@opentelemetry/sdk-trace-base": "^2.0.0", "@opentelemetry/sdk-trace-node": "^2.0.0", "@opentelemetry/sdk-trace-web": "^2.0.0", "@opentelemetry/semantic-conventions": "^1.33.0", "effect": "^4.0.0-beta.101" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/api-logs", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@opentelemetry/sdk-trace-web"] }, "sha512-IdejlqRLbjRHJgVnea4s8CxTWfvkSjM0HlnpNfP07IGTbhmAvPs7PMaWt1xzYWbOnI7CriQwxv+54eW1PwIkZg=="],
+ 
+-    "@effect/platform-bun": ["@effect/platform-bun@4.0.0-beta.90", "", { "dependencies": { "@effect/platform-node-shared": "^4.0.0-beta.90" }, "peerDependencies": { "effect": "^4.0.0-beta.90" } }, "sha512-EL6IVL8+HcrldPcJvQLXtj6kwsM5RZ57PqY54mPE5B+KSbNmT5T04Kuso6PAnl8tQtiOqLI8X+RG6fyKXggwjQ=="],
++    "@effect/platform-bun": ["@effect/platform-bun@4.0.0-beta.101", "", { "dependencies": { "@effect/platform-node-shared": "^4.0.0-beta.101" }, "peerDependencies": { "effect": "^4.0.0-beta.101" } }, "sha512-7cSiwufNCjO1d296KMjHjqFA1oDRVZMZEyYMzdqPvAdIhNQj16U+xZfMdeJuUb6/WouEWWultkhcCK5ysdxIcQ=="],
+ 
+-    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.0.0-beta.90", "", { "dependencies": { "@types/ws": "^8.18.1", "ws": "^8.20.0" }, "peerDependencies": { "effect": "^4.0.0-beta.90" } }, "sha512-0UlZgqJdAjcEr6RtLSqeOtTBeuLO03cTX4FKpzW1nTCScz3wGpELgcaU/T+fURf4LBiD0QQS3tcOYTN/T+qFsw=="],
++    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.0.0-beta.101", "", { "dependencies": { "@types/ws": "^8.18.1", "ws": "^8.21.0" }, "peerDependencies": { "effect": "^4.0.0-beta.101" } }, "sha512-g4L7XiyJSNJLJVhlslyg2zBCQsoKQf1y1gd+Yfd+3wD9ymC+m7ymbd/5FGqnT1aXV6E2AwRr4D/R1eyRUikvWQ=="],
+ 
+     "@emnapi/core": ["@emnapi/core@1.11.1", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-RSvbQmHzdKzNsLYa/wHrbc3KN4sYLKAdPZxqiM2HATqv/SBk2/ENSHpvXGaLOMcsAyz0poEGqkmmKYG3OWiJEQ=="],
+ 
+@@ -315,7 +315,7 @@
+ 
+     "diff": ["diff@9.0.0", "", {}, "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="],
+ 
+-    "effect": ["effect@4.0.0-beta.90", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "fast-check": "^4.8.0", "find-my-way-ts": "^0.1.6", "ini": "^7.0.0", "kubernetes-types": "^1.30.0", "msgpackr": "^2.0.1", "multipasta": "^0.2.7", "toml": "^4.1.1", "uuid": "^14.0.0", "yaml": "^2.9.0" } }, "sha512-A0U3OE+2oyK/iFG6VYbFj9gwjJ7rFXjgP7qV+m7n/4lOREp9Lfk1///SlGCpX7HRueOCZO1l7aW0KByXuJeiPA=="],
++    "effect": ["effect@4.0.0-beta.101", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "fast-check": "^4.9.0", "find-my-way-ts": "^0.1.6", "ini": "^7.0.0", "kubernetes-types": "^1.30.0", "msgpackr": "^2.0.4", "multipasta": "^0.2.8", "toml": "^4.1.2", "uuid": "^14.0.1", "yaml": "^2.9.0" } }, "sha512-HjowumlIo+orthn4jMlEJPuzIYPBV+uq/XiciHWhiedLsXQpWHdNJHO5d59BVDP5s1LPuvERcktwFqRXnJqnhA=="],
+ 
+     "emoji-regex": ["emoji-regex@10.6.0", "", {}, "sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A=="],
+ 
+@@ -323,7 +323,7 @@
+ 
+     "escalade": ["escalade@3.2.0", "", {}, "sha512-WUj2qlxaQtO4g6Pq5c29GTcWGDyd8itL8zTlipgECz3JesAiiOKotd8JU6otB3PACgG6xkJUyVhboMS+bje/jA=="],
+ 
+-    "fast-check": ["fast-check@4.8.0", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-GOJ158CUMnN6cSahsv4+ExARvIDuzzinFjkp0E9WtiBa5zcVeLozVkWaE4IzFcc+Y48Wp1EDlUZsXRyAztQcSg=="],
++    "fast-check": ["fast-check@4.9.0", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-7ms6T7SybUev/PQITciI0yLM2pOSFy5zpG8Ty7tQofcVaQUvrMXp6CBwqF6fThLCLOrfBtuHAtwq6Yu4XPCllg=="],
+ 
+     "fdir": ["fdir@6.5.0", "", { "peerDependencies": { "picomatch": "^3 || ^4" }, "optionalPeers": ["picomatch"] }, "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg=="],
+ 
+@@ -389,7 +389,7 @@
+ 
+     "msgpackr-extract": ["msgpackr-extract@3.0.4", "", { "dependencies": { "node-gyp-build-optional-packages": "5.2.2" }, "optionalDependencies": { "@msgpackr-extract/msgpackr-extract-darwin-arm64": "3.0.4", "@msgpackr-extract/msgpackr-extract-darwin-x64": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-arm": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-arm64": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-x64": "3.0.4", "@msgpackr-extract/msgpackr-extract-win32-x64": "3.0.4" }, "bin": { "download-msgpackr-prebuilds": "bin/download-prebuilds.js" } }, "sha512-4kmO/MdyUIkLIvTPr8VHLil4AtoKIoniWPIEk5+CDy0xnWC84azhSFmuJ7PxZdsYtiP5kEeQsORAVIeMgxT+Hw=="],
+ 
+-    "multipasta": ["multipasta@0.2.7", "", {}, "sha512-KPA58d68KgGil15oDqXjkUBEBYc00XvbPj5/X+dyzeo/lWm9Nc25pQRlf1D+gv4OpK7NM0J1odrbu9JNNGvynA=="],
++    "multipasta": ["multipasta@0.2.8", "", {}, "sha512-ZPWuMKyv0cSO29f7hozp+k6+crZbQijV8ipMvxNxRf2SwtYGTX1ZX89Kd20VV4H9Znonx+EQn+iy1wGQsJ+b+Q=="],
+ 
+     "nanoid": ["nanoid@3.3.15", "", { "bin": { "nanoid": "bin/nanoid.cjs" } }, "sha512-y7Wygv/7mEOvxTuEQDB8StXdMRBWf1kR/tlhAzBRUFkB2jfcLOAxO/SHmOO2zgz1pVgK29/kyupn059/bCHdjA=="],
+ 
+@@ -441,7 +441,7 @@
+ 
+     "tinyglobby": ["tinyglobby@0.2.17", "", { "dependencies": { "fdir": "^6.5.0", "picomatch": "^4.0.4" } }, "sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g=="],
+ 
+-    "toml": ["toml@4.1.1", "", {}, "sha512-EBJnVBr3dTXdA89WVFoAIPUqkBjxPMwRqsfuo1r240tKFHXv3zgca4+NJib/h6TyvGF7vOawz0jGuryJCdNHrw=="],
++    "toml": ["toml@4.3.0", "", {}, "sha512-lVb8X9BsPVuH0M4BKeS91tXAmJvCjQ5UIyAbQFaxkKGyUFK2RPkhwaFSQH8vbpl1d23eu/IBH+dwVMHWaq9A5A=="],
+ 
+     "tslib": ["tslib@2.8.1", "", {}, "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w=="],
+ 
+diff --git a/package.json b/package.json
+index 5eed97e..20b2569 100644
+--- a/package.json
++++ b/package.json
+@@ -63,17 +63,17 @@
+     "server": "bun run src/motel.ts server",
+     "mcp": "bun run src/mcp.ts",
+     "test": "bun test",
+-    "cli": "bun run src/cli.ts",
+-    "instructions": "bun run src/cli.ts instructions",
+-    "services": "bun run src/cli.ts services",
+-    "logs": "bun run src/cli.ts logs",
+-    "trace-logs": "bun run src/cli.ts trace-logs",
+-    "span-logs": "bun run src/cli.ts span-logs",
+-    "span": "bun run src/cli.ts span",
+-    "trace-spans": "bun run src/cli.ts trace-spans",
+-    "search-spans": "bun run src/cli.ts search-spans",
+-    "trace-stats": "bun run src/cli.ts trace-stats",
+-    "log-stats": "bun run src/cli.ts log-stats",
++    "cli": "bun run src/motel.ts",
++    "instructions": "bun run src/motel.ts instructions",
++    "services": "bun run src/motel.ts services",
++    "logs": "bun run src/motel.ts logs",
++    "trace-logs": "bun run src/motel.ts trace-logs",
++    "span-logs": "bun run src/motel.ts span-logs",
++    "span": "bun run src/motel.ts span",
++    "trace-spans": "bun run src/motel.ts trace-spans",
++    "search-spans": "bun run src/motel.ts search-spans",
++    "trace-stats": "bun run src/motel.ts trace-stats",
++    "log-stats": "bun run src/motel.ts log-stats",
+     "web:dev": "bun run --cwd web dev",
+     "web:build": "bun run --cwd web build",
+     "story:chat": "bun run src/storybook/aiChatStory.tsx",
+@@ -87,15 +87,15 @@
+     "prepublishOnly": "bun run web:build"
+   },
+   "devDependencies": {
+-    "@effect/language-service": "^0.86.2",
++    "@effect/language-service": "0.87.1",
+     "@types/bun": "^1.3.14",
+     "@types/react": "^19.2.17",
+     "typescript": "^6.0.3"
+   },
+   "dependencies": {
+-    "@effect/atom-react": "4.0.0-beta.90",
+-    "@effect/opentelemetry": "4.0.0-beta.90",
+-    "@effect/platform-bun": "4.0.0-beta.90",
++    "@effect/atom-react": "4.0.0-beta.101",
++    "@effect/opentelemetry": "4.0.0-beta.101",
++    "@effect/platform-bun": "4.0.0-beta.101",
+     "@opentelemetry/api": "^1.9.0",
+     "@opentelemetry/exporter-logs-otlp-http": "^0.219.0",
+     "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
+@@ -106,7 +106,7 @@
+     "@opentelemetry/sdk-trace-node": "^2.8.0",
+     "@opentui/core": "0.4.2",
+     "@opentui/react": "0.4.2",
+-    "effect": "4.0.0-beta.90",
++    "effect": "4.0.0-beta.101",
+     "protobufjs": "7.6.4",
+     "react": "^19.2.7",
+     "scheduler": "^0.27.0"
+diff --git a/src/cli.ts b/src/cli.ts
+index a92ce67..ef0490a 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,257 +1,205 @@
+-import { Effect, References } from "effect"
++import { Console, Effect, Option, References } from "effect"
++import { Argument, Command } from "effect/unstable/cli"
+ import { config } from "./config.js"
+ import { otelServerInstructions } from "./instructions.js"
+ import { attributeFiltersFromArgs, isAttributeFilterToken } from "./queryFilters.js"
+ import { queryRuntime } from "./runtime.js"
+ import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
+ 
+-const [command, ...args] = process.argv.slice(2)
+-
+-const runQuiet = <A, E, R extends TelemetryStoreReadonly | never>(effect: Effect.Effect<A, E, R>) =>
+-	queryRuntime.runPromise(effect.pipe(Effect.provideService(References.MinimumLogLevel, "None")))
+-
+-try {
+-	switch (command) {
+-	case "services": {
+-		const result = await runQuiet(Effect.flatMap(TelemetryStoreReadonly, (query) => query.listServices))
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "traces": {
+-		const service = args[0] ?? config.otel.serviceName
+-		const limit = args[1] ? Number.parseInt(args[1], 10) : config.otel.traceFetchLimit
+-		const result = await runQuiet(Effect.flatMap(TelemetryStoreReadonly, (query) => query.listRecentTraces(service, { limit })))
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "trace": {
+-		const traceId = args[0]
+-		if (!traceId) {
+-			throw new Error("Usage: bun run cli trace <trace-id>")
+-		}
+-
+-		const result = await runQuiet(Effect.flatMap(TelemetryStoreReadonly, (query) => query.getTrace(traceId)))
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "span": {
+-		const spanId = args[0]
+-		if (!spanId) {
+-			throw new Error("Usage: bun run cli span <span-id>")
+-		}
+-
+-		const result = await fetch(`${config.otel.queryUrl}/api/spans/${encodeURIComponent(spanId)}`).then((response) => response.json())
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "trace-spans": {
+-		const traceId = args[0]
+-		if (!traceId) {
+-			throw new Error("Usage: bun run cli trace-spans <trace-id>")
+-		}
+-
+-		const result = await runQuiet(Effect.flatMap(TelemetryStoreReadonly, (query) => query.listTraceSpans(traceId)))
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "search-spans": {
+-		const service = args[0] ?? config.otel.serviceName
+-		const operation = args[1] && !isAttributeFilterToken(args[1]) && !args[1].startsWith("parent=") ? args[1] : undefined
+-		const parentTokenIndex = args.findIndex((value, index) => index > 0 && value.startsWith("parent="))
+-		const parentOperation = parentTokenIndex >= 0 ? args[parentTokenIndex]?.slice("parent=".length) : undefined
+-		const attributeStartIndex = operation ? 2 : 1
+-		const attributeFilters = attributeFiltersFromArgs(args.slice(attributeStartIndex))
+-		const result = await runQuiet(
+-			Effect.flatMap(TelemetryStoreReadonly, (query) =>
+-				query.searchSpans({
+-					serviceName: service,
+-					operation,
+-					parentOperation,
+-					attributeFilters,
+-					limit: config.otel.logFetchLimit,
+-				}),
+-			),
+-		)
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "search-traces": {
+-		const service = args[0] ?? config.otel.serviceName
+-		const operation = args[1] && !isAttributeFilterToken(args[1]) ? args[1] : undefined
+-		const attributeFilters = attributeFiltersFromArgs(args.slice(operation ? 2 : 1))
+-		const result = await runQuiet(
+-			Effect.flatMap(TelemetryStoreReadonly, (query) =>
+-				query.searchTraces({
+-					serviceName: service,
+-					operation,
+-					attributeFilters,
+-					limit: config.otel.traceFetchLimit,
+-				}),
+-			),
+-		)
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "trace-stats": {
+-		const groupBy = args[0]
+-		const agg = args[1]
+-		const service = args[2] && !isAttributeFilterToken(args[2]) ? args[2] : undefined
+-		const attributeFilters = attributeFiltersFromArgs(args.slice(service ? 3 : 2))
+-		if (!groupBy || (agg !== "count" && agg !== "avg_duration" && agg !== "p95_duration" && agg !== "error_rate")) {
+-			throw new Error("Usage: bun run cli trace-stats <groupBy> <count|avg_duration|p95_duration|error_rate> [service]")
+-		}
+-
+-		const result = await runQuiet(
+-			Effect.flatMap(TelemetryStoreReadonly, (query) =>
+-				query.traceStats({
+-					groupBy,
+-					agg,
+-					serviceName: service,
+-					attributeFilters,
+-					limit: 20,
+-				}),
+-			),
+-		)
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "instructions": {
+-		console.log(otelServerInstructions())
+-		break
+-	}
+-
+-	case "logs": {
+-		const service = args[0] ?? config.otel.serviceName
+-		const result = await runQuiet(Effect.flatMap(TelemetryStoreReadonly, (query) => query.listRecentLogs(service)))
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "search-logs": {
+-		const service = args[0] ?? config.otel.serviceName
+-		const body = args[1] && !isAttributeFilterToken(args[1]) ? args[1] : undefined
+-		const attributeFilters = attributeFiltersFromArgs(args.slice(body ? 2 : 1))
+-		const result = await runQuiet(
+-			Effect.flatMap(TelemetryStoreReadonly, (query) =>
+-				query.searchLogs({
+-					serviceName: service,
+-					body,
+-					attributeFilters,
+-					limit: config.otel.logFetchLimit,
+-				}),
+-			),
+-		)
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "log-stats": {
+-		const groupBy = args[0]
+-		const service = args[1] && !isAttributeFilterToken(args[1]) ? args[1] : undefined
+-		const attributeFilters = attributeFiltersFromArgs(args.slice(service ? 2 : 1))
+-		if (!groupBy) {
+-			throw new Error("Usage: bun run cli log-stats <groupBy> [service]")
+-		}
+-
+-		const result = await runQuiet(
+-			Effect.flatMap(TelemetryStoreReadonly, (query) =>
+-				query.logStats({
+-					groupBy,
+-					agg: "count",
+-					serviceName: service,
+-					attributeFilters,
+-					limit: 20,
+-				}),
+-			),
+-		)
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "trace-logs": {
+-		const traceId = args[0]
+-		if (!traceId) {
+-			throw new Error("Usage: bun run cli trace-logs <trace-id>")
+-		}
+-
+-		const result = await runQuiet(Effect.flatMap(TelemetryStoreReadonly, (query) => query.listTraceLogs(traceId)))
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "span-logs": {
+-		const spanId = args[0]
+-		if (!spanId) {
+-			throw new Error("Usage: bun run cli span-logs <span-id>")
+-		}
+-
+-		const result = await runQuiet(
+-			Effect.flatMap(TelemetryStoreReadonly, (query) =>
+-				query.searchLogs({
+-					spanId,
+-					limit: config.otel.logFetchLimit,
+-				}),
+-			),
+-		)
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "facets": {
+-		const type = args[0]
+-		const field = args[1]
+-		if ((type !== "traces" && type !== "logs") || !field) {
+-			throw new Error("Usage: bun run cli facets <traces|logs> <field>")
+-		}
+-
+-		const result = await runQuiet(
+-			Effect.flatMap(TelemetryStoreReadonly, (query) =>
+-				query.listFacets({ type, field, limit: 20 }),
+-			),
+-		)
+-		console.log(JSON.stringify(result, null, 2))
+-		break
+-	}
+-
+-	case "endpoints": {
+-		console.log(JSON.stringify({
+-			baseUrl: config.otel.baseUrl,
+-			exporterUrl: config.otel.exporterUrl,
+-			logsExporterUrl: config.otel.logsExporterUrl,
+-			queryUrl: config.otel.queryUrl,
+-			databasePath: config.otel.databasePath,
+-		}, null, 2))
+-		break
+-	}
+-
+-	default: {
+-		console.log(`Usage:
+-	bun run cli services
+-	bun run cli traces [service] [limit]
+-	bun run cli trace <trace-id>
+-	bun run cli span <span-id>
+-	bun run cli trace-spans <trace-id>
+-	bun run cli search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]
+-	bun run cli search-traces [service] [operation] [attr.key=value ...]
+-	bun run cli trace-stats <groupBy> <agg> [service] [attr.key=value ...]
+-	bun run cli logs [service]
+-	bun run cli search-logs [service] [body] [attr.key=value ...]
+-	bun run cli log-stats <groupBy> [service] [attr.key=value ...]
+-	bun run cli trace-logs <trace-id>
+-	bun run cli span-logs <span-id>
+-	bun run cli facets <traces|logs> <field>
+-	bun run cli instructions
+-	bun run cli endpoints`)
+-		}
+-	}
+-} finally {
+-	await queryRuntime.dispose()
++const json = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
++
++const query = <A>(effect: Effect.Effect<A, unknown, TelemetryStoreReadonly>) =>
++	Effect.promise(() => queryRuntime.runPromise(effect.pipe(Effect.provideService(References.MinimumLogLevel, "None")))).pipe(
++		Effect.andThen(json),
++		Effect.ensuring(Effect.promise(() => queryRuntime.dispose())),
++	)
++
++const optional = (value: Option.Option<string>, fallback?: string) => Option.getOrElse(value, () => fallback)
++
++const searchOperand = Argument.string("service-or-filter").pipe(
++	Argument.mapTryCatch(
++		(value) => {
++			if (value.startsWith("attr.") && !isAttributeFilterToken(value)) {
++				throw new Error("attribute filters must use attr.<key>=<value>")
++			}
++			return value
++		},
++		(error) => error instanceof Error ? error.message : String(error),
++	),
++	Argument.variadic,
++)
++
++const services = Command.make("services", {}, () =>
++	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listServices)),
++).pipe(Command.withDescription("List observed telemetry services"))
++
++const traces = Command.make("traces", {
++	service: Argument.string("service").pipe(Argument.optional),
++	limit: Argument.integer("limit").pipe(Argument.optional),
++}, ({ service, limit }) =>
++	query(Effect.flatMap(TelemetryStoreReadonly, (store) =>
++		store.listRecentTraces(optional(service, config.otel.serviceName)!, {
++			limit: Option.getOrElse(limit, () => config.otel.traceFetchLimit),
++		}),
++	)),
++).pipe(Command.withDescription("List recent traces"))
++
++const trace = Command.make("trace", {
++	traceId: Argument.string("trace-id"),
++}, ({ traceId }) =>
++	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.getTrace(traceId))),
++).pipe(Command.withDescription("Get one trace"))
++
++const span = Command.make("span", {
++	spanId: Argument.string("span-id"),
++}, ({ spanId }) =>
++	Effect.promise(() => fetch(`${config.otel.queryUrl}/api/spans/${encodeURIComponent(spanId)}`).then((response) => response.json())).pipe(
++		Effect.andThen(json),
++	),
++).pipe(Command.withDescription("Get one span"))
++
++const traceSpans = Command.make("trace-spans", {
++	traceId: Argument.string("trace-id"),
++}, ({ traceId }) =>
++	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listTraceSpans(traceId))),
++).pipe(Command.withDescription("List spans in one trace"))
++
++const parseSearchSpans = (args: ReadonlyArray<string>) => {
++	const service = args[0] ?? config.otel.serviceName
++	const operation = args[1] && !isAttributeFilterToken(args[1]) && !args[1].startsWith("parent=") ? args[1] : undefined
++	const parentTokenIndex = args.findIndex((value, index) => index > 0 && value.startsWith("parent="))
++	const parentOperation = parentTokenIndex >= 0 ? args[parentTokenIndex]?.slice("parent=".length) : undefined
++	const attributeStartIndex = operation ? 2 : 1
++	return { service, operation, parentOperation, attributeFilters: attributeFiltersFromArgs(args.slice(attributeStartIndex)) }
+ }
++
++const searchSpans = Command.make("search-spans", {
++	args: searchOperand,
++}, ({ args }) => {
++	const input = parseSearchSpans(args as ReadonlyArray<string>)
++	return query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.searchSpans({
++		serviceName: input.service,
++		operation: input.operation,
++		parentOperation: input.parentOperation,
++		attributeFilters: input.attributeFilters,
++		limit: config.otel.logFetchLimit,
++	})))
++}).pipe(Command.withDescription("Search spans by service, operation, parent, and attributes"))
++
++const searchTraces = Command.make("search-traces", {
++	args: searchOperand,
++}, ({ args }) => {
++	const values = args as ReadonlyArray<string>
++	const service = values[0] ?? config.otel.serviceName
++	const operation = values[1] && !isAttributeFilterToken(values[1]) ? values[1] : undefined
++	const attributeFilters = attributeFiltersFromArgs(values.slice(operation ? 2 : 1))
++	return query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.searchTraces({
++		serviceName: service,
++		operation,
++		attributeFilters,
++		limit: config.otel.traceFetchLimit,
++	})))
++}).pipe(Command.withDescription("Search trace summaries by service, operation, and attributes"))
++
++const traceStats = Command.make("trace-stats", {
++	groupBy: Argument.string("groupBy"),
++	agg: Argument.choice("aggregation", ["count", "avg_duration", "p95_duration", "error_rate"]),
++	args: searchOperand,
++}, ({ groupBy, agg, args }) => {
++	const values = args as ReadonlyArray<string>
++	const service = values[0] && !isAttributeFilterToken(values[0]) ? values[0] : undefined
++	return query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.traceStats({
++		groupBy,
++		agg,
++		serviceName: service,
++		attributeFilters: attributeFiltersFromArgs(values.slice(service ? 1 : 0)),
++		limit: 20,
++	})))
++}).pipe(Command.withDescription("Aggregate trace metrics"))
++
++const instructions = Command.make("instructions", {}, () => Console.log(otelServerInstructions()))
++	.pipe(Command.withDescription("Print Effect telemetry setup instructions"))
++
++const logs = Command.make("logs", {
++	service: Argument.string("service").pipe(Argument.optional),
++}, ({ service }) =>
++	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listRecentLogs(optional(service, config.otel.serviceName)!))),
++).pipe(Command.withDescription("List recent logs"))
++
++const searchLogs = Command.make("search-logs", {
++	args: searchOperand,
++}, ({ args }) => {
++	const values = args as ReadonlyArray<string>
++	const service = values[0] ?? config.otel.serviceName
++	const body = values[1] && !isAttributeFilterToken(values[1]) ? values[1] : undefined
++	return query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.searchLogs({
++		serviceName: service,
++		body,
++		attributeFilters: attributeFiltersFromArgs(values.slice(body ? 2 : 1)),
++		limit: config.otel.logFetchLimit,
++	})))
++}).pipe(Command.withDescription("Search logs by service, body, and attributes"))
++
++const logStats = Command.make("log-stats", {
++	groupBy: Argument.string("groupBy"),
++	args: searchOperand,
++}, ({ groupBy, args }) => {
++	const values = args as ReadonlyArray<string>
++	const service = values[0] && !isAttributeFilterToken(values[0]) ? values[0] : undefined
++	return query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.logStats({
++		groupBy,
++		agg: "count",
++		serviceName: service,
++		attributeFilters: attributeFiltersFromArgs(values.slice(service ? 1 : 0)),
++		limit: 20,
++	})))
++}).pipe(Command.withDescription("Aggregate log metrics"))
++
++const traceLogs = Command.make("trace-logs", {
++	traceId: Argument.string("trace-id"),
++}, ({ traceId }) =>
++	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listTraceLogs(traceId))),
++).pipe(Command.withDescription("List logs for one trace"))
++
++const spanLogs = Command.make("span-logs", {
++	spanId: Argument.string("span-id"),
++}, ({ spanId }) =>
++	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.searchLogs({
++		spanId,
++		limit: config.otel.logFetchLimit,
++	}))),
++).pipe(Command.withDescription("List logs for one span"))
++
++const facets = Command.make("facets", {
++	type: Argument.choice("type", ["traces", "logs"]),
++	field: Argument.string("field"),
++}, ({ type, field }) =>
++	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listFacets({ type, field, limit: 20 }))),
++).pipe(Command.withDescription("List facet values"))
++
++const endpoints = Command.make("endpoints", {}, () => json({
++	baseUrl: config.otel.baseUrl,
++	exporterUrl: config.otel.exporterUrl,
++	logsExporterUrl: config.otel.logsExporterUrl,
++	queryUrl: config.otel.queryUrl,
++	databasePath: config.otel.databasePath,
++})).pipe(Command.withDescription("Print configured telemetry endpoints"))
++
++export const queryCommands = [
++	services,
++	traces,
++	trace,
++	span,
++	traceSpans,
++	searchSpans,
++	searchTraces,
++	traceStats,
++	instructions,
++	logs,
++	searchLogs,
++	logStats,
++	traceLogs,
++	spanLogs,
++	facets,
++	endpoints,
++] as const
+diff --git a/src/motel.test.ts b/src/motel.test.ts
+new file mode 100644
+index 0000000..40484ba
+--- /dev/null
++++ b/src/motel.test.ts
+@@ -0,0 +1,166 @@
++import { describe, expect, test } from "bun:test"
++import * as fs from "node:fs"
++import * as os from "node:os"
++import * as path from "node:path"
++
++const motel = async (...args: ReadonlyArray<string>) => {
++	const child = Bun.spawn({
++		cmd: [process.execPath, "run", "src/motel.ts", ...args],
++		cwd: process.cwd(),
++		stdout: "pipe",
++		stderr: "pipe",
++	})
++	const [exitCode, stdout, stderr] = await Promise.all([
++		child.exited,
++		new Response(child.stdout).text(),
++		new Response(child.stderr).text(),
++	])
++	return { exitCode, stdout, stderr }
++}
++
++const assertMcpStartsCleanly = async (cmd: ReadonlyArray<string>, cwd = process.cwd()) => {
++	const process = Bun.spawn({ cmd: [...cmd], cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe" })
++	const earlyExit = await Promise.race([process.exited.then((exitCode) => ({ exitCode })), Bun.sleep(500).then(() => null)])
++	expect(earlyExit).toBeNull()
++	process.kill()
++	await process.exited
++	expect(await new Response(process.stdout).text()).toBe("")
++	expect(await new Response(process.stderr).text()).toBe("")
++}
++
++describe("motel command tree", () => {
++	test("renders native root and subcommand help", async () => {
++		const root = await motel("--help")
++		expect(root.exitCode).toBe(0)
++		expect(root.stdout).toContain("motel <subcommand>")
++		expect(root.stdout).not.toContain("bun run cli")
++		expect(root.stderr).toBe("")
++
++		const leaf = await motel("trace-stats", "--help")
++		expect(leaf.exitCode).toBe(0)
++		expect(leaf.stdout).toContain("motel trace-stats")
++		expect(leaf.stderr).toBe("")
++	})
++
++	test("keeps both version aliases to the bare package version", async () => {
++		for (const flag of ["--version", "-v"]) {
++			const result = await motel(flag)
++			expect(result.exitCode).toBe(0)
++			expect(result.stdout).toBe("0.2.6\n")
++			expect(result.stderr).toBe("")
++		}
++	})
++
++	test("renders focused usage for invalid command and enum input", async () => {
++		const unknown = await motel("not-a-command")
++		expect(unknown.exitCode).toBe(1)
++		expect(unknown.stdout).toContain("motel <subcommand>")
++		expect(unknown.stderr).toContain('Unknown subcommand "not-a-command"')
++
++		const invalidAggregation = await motel("trace-stats", "service", "nope")
++		expect(invalidAggregation.exitCode).toBe(1)
++		expect(invalidAggregation.stdout).toContain("motel trace-stats")
++		expect(invalidAggregation.stderr).toContain('Invalid value for argument <aggregation>: "nope"')
++
++		const invalidFilter = await motel("search-traces", "attr.bad")
++		expect(invalidFilter.exitCode).toBe(1)
++		expect(invalidFilter.stdout).toContain("motel search-traces")
++		expect(invalidFilter.stderr).toContain("attribute filters must use attr.<key>=<value>")
++	})
++
++	test("prints JSON command output without CLI banners", async () => {
++		const result = await motel("endpoints")
++		expect(result.exitCode).toBe(0)
++		expect(result.stderr).toBe("")
++		expect(JSON.parse(result.stdout)).toMatchObject({
++			baseUrl: "http://127.0.0.1:27686",
++			queryUrl: "http://127.0.0.1:27686",
++		})
++	})
++
++	test("keeps the MCP command path protocol-clean", async () => {
++		await assertMcpStartsCleanly([process.execPath, "run", "src/motel.ts", "mcp"])
++		await assertMcpStartsCleanly([process.execPath, "run", "src/mcp.ts"])
++	})
++
++	test("keeps the foreground server alive until it receives a signal", async () => {
++		const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-server-cli-"))
++		const port = 30000 + Math.floor(Math.random() * 1000)
++		const server = Bun.spawn({
++			cmd: [process.execPath, "run", "src/motel.ts", "server"],
++			cwd: process.cwd(),
++			env: {
++				...process.env,
++				MOTEL_RUNTIME_DIR: runtimeDir,
++				MOTEL_OTEL_DB_PATH: path.join(runtimeDir, "telemetry.sqlite"),
++				MOTEL_OTEL_PORT: String(port),
++				MOTEL_OTEL_BASE_URL: `http://127.0.0.1:${port}`,
++				MOTEL_OTEL_QUERY_URL: `http://127.0.0.1:${port}`,
++			},
++			stdout: "pipe",
++			stderr: "pipe",
++		})
++		try {
++			let healthy = false
++			for (let attempt = 0; attempt < 40; attempt++) {
++				try {
++					const response = await fetch(`http://127.0.0.1:${port}/api/health`)
++					healthy = response.ok
++				} catch {
++					await Bun.sleep(25)
++				}
++				if (healthy) break
++			}
++			expect(healthy).toBe(true)
++			expect(await Promise.race([server.exited, Bun.sleep(50).then(() => null)])).toBeNull()
++		} finally {
++			server.kill("SIGTERM")
++			await server.exited
++			fs.rmSync(runtimeDir, { recursive: true, force: true })
++		}
++	})
++
++	test("runs the packed motel binary from an isolated temporary prefix", async () => {
++		const temporaryPrefix = fs.mkdtempSync(path.join(os.tmpdir(), "motel-installed-cli-"))
++		try {
++			const pack = Bun.spawn({
++				cmd: ["bun", "pm", "pack", "--destination", temporaryPrefix, "--quiet"],
++				cwd: process.cwd(),
++				stdout: "pipe",
++				stderr: "pipe",
++			})
++			expect(await pack.exited, await new Response(pack.stderr).text()).toBe(0)
++			const tarball = fs.readdirSync(temporaryPrefix).find((entry) => entry.endsWith(".tgz"))
++			expect(tarball).toBeDefined()
++
++			const prefix = path.join(temporaryPrefix, "prefix")
++			fs.mkdirSync(prefix)
++			const install = Bun.spawn({
++				cmd: ["bun", "install", "--cwd", prefix, path.join(temporaryPrefix, tarball!)],
++				cwd: process.cwd(),
++				stdout: "pipe",
++				stderr: "pipe",
++			})
++			expect(await install.exited, await new Response(install.stderr).text()).toBe(0)
++
++			const installed = Bun.spawn({
++				cmd: [path.join(prefix, "node_modules/.bin/motel"), "--version"],
++				cwd: prefix,
++				stdout: "pipe",
++				stderr: "pipe",
++			})
++			const [exitCode, stdout, stderr] = await Promise.all([
++				installed.exited,
++				new Response(installed.stdout).text(),
++				new Response(installed.stderr).text(),
++			])
++			expect(exitCode).toBe(0)
++			expect(stdout).toBe("0.2.6\n")
++			expect(stderr).toBe("")
++			await assertMcpStartsCleanly([path.join(prefix, "node_modules/.bin/motel"), "mcp"], prefix)
++			await assertMcpStartsCleanly([path.join(prefix, "node_modules/.bin/motel-mcp")], prefix)
++		} finally {
++			fs.rmSync(temporaryPrefix, { recursive: true, force: true })
++		}
++	})
++})
+diff --git a/src/motel.ts b/src/motel.ts
+index db750ff..2aebccb 100755
+--- a/src/motel.ts
++++ b/src/motel.ts
+@@ -1,96 +1,71 @@
+ #!/usr/bin/env bun
+ 
+-import { Effect } from "effect"
++import { BunRuntime, BunServices } from "@effect/platform-bun"
++import { Console, Effect, Layer } from "effect"
++import { CliOutput, Command } from "effect/unstable/cli"
++import packageJson from "../package.json" with { type: "json" }
++import { queryCommands } from "./cli.js"
+ import { applyManagedDaemonEnv, ensureManagedDaemon, getManagedDaemonStatus, stopManagedDaemon } from "./daemon.js"
+ 
+-const [command, ...args] = process.argv.slice(2)
++const json = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
+ 
+-const run = <A>(effect: Effect.Effect<A, Error>) => Effect.runPromise(effect)
++const tui = Command.make("tui", {}, () =>
++	Effect.gen(function*() {
++		yield* applyManagedDaemonEnv
++		yield* Effect.promise(() => import("./index.js"))
++	}),
++).pipe(Command.withDescription("Launch the telemetry TUI"))
+ 
+-switch (command) {
+-case undefined:
+-case "tui":
+-case "ui": {
+-	await run(applyManagedDaemonEnv)
+-	await import("./index.js")
+-	break
+-}
++const daemon = Command.make("daemon", {}, () =>
++	ensureManagedDaemon.pipe(Effect.andThen(json)),
++).pipe(
++	Command.withAlias("start"),
++	Command.withDescription("Ensure the managed telemetry daemon is running"),
++)
+ 
+-case "daemon":
+-case "start": {
+-	const status = await run(ensureManagedDaemon)
+-	console.log(JSON.stringify(status, null, 2))
+-	break
+-}
++const status = Command.make("status", {}, () =>
++	getManagedDaemonStatus.pipe(Effect.andThen(json)),
++).pipe(Command.withDescription("Print managed daemon status"))
+ 
+-case "status": {
+-	const status = await run(getManagedDaemonStatus)
+-	console.log(JSON.stringify(status, null, 2))
+-	break
+-}
++const stop = Command.make("stop", {}, () =>
++	stopManagedDaemon.pipe(Effect.andThen(json)),
++).pipe(Command.withDescription("Stop the managed telemetry daemon"))
+ 
+-case "stop": {
+-	const status = await run(stopManagedDaemon)
+-	console.log(JSON.stringify(status, null, 2))
+-	break
+-}
++const restart = Command.make("restart", {}, () =>
++	Effect.gen(function*() {
++		yield* stopManagedDaemon
++		yield* ensureManagedDaemon.pipe(Effect.andThen(json))
++	}),
++).pipe(Command.withDescription("Restart only the managed telemetry daemon"))
+ 
+-case "restart": {
+-	// Stop any running managed daemon, then start a fresh one + launch the
+-	// TUI. Handy during local development when you've rebuilt the server
+-	// and want the TUI to reconnect to the new binary in one command.
+-	await run(stopManagedDaemon)
+-	await run(applyManagedDaemonEnv)
+-	await import("./index.js")
+-	break
+-}
++const server = Command.make("server", {}, () =>
++	Effect.gen(function*() {
++		yield* applyManagedDaemonEnv
++		yield* Effect.promise(() => import("./server.js"))
++	}),
++).pipe(Command.withDescription("Run the telemetry server in the foreground"))
+ 
+-case "server": {
+-	await run(applyManagedDaemonEnv)
+-	await import("./server.js")
+-	break
+-}
++const mcp = Command.make("mcp", {}, () =>
++	Effect.promise(() => import("./mcp.js")),
++).pipe(Command.withDescription("Run the Motel MCP server over stdio"))
+ 
+-case "mcp": {
+-	await import("./mcp.js")
+-	break
+-}
++const motel = Command.make("motel", {}, () =>
++	Effect.gen(function*() {
++		yield* applyManagedDaemonEnv
++		yield* Effect.promise(() => import("./index.js"))
++	}),
++).pipe(
++	Command.withDescription("Local OpenTelemetry ingest and inspection"),
++	Command.withSubcommands([tui, daemon, status, stop, restart, server, mcp, ...queryCommands]),
++)
+ 
+-case "help":
+-case "--help":
+-case "-h": {
+-	console.log(`Usage:
+-	motel
+-	motel tui
+-	motel daemon
+-	motel status
+-	motel stop
+-	motel restart
+-	motel server
+-	motel mcp
+-	motel services
+-	motel traces [service] [limit]
+-	motel trace <trace-id>
+-	motel span <span-id>
+-	motel trace-spans <trace-id>
+-	motel search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]
+-	motel search-traces [service] [operation] [attr.key=value ...]
+-	motel trace-stats <groupBy> <agg> [service] [attr.key=value ...]
+-	motel logs [service]
+-	motel search-logs [service] [body] [attr.key=value ...]
+-	motel log-stats <groupBy> [service] [attr.key=value ...]
+-	motel trace-logs <trace-id>
+-	motel span-logs <span-id>
+-	motel facets <traces|logs> <field>
+-	motel instructions
+-	motel endpoints`)
+-	break
+-}
++const defaultFormatter = CliOutput.defaultFormatter()
++const output = CliOutput.layer({
++	...defaultFormatter,
++	formatVersion: (_, version) => version,
++})
+ 
+-default: {
+-	await run(applyManagedDaemonEnv)
+-	process.argv = [process.argv[0]!, process.argv[1]!, command, ...args]
+-	await import("./cli.js")
+-	break
+-}
+-}
++Command.run(motel, { version: packageJson.version }).pipe(
++	Effect.provide(Layer.mergeAll(BunServices.layer, output)),
++	BunRuntime.runMain,
++)
+diff --git a/src/services/queryRpc.ts b/src/services/queryRpc.ts
+index 794df56..353ba0d 100644
+--- a/src/services/queryRpc.ts
++++ b/src/services/queryRpc.ts
+@@ -9,7 +9,7 @@ export class QueryError extends Schema.TaggedErrorClass<QueryError>()("QueryErro
+ export const QueryRpcs = RpcGroup.make(
+ 	Rpc.make("query", {
+ 		payload: { method: Schema.String, args: Schema.Array(Schema.Unknown) },
+-		success: Schema.Unknown,
++		success: Schema.Any,
+ 		error: QueryError,
+ 	}),
+ )
+diff --git a/web/package.json b/web/package.json
+index aa8a4cb..bf377c6 100644
+--- a/web/package.json
++++ b/web/package.json
+@@ -8,10 +8,10 @@
+     "preview": "vite preview"
+   },
+   "dependencies": {
+-    "@effect/atom-react": "4.0.0-beta.90",
++    "@effect/atom-react": "4.0.0-beta.101",
+     "@tailwindcss/vite": "^4.3.1",
+     "@tanstack/react-virtual": "^3.14.3",
+-    "effect": "4.0.0-beta.90",
++    "effect": "4.0.0-beta.101",
+     "react": "^19.2.7",
+     "react-dom": "^19.2.7",
+     "react-router-dom": "^7.18.0",

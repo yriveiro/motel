@@ -1,0 +1,132 @@
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index f5a03dd..cdabe41 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -407,6 +407,47 @@ const toFtsMatchQuery = (value: string) => {
+ 	return tokens.map((token) => `${token}*`).join(" AND ")
+ }
+ 
++/**
++ * Lists services with span or log activity at or after the cutoff (both `?` parameters).
++ * Activity comes from span rows, not trace starts: a long-running trace can emit a current
++ * child after its root ages outside the lookback window. Distinct names come from an index
++ * skip-scan and each name stops at its first recent retained row, so the cost tracks the
++ * service count rather than the rows inside the lookback window. `INDEXED BY` keeps that
++ * shape when planner statistics were gathered while the tables were small; it cannot name a
++ * view, so the probes repeat the `retained_spans` / `retained_logs` filters.
++ */
++export const listServicesSql = (hasRetention: boolean) => {
++	const retainedSpan = hasRetention ? "AND NOT EXISTS (SELECT 1 FROM retention_traces d WHERE d.trace_id = s.trace_id)" : ""
++	const retainedLog = hasRetention
++		? "AND NOT EXISTS (SELECT 1 FROM retention_traces d WHERE d.trace_id = l.trace_id) AND NOT EXISTS (SELECT 1 FROM retention_logs d WHERE d.id = l.id)"
++		: ""
++	return `
++	WITH RECURSIVE
++		span_services(name) AS (
++			SELECT (SELECT MIN(service_name) FROM spans)
++			UNION ALL
++			SELECT (SELECT MIN(service_name) FROM spans WHERE service_name > span_services.name) FROM span_services WHERE name IS NOT NULL
++		),
++		log_services(name) AS (
++			SELECT (SELECT MIN(service_name) FROM logs)
++			UNION ALL
++			SELECT (SELECT MIN(service_name) FROM logs WHERE service_name > log_services.name) FROM log_services WHERE name IS NOT NULL
++		)
++	SELECT name AS service_name FROM span_services
++	WHERE name IS NOT NULL AND EXISTS (
++		SELECT 1 FROM spans s INDEXED BY idx_spans_service_time
++		WHERE s.service_name = span_services.name AND s.start_time_ms >= ? ${retainedSpan}
++	)
++	UNION
++	SELECT name AS service_name FROM log_services
++	WHERE name IS NOT NULL AND EXISTS (
++		SELECT 1 FROM logs l INDEXED BY idx_logs_service_time
++		WHERE l.service_name = log_services.name AND l.timestamp_ms >= ? ${retainedLog}
++	)
++	ORDER BY service_name ASC
++`
++}
++
+ const buildExactAttributeMatchSubquery = (
+ 	tableName: "span_attributes" | "log_attributes",
+ 	idColumns: readonly string[],
+@@ -1201,15 +1242,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 		const listServices = Effect.fn("motel/TelemetryStore.listServices")(function* () {
+ 			const cutoff = (yield* Clock.currentTimeMillis) - config.otel.traceLookbackMinutes * 60 * 1000
+ 			const services = yield* Effect.sync(() => {
+-				// Discover recent activity from span rows, not trace starts: a
+-				// long-running trace can emit a current child after its root ages
+-				// outside the lookback window.
+-				const rows = db.query(`
+-					SELECT service_name FROM ${spanSource} WHERE start_time_ms >= ?
+-					UNION
+-					SELECT service_name FROM ${logSource} WHERE timestamp_ms >= ?
+-					ORDER BY service_name ASC
+-				`).all(cutoff, cutoff) as Array<{ service_name: string }>
++				const rows = db.query(listServicesSql(hasRetention)).all(cutoff, cutoff) as Array<{ service_name: string }>
+ 				return rows.map((row) => row.service_name)
+ 			})
+ 			yield* Effect.annotateCurrentSpan("trace.service_count", services.length)
+diff --git a/src/telemetry.test.ts b/src/telemetry.test.ts
+index 82476c4..a597163 100644
+--- a/src/telemetry.test.ts
++++ b/src/telemetry.test.ts
+@@ -14,13 +14,14 @@ describe("motel telemetry store", () => {
+ 	let storeRuntime: Awaited<typeof import("./runtime.ts")>["storeRuntime"]
+ 	let TelemetryStore: Awaited<typeof import("./services/TelemetryStore.ts")>["TelemetryStore"]
+ 	let motelOpenApiSpec: Awaited<typeof import("./httpApi.ts")>["motelOpenApiSpec"]
++	let listServicesSql: Awaited<typeof import("./services/TelemetryStore.ts")>["listServicesSql"]
+ 
+ 	beforeAll(async () => {
+ 		process.env.MOTEL_OTEL_DB_PATH = dbPath
+ 		process.env.MOTEL_OTEL_RETENTION_HOURS = "24"
+ 		const suffix = `?test=${Date.now()}`
+ 		;({ storeRuntime } = await import(`./runtime.ts${suffix}`))
+-		;({ TelemetryStore } = await import(`./services/TelemetryStore.ts${suffix}`))
++		;({ TelemetryStore, listServicesSql } = await import(`./services/TelemetryStore.ts${suffix}`))
+ 		;({ motelOpenApiSpec } = await import(`./httpApi.ts${suffix}`))
+ 
+ 		const nowNanos = BigInt(Date.now()) * 1_000_000n
+@@ -1382,4 +1383,42 @@ describe("motel telemetry store", () => {
+ 
+ 		expect(services).toContain("active-child-only")
+ 	})
++
++	it("lists services by recent span or log activity", async () => {
++		const nowNanos = BigInt(Date.now()) * 1_000_000n
++		const staleNanos = nowNanos - 30n * 60n * 60n * 1_000_000_000n
++		const services = await storeRuntime.runPromise(Effect.gen(function*() {
++			const store = yield* TelemetryStore
++			yield* store.ingestTraces({
++				resourceSpans: [{
++					resource: { attributes: [{ key: "service.name", value: { stringValue: "stale-only" } }] },
++					scopeSpans: [{ spans: [{ traceId: "trace-stale-only", spanId: "stale-span", name: "stale.root", startTimeUnixNano: String(staleNanos), endTimeUnixNano: String(staleNanos + 1_000_000n) }] }],
++				}],
++			})
++			yield* store.ingestLogs({
++				resourceLogs: [{
++					resource: { attributes: [{ key: "service.name", value: { stringValue: "logs-only" } }] },
++					scopeLogs: [{ logRecords: [{ timeUnixNano: String(nowNanos), body: { stringValue: "logs-only activity" } }] }],
++				}],
++			})
++			return yield* store.listServices
++		}).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
++
++		expect(services).toContain("logs-only")
++		expect(services).not.toContain("stale-only")
++		expect(services).toEqual([...services].sort())
++	})
++
++	it("lists services through index seeks instead of scanning the lookback window", () => {
++		const probe = new Database(dbPath, { readonly: true })
++		try {
++			const plan = probe.query(`EXPLAIN QUERY PLAN ${listServicesSql(true)}`).all(0, 0) as Array<{ detail: string }>
++			const details = plan.map((row) => row.detail)
++			expect(details.filter((detail) => /^SCAN (spans|logs|s|l)\b/.test(detail))).toEqual([])
++			expect(details.some((detail) => detail.includes("USING INDEX idx_spans_service_time (service_name=? AND start_time_ms>?)"))).toBe(true)
++			expect(details.some((detail) => detail.includes("USING INDEX idx_logs_service_time (service_name=? AND timestamp_ms>?)"))).toBe(true)
++		} finally {
++			probe.close()
++		}
++	})
+ })

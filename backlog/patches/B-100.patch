@@ -1,0 +1,460 @@
+diff --git a/web/src/components/shared.tsx b/web/src/components/shared.tsx
+index 22be684..96c3385 100644
+--- a/web/src/components/shared.tsx
++++ b/web/src/components/shared.tsx
+@@ -154,8 +154,13 @@ export function StatusBadge({ status, isRunning }: { status: string; isRunning?:
+ 	)
+ }
+ 
+-export function LiveBadge() {
+-	return <span className="px-1.5 py-0.5 rounded text-sm font-semibold bg-accent/15 text-accent">LIVE</span>
++export function LiveBadge({ pulse = false }: { pulse?: boolean }) {
++	return (
++		<span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded text-sm font-semibold bg-accent/15 text-accent">
++			{pulse && <span className="size-1.5 rounded-full bg-accent animate-bar-pulse" />}
++			LIVE
++		</span>
++	)
+ }
+ 
+ /** Inline service name pill with deterministic color. */
+diff --git a/web/src/pages/TraceDetailPage.tsx b/web/src/pages/TraceDetailPage.tsx
+index a29467a..0366f27 100644
+--- a/web/src/pages/TraceDetailPage.tsx
++++ b/web/src/pages/TraceDetailPage.tsx
+@@ -1,6 +1,6 @@
+-import { useMemo, useState } from "react"
++import { memo, useMemo, useState } from "react"
+ import { useParams, Link } from "react-router-dom"
+-import { useAtomValue } from "@effect/atom-react"
++import { useAtomValue, useAtomRefresh } from "@effect/atom-react"
+ 
+ import { MotelClient } from "../api"
+ import {
+@@ -10,9 +10,9 @@ import {
+ 	LiveBadge,
+ 	TabButton,
+ 	LoadingState,
+-	ErrorState,
+ 	EmptyState,
+ } from "../components/shared"
++import { useLivePolling } from "../useLivePolling"
+ import { formatDuration, formatTimestamp, serviceColor } from "../format"
+ import { Waterfall } from "../components/Waterfall"
+ import { SpanDetailPanel } from "../components/SpanDetail"
+@@ -20,9 +20,6 @@ import { SpanDetailPanel } from "../components/SpanDetail"
+ export function TraceDetailPage() {
+ 	const { traceId = "" } = useParams<{ traceId: string }>()
+ 
+-	const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null)
+-	const [activeTab, setActiveTab] = useState<"waterfall" | "logs">("waterfall")
+-
+ 	const traceAtom = useMemo(
+ 		() => MotelClient.query("telemetry", "trace", { params: { traceId } }),
+ 		[traceId],
+@@ -34,94 +31,168 @@ export function TraceDetailPage() {
+ 
+ 	const traceResult: any = useAtomValue(traceAtom)
+ 	const logsResult: any = useAtomValue(logsAtom)
++	const refreshLogs = useAtomRefresh(logsAtom)
++
++	const found = traceResult._tag === "Success"
++	const trace = found ? traceResult.value.data : null
++	const logs = logsResult?._tag === "Success" ? logsResult.value.data : []
++
++	// Poll while the trace is missing or growing. spanCount is the fingerprint —
++	// a change means new spans arrived; see useLivePolling for the full policy.
++	const isLive = useLivePolling({
++		atom: traceAtom,
++		fingerprint: found ? trace.spanCount : -1,
++		running: found ? trace.isRunning : false,
++		pending: !found,
++		onRefresh: refreshLogs,
++	})
+ 
+ 	if (!traceId) return <EmptyState title="No trace ID" />
+-	if (traceResult._tag !== "Success") {
+-		if (traceResult._tag === "Failure") return <ErrorState message="Trace not found" />
++
++	if (!found) {
++		// Not found yet (opened from a permalink before any spans arrived) or still
++		// loading. The live poll keeps running — the trace fills in once spans land.
++		if (traceResult._tag === "Failure") {
++			return <WaitingForTrace traceId={traceId} isLive={isLive} />
++		}
+ 		return <LoadingState message="Loading trace..." />
+ 	}
+ 
+-	const trace = traceResult.value.data
+-	const logs = logsResult?._tag === "Success" ? logsResult.value.data : []
+-	const selectedSpan = selectedSpanId ? trace.spans.find((s: any) => s.spanId === selectedSpanId) ?? null : null
+-	const selectedSpanLogs = selectedSpanId ? logs.filter((l: any) => l.spanId === selectedSpanId) : []
++	return (
++		<TraceContent
++			trace={trace}
++			logs={logs}
++			isLive={isLive}
++			traceAtom={traceAtom}
++			fingerprint={trace.spanCount}
++			logsFingerprint={logs.length}
++		/>
++	)
++}
+ 
++function WaitingForTrace({ traceId, isLive }: { traceId: string; isLive: boolean }) {
+ 	return (
+ 		<div className="flex flex-col h-full">
+-			{/* Header */}
+ 			<PageContainer className="pt-4 pb-3 border-b border-white/5">
+ 				<Link to="/traces" className="text-sm text-zinc-500 no-underline hover:text-zinc-300">
+ 					&larr; Traces
+ 				</Link>
+-				<div className="flex items-start gap-4 mt-1.5">
+-					<div className="min-w-0 flex-1">
+-						<h1 className="text-base font-semibold text-zinc-100 text-balance truncate" title={trace.rootOperationName}>
+-							{trace.rootOperationName}
+-						</h1>
+-						<dl className="flex gap-x-5 gap-y-1 text-sm mt-1 items-center flex-wrap">
+-							<div className="flex items-center gap-1.5">
+-								<span className="size-1.5 rounded-full" style={{ backgroundColor: serviceColor(trace.serviceName) }} />
+-								<dt className="sr-only">Service</dt>
+-								<dd className="text-zinc-300">{trace.serviceName}</dd>
+-							</div>
+-							<div className="flex items-center gap-1.5">
+-								<dt className="text-zinc-600">Duration</dt>
+-								<dd className="text-zinc-300 tabular-nums">{formatDuration(trace.durationMs)}</dd>
+-							</div>
+-							<div className="flex items-center gap-1.5">
+-								<dt className="text-zinc-600">Spans</dt>
+-								<dd className="text-zinc-300 tabular-nums">{trace.spanCount.toLocaleString()}</dd>
+-							</div>
+-							{trace.errorCount > 0 && (
++				<div className="flex items-center gap-3 mt-1.5">
++					<h1 className="text-base font-semibold text-zinc-100 truncate" title={traceId}>
++						{traceId}
++					</h1>
++					{isLive && <LiveBadge pulse />}
++				</div>
++			</PageContainer>
++			<EmptyState
++				title="Waiting for spans…"
++				description="No spans have arrived for this trace yet. This page updates automatically."
++			/>
++		</div>
++	)
++}
++
++interface TraceContentProps {
++	trace: any
++	logs: any[]
++	isLive: boolean
++	traceAtom: any
++	fingerprint: number
++	logsFingerprint: number
++}
++
++// Each poll produces a fresh result object, so skip re-rendering the (heavy,
++// virtualised) waterfall when the underlying data is unchanged. Selection and
++// tab are internal state, so they still re-render normally.
++const TraceContent = memo(
++	function TraceContent({ trace, logs, isLive, traceAtom }: TraceContentProps) {
++		const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null)
++		const [activeTab, setActiveTab] = useState<"waterfall" | "logs">("waterfall")
++
++		const selectedSpan = selectedSpanId ? trace.spans.find((s: any) => s.spanId === selectedSpanId) ?? null : null
++		const selectedSpanLogs = selectedSpanId ? logs.filter((l: any) => l.spanId === selectedSpanId) : []
++
++		return (
++			<div className="flex flex-col h-full">
++				{/* Header */}
++				<PageContainer className="pt-4 pb-3 border-b border-white/5">
++					<Link to="/traces" className="text-sm text-zinc-500 no-underline hover:text-zinc-300">
++						&larr; Traces
++					</Link>
++					<div className="flex items-start gap-4 mt-1.5">
++						<div className="min-w-0 flex-1">
++							<h1 className="text-base font-semibold text-zinc-100 text-balance truncate" title={trace.rootOperationName}>
++								{trace.rootOperationName}
++							</h1>
++							<dl className="flex gap-x-5 gap-y-1 text-sm mt-1 items-center flex-wrap">
+ 								<div className="flex items-center gap-1.5">
+-									<dt className="text-zinc-600">Errors</dt>
+-									<dd className="text-red-400 tabular-nums">{trace.errorCount}</dd>
++									<span className="size-1.5 rounded-full" style={{ backgroundColor: serviceColor(trace.serviceName) }} />
++									<dt className="sr-only">Service</dt>
++									<dd className="text-zinc-300">{trace.serviceName}</dd>
+ 								</div>
+-							)}
+-							<div className="flex items-center gap-1.5">
+-								<dt className="text-zinc-600">Started</dt>
+-								<dd className="text-zinc-300 tabular-nums">{formatTimestamp(trace.startedAt)}</dd>
+-							</div>
+-							{trace.isRunning && <LiveBadge />}
+-						</dl>
++								<div className="flex items-center gap-1.5">
++									<dt className="text-zinc-600">Duration</dt>
++									<dd className="text-zinc-300 tabular-nums">{formatDuration(trace.durationMs)}</dd>
++								</div>
++								<div className="flex items-center gap-1.5">
++									<dt className="text-zinc-600">Spans</dt>
++									<dd className="text-zinc-300 tabular-nums">{trace.spanCount.toLocaleString()}</dd>
++								</div>
++								{trace.errorCount > 0 && (
++									<div className="flex items-center gap-1.5">
++										<dt className="text-zinc-600">Errors</dt>
++										<dd className="text-red-400 tabular-nums">{trace.errorCount}</dd>
++									</div>
++								)}
++								<div className="flex items-center gap-1.5">
++									<dt className="text-zinc-600">Started</dt>
++									<dd className="text-zinc-300 tabular-nums">{formatTimestamp(trace.startedAt)}</dd>
++								</div>
++								{isLive && <LiveBadge pulse />}
++							</dl>
++						</div>
++						<RefreshButton atom={traceAtom} />
+ 					</div>
+-					<RefreshButton atom={traceAtom} />
+-				</div>
+-			</PageContainer>
++				</PageContainer>
+ 
+-			{/* Tabs */}
+-			<PageContainer className="flex gap-1 py-2 border-b border-white/5">
+-				<TabButton active={activeTab === "waterfall"} onClick={() => setActiveTab("waterfall")}>Waterfall</TabButton>
+-				<TabButton active={activeTab === "logs"} onClick={() => setActiveTab("logs")}>Logs ({logs.length})</TabButton>
+-			</PageContainer>
++				{/* Tabs */}
++				<PageContainer className="flex gap-1 py-2 border-b border-white/5">
++					<TabButton active={activeTab === "waterfall"} onClick={() => setActiveTab("waterfall")}>Waterfall</TabButton>
++					<TabButton active={activeTab === "logs"} onClick={() => setActiveTab("logs")}>Logs ({logs.length})</TabButton>
++				</PageContainer>
+ 
+-			{/* Body — full page width for the waterfall */}
+-			<div className="flex flex-1 overflow-hidden w-full">
+-				{activeTab === "waterfall" ? (
+-					<>
+-						<Waterfall
+-							spans={trace.spans}
+-							traceStartMs={trace.startedAt.getTime()}
+-							traceDurationMs={trace.durationMs}
+-							selectedSpanId={selectedSpanId}
+-							onSelectSpan={setSelectedSpanId}
+-							logs={logs as any}
+-						/>
+-						{selectedSpan && (
+-							<SpanDetailPanel
+-								span={selectedSpan}
+-								logs={selectedSpanLogs}
+-								onClose={() => setSelectedSpanId(null)}
++				{/* Body — full page width for the waterfall */}
++				<div className="flex flex-1 overflow-hidden w-full">
++					{activeTab === "waterfall" ? (
++						<>
++							<Waterfall
++								spans={trace.spans}
++								traceStartMs={trace.startedAt.getTime()}
++								traceDurationMs={trace.durationMs}
++								selectedSpanId={selectedSpanId}
++								onSelectSpan={setSelectedSpanId}
++								logs={logs as any}
+ 							/>
+-						)}
+-					</>
+-				) : (
+-					<TraceLogsView logs={logs} onSelectSpan={setSelectedSpanId} />
+-				)}
++							{selectedSpan && (
++								<SpanDetailPanel
++									span={selectedSpan}
++									logs={selectedSpanLogs}
++									onClose={() => setSelectedSpanId(null)}
++								/>
++							)}
++						</>
++					) : (
++						<TraceLogsView logs={logs} onSelectSpan={setSelectedSpanId} />
++					)}
++				</div>
+ 			</div>
+-		</div>
+-	)
+-}
++		)
++	},
++	(prev, next) =>
++		prev.fingerprint === next.fingerprint &&
++		prev.logsFingerprint === next.logsFingerprint &&
++		prev.isLive === next.isLive,
++)
+ 
+ function TraceLogsView({ logs, onSelectSpan }: { logs: any[]; onSelectSpan: (id: string | null) => void }) {
+ 	if (logs.length === 0) {
+diff --git a/web/src/pages/TracesPage.tsx b/web/src/pages/TracesPage.tsx
+index 4d16224..63cc13b 100644
+--- a/web/src/pages/TracesPage.tsx
++++ b/web/src/pages/TracesPage.tsx
+@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
+ import type { AsyncResult } from "effect/unstable/reactivity"
+ import { MotelClient } from "../api"
+ import { PageHeader, RefreshButton, LiveBadge, LoadingState, ErrorState, EmptyState } from "../components/shared"
++import { useLivePolling } from "../useLivePolling"
+ import { formatDuration, formatRelativeTime, serviceColor } from "../format"
+ 
+ export function TracesPage() {
+@@ -18,9 +19,21 @@ export function TracesPage() {
+ 		[service],
+ 	)
+ 
++	// Poll the list while visible so new traces (and running ones) surface without
++	// a reload — same decaying policy as the detail page.
++	const result: any = useAtomValue(tracesAtom)
++	const traces = result._tag === "Success" ? result.value.data : []
++	const isLive = useLivePolling({
++		atom: tracesAtom,
++		fingerprint: traces.length,
++		running: traces.some((t: any) => t.isRunning),
++		pending: traces.length === 0,
++	})
++
+ 	return (
+ 		<div className="flex flex-col h-full">
+ 			<PageHeader title={service ? `Traces / ${service}` : "Traces"}>
++				{isLive && <LiveBadge pulse />}
+ 				<Suspense fallback={null}>
+ 					<RefreshButton atom={tracesAtom} />
+ 				</Suspense>
+diff --git a/web/src/useLivePolling.ts b/web/src/useLivePolling.ts
+new file mode 100644
+index 0000000..a751780
+--- /dev/null
++++ b/web/src/useLivePolling.ts
+@@ -0,0 +1,128 @@
++import { useEffect, useRef, useState } from "react"
++import { useAtomRefresh } from "@effect/atom-react"
++import type { Atom } from "effect/unstable/reactivity"
++
++// Live-polling policy.
++//
++// A CLI prints a /trace/<id> permalink at run start, so the page is usually
++// opened before any spans have been exported and while the run keeps producing
++// spans for minutes. We poll so the page fills in and grows without a manual
++// reload.
++//
++// We can't lean on the trace's `isRunning` flag alone: OTLP only exports *ended*
++// spans, so a trace whose root span is still open often looks "done" mid-run.
++// Instead we watch a cheap `fingerprint` (e.g. the span count) and treat "did it
++// just change?" as the real liveness signal, polling on a decaying schedule:
++//
++//   ACTIVE (1.5s) — not found yet, still running, or a new span arrived within
++//                   the last ACTIVE_WINDOW. The "watching a live run" tier.
++//   IDLE  (10s)   — quiet for a while but under STOP_AFTER; a slow heartbeat in
++//                   case the run resumes.
++//   STOPPED       — quiet for STOP_AFTER; assume the run is over and stop. A
++//                   manual Refresh or revisiting the tab still fetches on demand.
++//
++// Polling pauses entirely while the tab is hidden and refetches immediately when
++// it becomes visible again.
++const ACTIVE_INTERVAL_MS = 1_500
++const IDLE_INTERVAL_MS = 10_000
++const ACTIVE_WINDOW_MS = 30_000
++const STOP_AFTER_MS = 5 * 60_000
++
++export interface LivePollingOptions {
++	/** Atom refreshed on each tick. */
++	readonly atom: Atom.Atom<unknown>
++	/** Cheap fingerprint of the current data; a change marks the content active. */
++	readonly fingerprint: number | string
++	/** Keep polling fast while the resource is known to still be open. */
++	readonly running?: boolean
++	/** Keep polling fast while the resource hasn't appeared yet (404 / empty). */
++	readonly pending?: boolean
++	/** Refreshed alongside `atom` each tick (e.g. a correlated logs atom). */
++	readonly onRefresh?: () => void
++}
++
++/**
++ * Polls `atom` on a decaying schedule while the tab is visible. Returns whether
++ * polling is currently in its ACTIVE tier, for rendering a live indicator.
++ */
++export function useLivePolling({
++	atom,
++	fingerprint,
++	running = false,
++	pending = false,
++	onRefresh,
++}: LivePollingOptions): boolean {
++	const refresh = useAtomRefresh(atom)
++	const [active, setActive] = useState(true)
++
++	// Record when the fingerprint last changed without re-running the effect.
++	const lastChangeAt = useRef(Date.now())
++	const prevFingerprint = useRef(fingerprint)
++	if (fingerprint !== prevFingerprint.current) {
++		prevFingerprint.current = fingerprint
++		lastChangeAt.current = Date.now()
++	}
++
++	// Latest inputs, read at schedule time so the loop need not restart on change.
++	const signals = useRef({ running, pending, onRefresh })
++	signals.current = { running, pending, onRefresh }
++
++	// The timer and scheduler live in refs so the re-arm effect below can check
++	// for a pending tick and restart a STOPPED loop without re-running (and thus
++	// resetting) the main effect.
++	const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
++	const scheduleRef = useRef<(() => void) | undefined>(undefined)
++
++	useEffect(() => {
++		const stop = () => {
++			if (timerRef.current !== undefined) clearTimeout(timerRef.current)
++			timerRef.current = undefined
++		}
++
++		const schedule = () => {
++			stop()
++			if (document.visibilityState === "hidden") return
++			const quietFor = Date.now() - lastChangeAt.current
++			const { running, pending } = signals.current
++			const isActive = pending || running || quietFor < ACTIVE_WINDOW_MS
++			setActive(isActive)
++			const delay = isActive ? ACTIVE_INTERVAL_MS : quietFor < STOP_AFTER_MS ? IDLE_INTERVAL_MS : null
++			if (delay === null) return
++			timerRef.current = setTimeout(() => {
++				timerRef.current = undefined
++				refresh()
++				signals.current.onRefresh?.()
++				schedule()
++			}, delay)
++		}
++		scheduleRef.current = schedule
++
++		const onVisibilityChange = () => {
++			if (document.visibilityState === "visible") {
++				refresh()
++				signals.current.onRefresh?.()
++				schedule()
++			} else {
++				stop()
++			}
++		}
++
++		schedule()
++		document.addEventListener("visibilitychange", onVisibilityChange)
++		return () => {
++			stop()
++			scheduleRef.current = undefined
++			document.removeEventListener("visibilitychange", onVisibilityChange)
++		}
++	}, [refresh])
++
++	// Re-arm a STOPPED loop. Once schedule() decides to stop, nothing ticks — so
++	// if the data changes anyway (a manual Refresh found new spans) or the
++	// resource flips back to pending/running, restart the schedule. The timer
++	// guard prevents double-scheduling while a tick is already pending.
++	useEffect(() => {
++		if (timerRef.current === undefined) scheduleRef.current?.()
++	}, [fingerprint, running, pending])
++
++	return active
++}

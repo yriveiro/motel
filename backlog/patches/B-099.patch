@@ -1,0 +1,205 @@
+diff --git a/src/localServer.ts b/src/localServer.ts
+index dd08943..a2cfac1 100644
+--- a/src/localServer.ts
++++ b/src/localServer.ts
+@@ -89,6 +89,13 @@ const parseLookbackMinutes = (value: string | null, fallback: number) => {
+ 
+ const parseBoundedLookbackMinutes = (value: string | null, fallback: number, max: number) => clamp(parseLookbackMinutes(value, fallback), 1, max)
+ 
++// For ID-scoped fetches (a specific trace/span), a time window is the wrong
++// default — the ID already bounds the result set, and a 60m default silently
++// hides logs from older traces. Returns undefined (= unbounded) unless the
++// caller explicitly passes `lookback`.
++const parseOptionalLookbackMinutes = (value: string | null, max: number): number | undefined =>
++	value == null || value.trim() === "" ? undefined : clamp(parseLookbackMinutes(value, max), 1, max)
++
+ const attributeFiltersFromQuery = (url: URL) =>
+ 	attributeFiltersFromEntries(url.searchParams.entries())
+ 
+@@ -116,9 +123,10 @@ const formatLookback = (minutes: number) => {
+ 	return `${minutes}m`
+ }
+ 
+-const listMeta = (input: { readonly limit: number; readonly lookbackMinutes: number; readonly returned: number; readonly truncated: boolean; readonly nextCursor: string | null }) => ({
++const listMeta = (input: { readonly limit: number; readonly lookbackMinutes: number | undefined; readonly returned: number; readonly truncated: boolean; readonly nextCursor: string | null }) => ({
+ 	limit: input.limit,
+-	lookback: formatLookback(input.lookbackMinutes),
++	// `undefined` lookback = unbounded (ID-scoped fetches); report it honestly.
++	lookback: input.lookbackMinutes == null ? "all" : formatLookback(input.lookbackMinutes),
+ 	returned: input.returned,
+ 	truncated: input.truncated,
+ 	nextCursor: input.nextCursor,
+@@ -139,7 +147,7 @@ const paginateSummaries = (summaries: readonly TraceSummaryItem[], options: { re
+ 	}
+ }
+ 
+-const paginateLogs = (logs: readonly LogItem[], options: { readonly limit: number; readonly lookbackMinutes: number; readonly cursor: CursorShape | null }) => {
++const paginateLogs = (logs: readonly LogItem[], options: { readonly limit: number; readonly lookbackMinutes: number | undefined; readonly cursor: CursorShape | null }) => {
+ 	const page = logs.slice(0, options.limit)
+ 	const last = page.at(-1)
+ 
+@@ -164,7 +172,7 @@ const loadLogsPage = (input: {
+ 	readonly attributeFilters?: Readonly<Record<string, string>>
+ 	readonly attributeContainsFilters?: Readonly<Record<string, string>>
+ 	readonly limit: number
+-	readonly lookbackMinutes: number
++	readonly lookbackMinutes: number | undefined
+ 	readonly cursor: CursorShape | null
+ }) =>
+ 	Effect.flatMap(LogQueryService, (store) =>
+@@ -434,7 +442,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 			.handleRaw("traceLogs", ({ params, request }) =>
+ 				respondRaw(Effect.gen(function*() {
+ 					const url = requestUrl(request)
+-					const lookbackMinutes = parseBoundedLookbackMinutes(url.searchParams.get("lookback"), LOG_DEFAULT_LOOKBACK, LOG_MAX_LOOKBACK)
++					const lookbackMinutes = parseOptionalLookbackMinutes(url.searchParams.get("lookback"), LOG_MAX_LOOKBACK)
+ 					const limit = parseBoundedLimit(url.searchParams.get("limit"), LOG_DEFAULT_LIMIT, LOG_MAX_LIMIT)
+ 					const cursor = decodeCursor(url.searchParams.get("cursor"))
+ 					return jsonResponse(yield* loadLogsPage({ traceId: params.traceId, limit, lookbackMinutes, cursor }))
+@@ -446,7 +454,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
+ 			.handleRaw("spanLogs", ({ params, request }) =>
+ 				respondRaw(Effect.gen(function*() {
+ 					const url = requestUrl(request)
+-					const lookbackMinutes = parseBoundedLookbackMinutes(url.searchParams.get("lookback"), LOG_DEFAULT_LOOKBACK, LOG_MAX_LOOKBACK)
++					const lookbackMinutes = parseOptionalLookbackMinutes(url.searchParams.get("lookback"), LOG_MAX_LOOKBACK)
+ 					const limit = parseBoundedLimit(url.searchParams.get("limit"), LOG_DEFAULT_LIMIT, LOG_MAX_LIMIT)
+ 					const cursor = decodeCursor(url.searchParams.get("cursor"))
+ 					return jsonResponse(yield* loadLogsPage({ spanId: params.spanId, limit, lookbackMinutes, cursor }))
+diff --git a/src/otlp.severity.test.ts b/src/otlp.severity.test.ts
+new file mode 100644
+index 0000000..d7ac76e
+--- /dev/null
++++ b/src/otlp.severity.test.ts
+@@ -0,0 +1,23 @@
++import { describe, expect, it } from "bun:test"
++import { severityTextFromNumber } from "./otlp.ts"
++
++// Pure mapping test — no store/config, so it is isolated from the rest of the
++// suite. Guards the OTLP severity_number → text fallback that keeps
++// number-only log emitters from all collapsing to INFO.
++describe("severityTextFromNumber", () => {
++	it("maps each OTLP severity range to its text bucket", () => {
++		expect(severityTextFromNumber(1)).toBe("TRACE") // TRACE..TRACE4 = 1-4
++		expect(severityTextFromNumber(5)).toBe("DEBUG") // DEBUG = 5-8
++		expect(severityTextFromNumber(9)).toBe("INFO") // INFO = 9-12
++		expect(severityTextFromNumber(13)).toBe("WARN") // WARN = 13-16
++		expect(severityTextFromNumber(17)).toBe("ERROR") // ERROR = 17-20
++		expect(severityTextFromNumber(21)).toBe("FATAL") // FATAL = 21-24
++		expect(severityTextFromNumber(24)).toBe("FATAL")
++	})
++
++	it("returns undefined for absent / out-of-range numbers (caller falls back to INFO)", () => {
++		expect(severityTextFromNumber(undefined)).toBeUndefined()
++		expect(severityTextFromNumber(0)).toBeUndefined()
++		expect(severityTextFromNumber(25)).toBeUndefined()
++	})
++})
+diff --git a/src/otlp.ts b/src/otlp.ts
+index 3755ad4..c63ef87 100644
+--- a/src/otlp.ts
++++ b/src/otlp.ts
+@@ -61,12 +61,23 @@ export interface OtlpLogRecord {
+ 	readonly timeUnixNano?: string
+ 	readonly observedTimeUnixNano?: string
+ 	readonly severityText?: string
++	readonly severityNumber?: number
+ 	readonly body?: OtlpAnyValue
+ 	readonly attributes?: readonly OtlpKeyValue[]
+ 	readonly traceId?: string
+ 	readonly spanId?: string
+ }
+ 
++// OTLP severity_number → severity_text per the spec's range buckets
++// (1-4 TRACE, 5-8 DEBUG, 9-12 INFO, 13-16 WARN, 17-20 ERROR, 21-24 FATAL).
++// Used as a fallback so emitters that send only the number don't all collapse
++// to "INFO". Returns undefined for absent/out-of-range numbers.
++const SEVERITY_TEXT_BY_BUCKET = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"] as const
++export const severityTextFromNumber = (severityNumber: number | undefined): string | undefined => {
++	if (severityNumber == null || severityNumber < 1 || severityNumber > 24) return undefined
++	return SEVERITY_TEXT_BY_BUCKET[Math.floor((severityNumber - 1) / 4)]
++}
++
+ export interface OtlpScopeLogs {
+ 	readonly scope?: {
+ 		readonly name?: string
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index 891f05d..066819a 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -5,7 +5,7 @@ import { Clock, Effect, Layer, Schedule, Context } from "effect"
+ import { config } from "../config.js"
+ import type { AiCallDetail, AiCallSummary, FacetItem, LogItem, SpanItem, StatsItem, TraceItem, TraceSummaryItem, TraceSpanEvent, TraceSpanItem } from "../domain.js"
+ import { AI_FIELD_KEYS, AI_FTS_KEYS, AI_TEXT_SEARCH_KEYS, GEN_AI_EXECUTE_TOOL, GEN_AI_MARKER_KEYS, GEN_AI_OPERATION_KEY, GEN_AI_TOOL_NAME_KEY, truncatePreview } from "../domain.js"
+-import { attributeMap, nanosToMilliseconds, parseAnyValue, spanKindLabel, spanStatusLabel, stringifyValue, type OtlpLogExportRequest, type OtlpTraceExportRequest } from "../otlp.js"
++import { attributeMap, nanosToMilliseconds, parseAnyValue, severityTextFromNumber, spanKindLabel, spanStatusLabel, stringifyValue, type OtlpLogExportRequest, type OtlpTraceExportRequest } from "../otlp.js"
+ 
+ const isSqliteLockError = (error: unknown) =>
+ 	error instanceof Error && /(database is locked|database table is locked|SQLITE_BUSY)/i.test(error.message)
+@@ -1208,7 +1208,7 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 									attributes.spanId || attributes.span_id || record.spanId || null,
+ 									serviceName,
+ 									scopeName,
+-									record.severityText ?? "INFO",
++									record.severityText ?? severityTextFromNumber(record.severityNumber) ?? "INFO",
+ 									timestampMs,
+ 									body,
+ 									JSON.stringify(attributes),
+diff --git a/src/ui/format.ts b/src/ui/format.ts
+index 3d8daf3..67f2459 100644
+--- a/src/ui/format.ts
++++ b/src/ui/format.ts
+@@ -105,24 +105,36 @@ export const relevantLogAttributes = (log: LogItem) =>
+ export const traceUiUrl = (traceId: string) => resolveOtelUrl(`/trace/${traceId}`)
+ export const webUiUrl = () => resolveOtelUrl(`/traces`)
+ 
+-export const copyToClipboard = async (value: string) => {
+-	const proc = Bun.spawn({
+-		cmd: ["pbcopy"],
+-		stdin: "pipe",
+-		stdout: "ignore",
+-		stderr: "pipe",
+-	})
+-
+-	if (!proc.stdin) {
+-		throw new Error("Clipboard is not available")
+-	}
+-
+-	proc.stdin.write(value)
+-	proc.stdin.end()
++// Clipboard backends in preference order: Wayland, X11 (xclip/xsel), macOS,
++// then WSL/Windows. The first binary that exists on PATH and exits 0 wins, so
++// motel copies work on Linux/Wayland/X11/WSL — not just macOS `pbcopy`.
++const CLIPBOARD_BACKENDS: ReadonlyArray<readonly string[]> = [
++	["wl-copy"],
++	["xclip", "-selection", "clipboard"],
++	["xsel", "--clipboard", "--input"],
++	["pbcopy"],
++	["clip.exe"],
++]
+ 
+-	const exitCode = await proc.exited
+-	if (exitCode !== 0) {
+-		const stderr = await new Response(proc.stderr).text()
+-		throw new Error(stderr.trim() || "Could not copy OTEL server details")
++export const copyToClipboard = async (value: string) => {
++	const errors: string[] = []
++	for (const cmd of CLIPBOARD_BACKENDS) {
++		try {
++			const proc = Bun.spawn({ cmd: [...cmd], stdin: "pipe", stdout: "ignore", stderr: "pipe" })
++			proc.stdin.write(value)
++			proc.stdin.end()
++			const exitCode = await proc.exited
++			if (exitCode === 0) return
++			const stderr = await new Response(proc.stderr).text()
++			errors.push(`${cmd[0]}: ${stderr.trim() || `exit ${exitCode}`}`)
++		} catch {
++			// binary not on PATH (ENOENT) or pipe failure — try the next backend
++		}
+ 	}
++	const tried = CLIPBOARD_BACKENDS.map((c) => c[0]).join(", ")
++	throw new Error(
++		errors.length > 0
++			? `Clipboard copy failed (${errors.join("; ")})`
++			: `No clipboard backend found. Install one of: ${tried}.`,
++	)
+ }

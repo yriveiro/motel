@@ -1,0 +1,13 @@
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index 0f46051..06adf0b 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -1055,7 +1055,7 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 								insertSpan.run(
+ 									span.traceId,
+ 									span.spanId,
+-									span.parentSpanId ?? null,
++									span.parentSpanId || null,
+ 									serviceName,
+ 									scopeName,
+ 									span.name ?? "unknown",

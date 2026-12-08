@@ -1,0 +1,355 @@
+diff --git a/bun.lock b/bun.lock
+index e4316e7..b3ba1cc 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -5,10 +5,10 @@
+     "": {
+       "name": "motel",
+       "dependencies": {
+-        "@effect/atom-react": "4.0.0-rc.112",
+-        "@effect/opentelemetry": "4.0.0-rc.112",
+-        "@effect/platform-bun": "4.0.0-rc.112",
+-        "@effect/platform-node-shared": "4.0.0-rc.112",
++        "@effect/atom-react": "4.0.0-rc.117",
++        "@effect/opentelemetry": "4.0.0-rc.117",
++        "@effect/platform-bun": "4.0.0-rc.117",
++        "@effect/platform-node-shared": "4.0.0-rc.117",
+         "@opentelemetry/api": "^1.9.0",
+         "@opentelemetry/exporter-logs-otlp-http": "^0.219.0",
+         "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
+@@ -19,13 +19,13 @@
+         "@opentelemetry/sdk-trace-node": "^2.8.0",
+         "@opentui/core": "0.4.2",
+         "@opentui/react": "0.4.2",
+-        "effect": "4.0.0-rc.112",
++        "effect": "4.0.0-rc.117",
+         "protobufjs": "7.6.4",
+         "react": "^19.2.7",
+         "scheduler": "^0.27.0",
+       },
+       "devDependencies": {
+-        "@effect/language-service": "0.87.1",
++        "@effect/language-service": "0.87.2",
+         "@types/bun": "^1.3.14",
+         "@types/react": "^19.2.17",
+         "tegami": "1.4.0",
+@@ -35,10 +35,10 @@
+     "web": {
+       "name": "motel-web",
+       "dependencies": {
+-        "@effect/atom-react": "4.0.0-rc.112",
++        "@effect/atom-react": "4.0.0-rc.117",
+         "@tailwindcss/vite": "^4.3.1",
+         "@tanstack/react-virtual": "^3.14.3",
+-        "effect": "4.0.0-rc.112",
++        "effect": "4.0.0-rc.117",
+         "react": "^19.2.7",
+         "react-dom": "^19.2.7",
+         "react-router-dom": "^7.18.0",
+@@ -65,15 +65,15 @@
+ 
+     "@clack/prompts": ["@clack/prompts@1.7.0", "", { "dependencies": { "@clack/core": "1.4.3", "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^1.0.5" } }, "sha512-y7/yvZ2TPAnR9+jnc00klvNNLkJiXFFrQA/hlLCcxA9a2A4zQIOimyFQ9XfwYKiGD1fb5GY8vbKIIgO8d5Tb2A=="],
+ 
+-    "@effect/atom-react": ["@effect/atom-react@4.0.0-rc.112", "", { "peerDependencies": { "effect": "^4.0.0-rc.112", "react": ">=19.0.0 <20.0.0", "scheduler": ">=0.25.0 <0.28.0" } }, "sha512-Ksf90KQa6D4UDnMj4M84arlVKNIuwxxF2GvgXBzuaYi2LsgririsUhKQ5SYaK1euf8oIYeamEuthoZSbUQmIhw=="],
++    "@effect/atom-react": ["@effect/atom-react@4.0.0-rc.117", "", { "peerDependencies": { "effect": "^4.0.0-rc.117", "react": ">=19.0.0 <20.0.0", "scheduler": ">=0.25.0 <0.28.0" } }, "sha512-e6swZzC+2sPY9LfICB1YQBdn6DvnNmS1p4KwppzfHjT9lv+fyDVI9IxymUQ/Oduc58rOV/4jBhZv1tu7vgx47w=="],
+ 
+-    "@effect/language-service": ["@effect/language-service@0.87.1", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-kcljlJmEgqg5mFAM6UShJYJjMqJb3TbHHxrK8Qoubvwugc0aVWpRkbdgQvK5b17puOt3BKXXKOmcV+oQt0oQqQ=="],
++    "@effect/language-service": ["@effect/language-service@0.87.2", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-CfiSoaVQO8pZgaMZGw5VvMvRGybsJ2LaSDoLYaqiVGvo/YYPYVR2GzUKY0h1NtIweq/+SQ5XLrvtzPIttWQ0GQ=="],
+ 
+-    "@effect/opentelemetry": ["@effect/opentelemetry@4.0.0-rc.112", "", { "peerDependencies": { "@opentelemetry/api": ">=1.9.0 <2.0.0", "@opentelemetry/api-logs": ">=0.203.0 <0.300.0", "@opentelemetry/resources": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-logs": ">=0.203.0 <0.300.0", "@opentelemetry/sdk-metrics": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-base": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-node": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-web": ">=2.0.0 <3.0.0", "@opentelemetry/semantic-conventions": ">=1.33.0 <2.0.0", "effect": "^4.0.0-rc.112" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/api-logs", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@opentelemetry/sdk-trace-web"] }, "sha512-OTRv1DxTHUmnakgJ6XVM8wVgF1KgZH4UXnOemwSLUwUjXO+RCikzF8oR/rlVmOGq81KtQzj1URM4M4nchlQOuQ=="],
++    "@effect/opentelemetry": ["@effect/opentelemetry@4.0.0-rc.117", "", { "peerDependencies": { "@opentelemetry/api": ">=1.9.0 <2.0.0", "@opentelemetry/api-logs": ">=0.203.0 <0.300.0", "@opentelemetry/resources": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-logs": ">=0.203.0 <0.300.0", "@opentelemetry/sdk-metrics": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-base": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-node": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-web": ">=2.0.0 <3.0.0", "@opentelemetry/semantic-conventions": ">=1.33.0 <2.0.0", "effect": "^4.0.0-rc.117" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/api-logs", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@opentelemetry/sdk-trace-web"] }, "sha512-IWAn2rU/RZLStkXfcdF1nGxcKQ7kbHct7N98T/5yOmSYiXvD8ZIxsGZhuAcRPPjc0NbNU2Ay8DZLPesyhJhUgA=="],
+ 
+-    "@effect/platform-bun": ["@effect/platform-bun@4.0.0-rc.112", "", { "dependencies": { "@effect/platform-node-shared": "^4.0.0-rc.112" }, "peerDependencies": { "effect": "^4.0.0-rc.112" } }, "sha512-Y5n2HhV/vsbrJls9ukX42RL7zqXQxISHegWFsP9njsCyDmGTnq7QYSO82rglwrLPwtTrv5dkSRTuGw4+oXxgMg=="],
++    "@effect/platform-bun": ["@effect/platform-bun@4.0.0-rc.117", "", { "dependencies": { "@effect/platform-node-shared": "^4.0.0-rc.117" }, "peerDependencies": { "effect": "^4.0.0-rc.117" } }, "sha512-jyvoxPjT9562z5Tc2gib9GB16jcgh43jhpsuNQxs9B8WJ7RB2doPBQdrYLSSWRodGPLJBKJGzToRRbJiaGblsw=="],
+ 
+-    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.0.0-rc.112", "", { "dependencies": { "@types/ws": "^8.18.1", "ws": "^8.21.3" }, "peerDependencies": { "effect": "^4.0.0-rc.112" } }, "sha512-ttjz0xKamFN7vL8pNDYVwddJLjZvqKePc05djlz2VcdaKbLsnYbtMnL1rbOfHgEnIUSHGh7FkjaN4DM1Ov81sQ=="],
++    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.0.0-rc.117", "", { "dependencies": { "@types/ws": "^8.18.1", "ws": "^8.21.3" }, "peerDependencies": { "effect": "^4.0.0-rc.117" } }, "sha512-GyRkEfLBG49MwJe+/XDPiXYcQ44RA9p2z0AurlsWhR1cd1PqOUMEZU1pORL+/R5hR8aH6ZuqoJYD8lAc6h+wlA=="],
+ 
+     "@emnapi/core": ["@emnapi/core@1.11.1", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-RSvbQmHzdKzNsLYa/wHrbc3KN4sYLKAdPZxqiM2HATqv/SBk2/ENSHpvXGaLOMcsAyz0poEGqkmmKYG3OWiJEQ=="],
+ 
+@@ -97,18 +97,6 @@
+ 
+     "@js-sdsl/ordered-map": ["@js-sdsl/ordered-map@4.4.2", "", {}, "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="],
+ 
+-    "@msgpackr-extract/msgpackr-extract-darwin-arm64": ["@msgpackr-extract/msgpackr-extract-darwin-arm64@3.0.4", "", { "os": "darwin", "cpu": "arm64" }, "sha512-LCkGo6JDfaBhgST7UpPWgNgLINpcpabaHfyz5OBx75nUYxBsaEPxjnyNjWpeb/xBup/682QnBfRBy2/LvPutZQ=="],
+-
+-    "@msgpackr-extract/msgpackr-extract-darwin-x64": ["@msgpackr-extract/msgpackr-extract-darwin-x64@3.0.4", "", { "os": "darwin", "cpu": "x64" }, "sha512-zExlW9zUJKZH/tOtVMttwjKa4Xm/3KcNjnE3dPN92uCktwavMxpgCA3MoJK/DOnTWsQgo224OaST27/mPNAf+w=="],
+-
+-    "@msgpackr-extract/msgpackr-extract-linux-arm": ["@msgpackr-extract/msgpackr-extract-linux-arm@3.0.4", "", { "os": "linux", "cpu": "arm" }, "sha512-Tg3yX65f5GbtXLkrYEHE5oibZG9epyYWas7FogTTEJeDEF9JlXJzKgXaNhT3UXlTOeA+AfZpYZYZ0uPj7Cfquw=="],
+-
+-    "@msgpackr-extract/msgpackr-extract-linux-arm64": ["@msgpackr-extract/msgpackr-extract-linux-arm64@3.0.4", "", { "os": "linux", "cpu": "arm64" }, "sha512-dgX0P/9wGPJeHFBG+ZmhgE6bmtMt7NP5CRBGyyktpopdk/mW4POnrpQsSLtKI1dwpc+pPLuXHDh6vvskyQE/sw=="],
+-
+-    "@msgpackr-extract/msgpackr-extract-linux-x64": ["@msgpackr-extract/msgpackr-extract-linux-x64@3.0.4", "", { "os": "linux", "cpu": "x64" }, "sha512-8TNXMEjJc3QEy7R/x1INhgiU+XakDAFUzBhaz7+Rbrs8NH5UQeHQxxmzsSBJGyV6I1jW79undiQm8tOI+D+8FQ=="],
+-
+-    "@msgpackr-extract/msgpackr-extract-win32-x64": ["@msgpackr-extract/msgpackr-extract-win32-x64@3.0.4", "", { "os": "win32", "cpu": "x64" }, "sha512-CmCXPQrkbwExx3j946/PtHWHbYJiCRBRDl4BlkRQcJB/YOwQxJRTpoo7aTsortjgoJ1x7opzTSxn7C+ASSLVjQ=="],
+-
+     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.1.6", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1", "@emnapi/runtime": "^1.7.1" } }, "sha512-ZLv/JdUfkvOy9eCnnBaGfiO+XimbjebAeO+MRQqD/B+FR1tnRN0tpKSJHRbE8sFfS6aqsXZ67TQjfwfsxULVbg=="],
+ 
+     "@opentelemetry/api": ["@opentelemetry/api@1.9.1", "", {}, "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="],
+@@ -321,7 +309,7 @@
+ 
+     "diff": ["diff@9.0.0", "", {}, "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="],
+ 
+-    "effect": ["effect@4.0.0-rc.112", "", { "dependencies": { "fast-check": "^4.9.0", "msgpackr": "^2.0.5" } }, "sha512-wXxwuh1Ywnv4cPRM3Wfa0vDwuOHnZ1TsTgHJkG9XgzND6inhBH9n1vBxhg3iIXOia/OrpmvVmd3lrD4vq6bF3A=="],
++    "effect": ["effect@4.0.0-rc.117", "", {}, "sha512-UUyi9QiOW4nySFIBM3KnYbNMd9EZliOdKfBcyLD0mPMPheO2fkuXS5y0opjWc9oqzlJxPQICEGm8gGw3kh9j/w=="],
+ 
+     "emoji-regex": ["emoji-regex@10.6.0", "", {}, "sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A=="],
+ 
+@@ -329,8 +317,6 @@
+ 
+     "escalade": ["escalade@3.2.0", "", {}, "sha512-WUj2qlxaQtO4g6Pq5c29GTcWGDyd8itL8zTlipgECz3JesAiiOKotd8JU6otB3PACgG6xkJUyVhboMS+bje/jA=="],
+ 
+-    "fast-check": ["fast-check@4.9.0", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-7ms6T7SybUev/PQITciI0yLM2pOSFy5zpG8Ty7tQofcVaQUvrMXp6CBwqF6fThLCLOrfBtuHAtwq6Yu4XPCllg=="],
+-
+     "fast-string-truncated-width": ["fast-string-truncated-width@3.0.3", "", {}, "sha512-0jjjIEL6+0jag3l2XWWizO64/aZVtpiGE3t0Zgqxv0DPuxiMjvB3M24fCyhZUO4KomJQPj3LTSUnDP3GpdwC0g=="],
+ 
+     "fast-string-width": ["fast-string-width@3.0.2", "", { "dependencies": { "fast-string-truncated-width": "^3.0.2" } }, "sha512-gX8LrtNEI5hq8DVUfRQMbr5lpaS4nMIWV+7XEbXk2b8kiQIizgnlr12B4dA3ZEx3308ze0O4Q1R+cHts8kyUJg=="],
+@@ -391,14 +377,8 @@
+ 
+     "ms": ["ms@2.1.3", "", {}, "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA=="],
+ 
+-    "msgpackr": ["msgpackr@2.1.0", "", { "optionalDependencies": { "msgpackr-extract": "^3.0.4" } }, "sha512-p/pBCVO63CsvvpkomUnNNag6+n38rULuDA6HHe70o2gtC8ODI52foF/4ko2qQcp6OiErJXTmrZeXmsGGHsIQNQ=="],
+-
+-    "msgpackr-extract": ["msgpackr-extract@3.0.4", "", { "dependencies": { "node-gyp-build-optional-packages": "5.2.2" }, "optionalDependencies": { "@msgpackr-extract/msgpackr-extract-darwin-arm64": "3.0.4", "@msgpackr-extract/msgpackr-extract-darwin-x64": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-arm": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-arm64": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-x64": "3.0.4", "@msgpackr-extract/msgpackr-extract-win32-x64": "3.0.4" }, "bin": { "download-msgpackr-prebuilds": "bin/download-prebuilds.js" } }, "sha512-4kmO/MdyUIkLIvTPr8VHLil4AtoKIoniWPIEk5+CDy0xnWC84azhSFmuJ7PxZdsYtiP5kEeQsORAVIeMgxT+Hw=="],
+-
+     "nanoid": ["nanoid@3.3.15", "", { "bin": { "nanoid": "bin/nanoid.cjs" } }, "sha512-y7Wygv/7mEOvxTuEQDB8StXdMRBWf1kR/tlhAzBRUFkB2jfcLOAxO/SHmOO2zgz1pVgK29/kyupn059/bCHdjA=="],
+ 
+-    "node-gyp-build-optional-packages": ["node-gyp-build-optional-packages@5.2.2", "", { "dependencies": { "detect-libc": "^2.0.1" }, "bin": { "node-gyp-build-optional-packages": "bin.js", "node-gyp-build-optional-packages-optional": "optional.js", "node-gyp-build-optional-packages-test": "build-test.js" } }, "sha512-s+w+rBWnpTMwSFbaE0UXsRlg7hU4FjekKU4eyAih5T8nJuNZT1nNsskXpxmeqSK9UzkBl6UgRlnKc8hz8IEqOw=="],
+-
+     "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
+ 
+     "picomatch": ["picomatch@4.0.4", "", {}, "sha512-QP88BAKvMam/3NxH6vj2o21R6MjxZUAd6nlwAS/pnGvN9IVLocLHxGYIzFhg6fUQ+5th6P4dv4eW9jX3DSIj7A=="],
+@@ -407,8 +387,6 @@
+ 
+     "protobufjs": ["protobufjs@7.6.4", "", { "dependencies": { "@protobufjs/aspromise": "^1.1.2", "@protobufjs/base64": "^1.1.2", "@protobufjs/codegen": "^2.0.5", "@protobufjs/eventemitter": "^1.1.1", "@protobufjs/fetch": "^1.1.1", "@protobufjs/float": "^1.0.2", "@protobufjs/path": "^1.1.2", "@protobufjs/pool": "^1.1.0", "@protobufjs/utf8": "^1.1.1", "@types/node": ">=13.7.0", "long": "^5.3.2" } }, "sha512-RJJPTTpvFfHcWLkIa2JFWK4XvtSzS0yEWDmunqHXli1h3JlkbcQZXDZdcWxv+JK3Xsl5/UFDPZ0iGm7DAengYw=="],
+ 
+-    "pure-rand": ["pure-rand@8.4.0", "", {}, "sha512-IoM8YF/jY0hiugFo/wOWqfmarlE6J0wc6fDK1PhftMk7MGhVZl88sZimmqBBFomLOCSmcCCpsfj7wXASCpvK9A=="],
+-
+     "react": ["react@19.2.7", "", {}, "sha512-HNe9WslTbXmFK8o8cmwgAeJFSBvt1bPdHCVKtaaV+WlAN36mpT4hcRpwbf3fY56ar2oIXzsBpOAiIRHAdY0OlQ=="],
+ 
+     "react-devtools-core": ["react-devtools-core@7.0.1", "", { "dependencies": { "shell-quote": "^1.6.1", "ws": "^7" } }, "sha512-C3yNvRHaizlpiASzy7b9vbnBGLrhvdhl1CbdU6EnZgxPNbai60szdLtl+VL76UNOt5bOoVTOz5rNWZxgGt+Gsw=="],
+diff --git a/package.json b/package.json
+index 98de38d..6fd00dd 100644
+--- a/package.json
++++ b/package.json
+@@ -91,17 +91,17 @@
+     "prepublishOnly": "bun run web:build"
+   },
+   "devDependencies": {
+-    "@effect/language-service": "0.87.1",
++    "@effect/language-service": "0.87.2",
+     "@types/bun": "^1.3.14",
+     "@types/react": "^19.2.17",
+     "tegami": "1.4.0",
+     "typescript": "^6.0.3"
+   },
+   "dependencies": {
+-    "@effect/atom-react": "4.0.0-rc.112",
+-    "@effect/opentelemetry": "4.0.0-rc.112",
+-    "@effect/platform-bun": "4.0.0-rc.112",
+-    "@effect/platform-node-shared": "4.0.0-rc.112",
++    "@effect/atom-react": "4.0.0-rc.117",
++    "@effect/opentelemetry": "4.0.0-rc.117",
++    "@effect/platform-bun": "4.0.0-rc.117",
++    "@effect/platform-node-shared": "4.0.0-rc.117",
+     "@opentelemetry/api": "^1.9.0",
+     "@opentelemetry/exporter-logs-otlp-http": "^0.219.0",
+     "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
+@@ -112,7 +112,7 @@
+     "@opentelemetry/sdk-trace-node": "^2.8.0",
+     "@opentui/core": "0.4.2",
+     "@opentui/react": "0.4.2",
+-    "effect": "4.0.0-rc.112",
++    "effect": "4.0.0-rc.117",
+     "protobufjs": "7.6.4",
+     "react": "^19.2.7",
+     "scheduler": "^0.27.0"
+diff --git a/src/cli.ts b/src/cli.ts
+index ef0490a..673b24f 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -16,7 +16,7 @@ const query = <A>(effect: Effect.Effect<A, unknown, TelemetryStoreReadonly>) =>
+ 
+ const optional = (value: Option.Option<string>, fallback?: string) => Option.getOrElse(value, () => fallback)
+ 
+-const searchOperand = Argument.string("service-or-filter").pipe(
++const searchOperand = Argument.String("service-or-filter").pipe(
+ 	Argument.mapTryCatch(
+ 		(value) => {
+ 			if (value.startsWith("attr.") && !isAttributeFilterToken(value)) {
+@@ -34,8 +34,8 @@ const services = Command.make("services", {}, () =>
+ ).pipe(Command.withDescription("List observed telemetry services"))
+ 
+ const traces = Command.make("traces", {
+-	service: Argument.string("service").pipe(Argument.optional),
+-	limit: Argument.integer("limit").pipe(Argument.optional),
++	service: Argument.String("service").pipe(Argument.optional),
++	limit: Argument.Int("limit").pipe(Argument.optional),
+ }, ({ service, limit }) =>
+ 	query(Effect.flatMap(TelemetryStoreReadonly, (store) =>
+ 		store.listRecentTraces(optional(service, config.otel.serviceName)!, {
+@@ -45,13 +45,13 @@ const traces = Command.make("traces", {
+ ).pipe(Command.withDescription("List recent traces"))
+ 
+ const trace = Command.make("trace", {
+-	traceId: Argument.string("trace-id"),
++	traceId: Argument.String("trace-id"),
+ }, ({ traceId }) =>
+ 	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.getTrace(traceId))),
+ ).pipe(Command.withDescription("Get one trace"))
+ 
+ const span = Command.make("span", {
+-	spanId: Argument.string("span-id"),
++	spanId: Argument.String("span-id"),
+ }, ({ spanId }) =>
+ 	Effect.promise(() => fetch(`${config.otel.queryUrl}/api/spans/${encodeURIComponent(spanId)}`).then((response) => response.json())).pipe(
+ 		Effect.andThen(json),
+@@ -59,7 +59,7 @@ const span = Command.make("span", {
+ ).pipe(Command.withDescription("Get one span"))
+ 
+ const traceSpans = Command.make("trace-spans", {
+-	traceId: Argument.string("trace-id"),
++	traceId: Argument.String("trace-id"),
+ }, ({ traceId }) =>
+ 	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listTraceSpans(traceId))),
+ ).pipe(Command.withDescription("List spans in one trace"))
+@@ -102,8 +102,8 @@ const searchTraces = Command.make("search-traces", {
+ }).pipe(Command.withDescription("Search trace summaries by service, operation, and attributes"))
+ 
+ const traceStats = Command.make("trace-stats", {
+-	groupBy: Argument.string("groupBy"),
+-	agg: Argument.choice("aggregation", ["count", "avg_duration", "p95_duration", "error_rate"]),
++	groupBy: Argument.String("groupBy"),
++	agg: Argument.Literals("aggregation", ["count", "avg_duration", "p95_duration", "error_rate"]),
+ 	args: searchOperand,
+ }, ({ groupBy, agg, args }) => {
+ 	const values = args as ReadonlyArray<string>
+@@ -121,7 +121,7 @@ const instructions = Command.make("instructions", {}, () => Console.log(otelServ
+ 	.pipe(Command.withDescription("Print Effect telemetry setup instructions"))
+ 
+ const logs = Command.make("logs", {
+-	service: Argument.string("service").pipe(Argument.optional),
++	service: Argument.String("service").pipe(Argument.optional),
+ }, ({ service }) =>
+ 	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listRecentLogs(optional(service, config.otel.serviceName)!))),
+ ).pipe(Command.withDescription("List recent logs"))
+@@ -141,7 +141,7 @@ const searchLogs = Command.make("search-logs", {
+ }).pipe(Command.withDescription("Search logs by service, body, and attributes"))
+ 
+ const logStats = Command.make("log-stats", {
+-	groupBy: Argument.string("groupBy"),
++	groupBy: Argument.String("groupBy"),
+ 	args: searchOperand,
+ }, ({ groupBy, args }) => {
+ 	const values = args as ReadonlyArray<string>
+@@ -156,13 +156,13 @@ const logStats = Command.make("log-stats", {
+ }).pipe(Command.withDescription("Aggregate log metrics"))
+ 
+ const traceLogs = Command.make("trace-logs", {
+-	traceId: Argument.string("trace-id"),
++	traceId: Argument.String("trace-id"),
+ }, ({ traceId }) =>
+ 	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listTraceLogs(traceId))),
+ ).pipe(Command.withDescription("List logs for one trace"))
+ 
+ const spanLogs = Command.make("span-logs", {
+-	spanId: Argument.string("span-id"),
++	spanId: Argument.String("span-id"),
+ }, ({ spanId }) =>
+ 	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.searchLogs({
+ 		spanId,
+@@ -171,8 +171,8 @@ const spanLogs = Command.make("span-logs", {
+ ).pipe(Command.withDescription("List logs for one span"))
+ 
+ const facets = Command.make("facets", {
+-	type: Argument.choice("type", ["traces", "logs"]),
+-	field: Argument.string("field"),
++	type: Argument.Literals("type", ["traces", "logs"]),
++	field: Argument.String("field"),
+ }, ({ type, field }) =>
+ 	query(Effect.flatMap(TelemetryStoreReadonly, (store) => store.listFacets({ type, field, limit: 20 }))),
+ ).pipe(Command.withDescription("List facet values"))
+diff --git a/src/mcp.ts b/src/mcp.ts
+index 150ab56..d1708bb 100755
+--- a/src/mcp.ts
++++ b/src/mcp.ts
+@@ -433,7 +433,8 @@ const ServerLayer = McpServer.toolkit(MotelToolkit).pipe(
+ 		}),
+ 	),
+ 	Layer.provide(BunStdio.layer),
+-	Layer.provide(Logger.layer([Logger.consolePretty({ stderr: true })])),
++	// stdout carries the MCP stdio protocol, so logs must go to stderr.
++	Layer.provide(Layer.merge(Logger.layer([Logger.consolePretty()]), Layer.succeed(Logger.LogToStderr, true))),
+ )
+ 
+ Layer.launch(ServerLayer).pipe(BunRuntime.runMain)
+diff --git a/src/motel.ts b/src/motel.ts
+index 0704eb0..d9c51f5 100755
+--- a/src/motel.ts
++++ b/src/motel.ts
+@@ -40,7 +40,7 @@ const restart = Command.make("restart", {}, () =>
+ 
+ const serviceManager = createLaunchAgentManager()
+ const serviceInstall = Command.make("install", {
+-	replace: Flag.boolean("replace").pipe(Flag.withDefault(false)),
++	replace: Flag.Boolean("replace").pipe(Flag.withDefault(false)),
+ }, ({ replace }) =>
+ 	serviceManager.install(replace).pipe(Effect.andThen(json)),
+ ).pipe(Command.withDescription("Install the per-user Motel LaunchAgent"))
+diff --git a/src/services/AsyncIngest.ts b/src/services/AsyncIngest.ts
+index 5dce770..0af0786 100644
+--- a/src/services/AsyncIngest.ts
++++ b/src/services/AsyncIngest.ts
+@@ -23,7 +23,6 @@ import * as BunWorker from "@effect/platform-bun/BunWorker"
+ import { Context, Effect, Latch, Layer, Scope, Schema } from "effect"
+ import * as RpcClient from "effect/unstable/rpc/RpcClient"
+ import type { RpcClientError } from "effect/unstable/rpc/RpcClientError"
+-import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+ import type { WorkerError } from "effect/unstable/workers/WorkerError"
+ import { IngestProgress, WriterEvent, type IngestReadiness } from "../ingestReadiness.ts"
+ import { IngestRpcs } from "./ingestRpc.ts"
+@@ -58,7 +57,6 @@ export const AsyncIngestLive = Layer.effect(
+ 		// then waits five seconds before terminating the worker.
+ 		let handshake = Latch.makeUnsafe(true)
+ 		const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
+-			Layer.provide(RpcSerialization.layerMsgPack),
+ 			Layer.provide(BunWorker.layer(() => {
+ 				const worker = new Worker(new URL("./telemetryWorker.ts", import.meta.url), {
+ 					env: { ...process.env, MOTEL_INGEST_DIAGNOSTICS_CHANNEL: channelName },
+diff --git a/src/services/telemetryWorker.ts b/src/services/telemetryWorker.ts
+index 9d15a88..b7a2533 100644
+--- a/src/services/telemetryWorker.ts
++++ b/src/services/telemetryWorker.ts
+@@ -17,7 +17,6 @@
+ import { BunRuntime } from "@effect/platform-bun"
+ import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
+ import { Effect, Layer } from "effect"
+-import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+ import * as RpcServer from "effect/unstable/rpc/RpcServer"
+ import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
+ import { WriterDiagnostics, type WriterEvent } from "../ingestReadiness.ts"
+@@ -57,7 +56,6 @@ const WorkerLive = RpcServer.layer(IngestRpcs).pipe(
+ 	Layer.provide(IngestHandlers),
+ 	Layer.provide(TelemetryStoreWorkerLive),
+ 	Layer.provide(RpcServer.layerProtocolWorkerRunner),
+-	Layer.provide(RpcSerialization.layerMsgPack),
+ 	Layer.provide(BunWorkerRunner.layer),
+ )
+ 
+diff --git a/web/package.json b/web/package.json
+index a967e4c..8bd126f 100644
+--- a/web/package.json
++++ b/web/package.json
+@@ -8,10 +8,10 @@
+     "preview": "vite preview"
+   },
+   "dependencies": {
+-    "@effect/atom-react": "4.0.0-rc.112",
++    "@effect/atom-react": "4.0.0-rc.117",
+     "@tailwindcss/vite": "^4.3.1",
+     "@tanstack/react-virtual": "^3.14.3",
+-    "effect": "4.0.0-rc.112",
++    "effect": "4.0.0-rc.117",
+     "react": "^19.2.7",
+     "react-dom": "^19.2.7",
+     "react-router-dom": "^7.18.0",

@@ -1,0 +1,47 @@
+diff --git a/src/domain.test.ts b/src/domain.test.ts
+index f2cdfe7..9221a72 100644
+--- a/src/domain.test.ts
++++ b/src/domain.test.ts
+@@ -1,5 +1,11 @@
+ import { describe, expect, test } from "bun:test"
+-import { AI_FTS_KEYS, isAiSpan } from "./domain.ts"
++import { AI_FTS_KEYS, AI_TEXT_SEARCH_KEYS, isAiSpan } from "./domain.ts"
++
++describe("AI text search keys", () => {
++	test("keeps the public compatibility alias pointed at the canonical key list", () => {
++		expect(AI_TEXT_SEARCH_KEYS).toBe(AI_FTS_KEYS)
++	})
++})
+ 
+ describe("isAiSpan", () => {
+ 	test("returns false for empty tags", () => {
+diff --git a/src/domain.ts b/src/domain.ts
+index 9c6a867..68ecc52 100644
+--- a/src/domain.ts
++++ b/src/domain.ts
+@@ -159,9 +159,9 @@ export const AI_ATTR_MAP = {
+  * - **OpenInference** (`input.value` / `output.value`): Arize Phoenix /
+  *   LangChain-style normalized input/output.
+  *
+- * Keys here trigger FTS indexing on insert via a trigger in TelemetryStore.
+- * Adding a key requires a one-time backfill; removing one leaves orphan
+- * FTS entries that get cleaned up on next retention pass.
++ * TelemetryStore uses this list as the single source of truth for AI content
++ * indexing, AI span detection, and text search fallback predicates. Changing
++ * the list changes the search-index version and triggers a rebuild.
+  */
+ export const AI_FTS_KEYS = [
+ 	// Vercel AI SDK
+@@ -189,9 +189,9 @@ export const AI_FTS_KEYS = [
+ ] as const
+ 
+ /**
+- * Back-compat alias. The `text` filter on `/api/ai/calls` historically
+- * LIKE-searched these four keys; now FTS indexes the broader AI_FTS_KEYS
+- * set so the filter transparently covers more content.
++ * Public compatibility alias for package consumers that imported the old AI
++ * text-search key list directly. Internal code should use AI_FTS_KEYS as the
++ * source of truth.
+  */
+ export const AI_TEXT_SEARCH_KEYS = AI_FTS_KEYS
+ 

@@ -1,0 +1,2446 @@
+diff --git a/.dockerignore b/.dockerignore
+new file mode 100644
+index 0000000..595b1c6
+--- /dev/null
++++ b/.dockerignore
+@@ -0,0 +1,6 @@
++.git
++.reference
++.local
++node_modules
++dist
++web/dist
+diff --git a/.gitignore b/.gitignore
+index 387b856..acca150 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -4,3 +4,6 @@ node_modules/
+ .otel-data/
+ .motel-data/
+ web/dist/
++.local/
++dist/
++.reference/
+diff --git a/bun.lock b/bun.lock
+index 3fc9eca..39f5e5b 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -24,10 +24,13 @@
+         "scheduler": "^0.27.0",
+       },
+       "devDependencies": {
++        "@cloudflare/workers-types": "5.20260923.1",
+         "@effect/language-service": "^0.86.2",
+         "@types/bun": "^1.3.14",
+         "@types/react": "^19.2.17",
++        "esbuild": "0.28.2",
+         "typescript": "^6.0.3",
++        "workerd": "1.20260901.1",
+       },
+     },
+     "web": {
+@@ -59,6 +62,18 @@
+     "ws": "8.21.0",
+   },
+   "packages": {
++    "@cloudflare/workerd-darwin-64": ["@cloudflare/workerd-darwin-64@1.20260901.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-5nJCpnclV6cc5v3aZOewu+djFvNvm9A/owQ+WJ2G1450roeFHfZGsyW7vVjSRWx3v2iykfkviyJfGm9ApeFDGg=="],
++
++    "@cloudflare/workerd-darwin-arm64": ["@cloudflare/workerd-darwin-arm64@1.20260901.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-nLwfUVoYmFNW1Ntp0BfZ2K1UWIll4zTTYP8Ni7NQnyrNkTnFeU/prrllWtnw7OG8Z/jyaEAAFaDFEBobrNTU3A=="],
++
++    "@cloudflare/workerd-linux-64": ["@cloudflare/workerd-linux-64@1.20260901.1", "", { "os": "linux", "cpu": "x64" }, "sha512-wzCO0cMrFLRRs6bG5KXDpLSe70GpzpsxPjxwBzQngQOfyI2cxs5i4Rb5rDB0GG8E19feZEhjGXcHgY9+5Lq8YA=="],
++
++    "@cloudflare/workerd-linux-arm64": ["@cloudflare/workerd-linux-arm64@1.20260901.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-aBk82+sSphMa6uR6h/CFN/GXmELJ2YOgQKYSsOsCTvbVLvHjclmyoEdLTY5FEImvo1ch1uXpGQgTjI8/suHGEg=="],
++
++    "@cloudflare/workerd-windows-64": ["@cloudflare/workerd-windows-64@1.20260901.1", "", { "os": "win32", "cpu": "x64" }, "sha512-3oJnCV7mWwzqmqz+3E+KYLbw1FylH+8n+p84srWv9MEsY9II1QuKiRKVf3CQTIdTDb6rkr5fCuRtkmLgRpAsNg=="],
++
++    "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20260923.1", "", {}, "sha512-zuOqyxfhzhN2LlxxcpnAS79aGVm9ku3ZcWKyvVLHyjPV6oHsuHSFidzSHhHE9ho9UTcUxU1IdtpdVuFXluKB+g=="],
++
+     "@effect/atom-react": ["@effect/atom-react@4.0.0-beta.90", "", { "peerDependencies": { "effect": "^4.0.0-beta.90", "react": "^19.2.4", "scheduler": "*" } }, "sha512-E1GFtNT+ZeIA3//g+IcbaAfjVAn5VZ08q4/MTEEV/862AlCfia8nRETJqpvVcTEK4X6EnebjTXdWu7tTV9wggg=="],
+ 
+     "@effect/language-service": ["@effect/language-service@0.86.2", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-SaPln+8srOqDJDUwNTDmP5e+IYpEDr9+1epGznnsLqu8xvo6VnxyWARdeLpqvZJlb0Pgy9ca7ppqvvdWbHPXAg=="],
+@@ -75,6 +90,58 @@
+ 
+     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@1.2.2", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-c95qOXkHdydNKhscBTebqEC1CVAZpyqOfVfBzQ1qgzyl3gfeldUjIggDbIZgDKsHLgnsM+igH7TJ/eAasaVuMA=="],
+ 
++    "@esbuild/aix-ppc64": ["@esbuild/aix-ppc64@0.28.2", "", { "os": "aix", "cpu": "ppc64" }, "sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ=="],
++
++    "@esbuild/android-arm": ["@esbuild/android-arm@0.28.2", "", { "os": "android", "cpu": "arm" }, "sha512-kXXoiPVVGQcnIYGOeaovwOURpniDBpSq4A03qkQ+BMQqtGG6HYap3xne9C1O1yo4TR3qxlCX5IqqmX6fFo2Lqg=="],
++
++    "@esbuild/android-arm64": ["@esbuild/android-arm64@0.28.2", "", { "os": "android", "cpu": "arm64" }, "sha512-5YfKeeI8qWfBZIX+u2xZC3Zlb3Os/gLS2sbEKM+I4ZOcsWmHS2WLysCcQZDAFRslDUU5Oiq44gf6PYN1vGwG5A=="],
++
++    "@esbuild/android-x64": ["@esbuild/android-x64@0.28.2", "", { "os": "android", "cpu": "x64" }, "sha512-O387ite7SzUyCcy3JQX4P4bLtEA7bLLkx+esve5JHnyYfNTxcVpXZo9jhdB0lTKN44gztELTdU7nS8Nr16Fs1Q=="],
++
++    "@esbuild/darwin-arm64": ["@esbuild/darwin-arm64@0.28.2", "", { "os": "darwin", "cpu": "arm64" }, "sha512-n4KqkOQrraxHJcgjM1RvwbigfQKIKJVpM7xp+KsxiyUSrRdIXnt73VhrPAx0fV44hgfmIVKjxMN9J1t5jySVkw=="],
++
++    "@esbuild/darwin-x64": ["@esbuild/darwin-x64@0.28.2", "", { "os": "darwin", "cpu": "x64" }, "sha512-uq6suIWYP37qzGddBKPw5QEQPi6HiLGsO7UmkpfyaYNQ3D+rN6w6WfwH+nuqcGXWvawGwxOEroO4YGnFh95azw=="],
++
++    "@esbuild/freebsd-arm64": ["@esbuild/freebsd-arm64@0.28.2", "", { "os": "freebsd", "cpu": "arm64" }, "sha512-n+I0BTSRIoy+d6RPKnEVwql5UwBJolytvY4mAOIEJorKlqgPII8ix6slVVrfZ5Tnj7glIZvloylbB/EJPMWEXw=="],
++
++    "@esbuild/freebsd-x64": ["@esbuild/freebsd-x64@0.28.2", "", { "os": "freebsd", "cpu": "x64" }, "sha512-78XJTJkvPs0kz2w61301PJjXl4g7q3JqiYMZ/M/yVI73EHBrCRTgkhu9oqG7vPqq+a/yadEW8aD+agKlk5xrmg=="],
++
++    "@esbuild/linux-arm": ["@esbuild/linux-arm@0.28.2", "", { "os": "linux", "cpu": "arm" }, "sha512-XlDnu2q5yoqems+xay6wSAcg9DDD7K9RLKZEBOMZm3ckNpJBvOX20tSfby8KfrrhINDyv9V2YVZKY/SpoGJI8w=="],
++
++    "@esbuild/linux-arm64": ["@esbuild/linux-arm64@0.28.2", "", { "os": "linux", "cpu": "arm64" }, "sha512-pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug=="],
++
++    "@esbuild/linux-ia32": ["@esbuild/linux-ia32@0.28.2", "", { "os": "linux", "cpu": "ia32" }, "sha512-CYbnj78HsIeA+DhgUKgFCfvNsTHFhMMrinUrMZpDXJXKN8T3XViTZ/+wtHeVxEWY8ewSzTFN+nRmSwO2tZaLUQ=="],
++
++    "@esbuild/linux-loong64": ["@esbuild/linux-loong64@0.28.2", "", { "os": "linux", "cpu": "none" }, "sha512-buwkd8nsph4R+ajRvw0qM5Hja/TXQow3ptzWO2EbG/cqcIkHloRrdlBtQlshyYGTNFvfkfJ5tpPLVkY4DtsPfQ=="],
++
++    "@esbuild/linux-mips64el": ["@esbuild/linux-mips64el@0.28.2", "", { "os": "linux", "cpu": "none" }, "sha512-ZVykbDyk7519VwiNb9Lcj9m8XM6v5V9uKPvrEMkkEedVewf+0itkhahp4HDpgERXhwLRpWFypsGbG/J8s0QjJA=="],
++
++    "@esbuild/linux-ppc64": ["@esbuild/linux-ppc64@0.28.2", "", { "os": "linux", "cpu": "ppc64" }, "sha512-CAXl+Dtd9UUuJd8pKKdwh6MLm3MUMiqMPmhZ3tTSXPqfyQ3vDl6R5hZdZ/kYojK4ofXtdfSv1tFq8XzWx3heNQ=="],
++
++    "@esbuild/linux-riscv64": ["@esbuild/linux-riscv64@0.28.2", "", { "os": "linux", "cpu": "none" }, "sha512-GeXCej4IQtU1B+QlDV8W/RRvbzI3O/Stss+/bCXv4lZls5WGRtu2a+3JkA3i4qIUlMXpcHebWpF8AkJhATowuA=="],
++
++    "@esbuild/linux-s390x": ["@esbuild/linux-s390x@0.28.2", "", { "os": "linux", "cpu": "s390x" }, "sha512-3H1weTYZPxt/WOhByszQZybS9w5lKzUn1FDMsgEChbHWQwHYQQRfBxgCcZvPhjHfKyJjIievvMmEUawJrdY9Dg=="],
++
++    "@esbuild/linux-x64": ["@esbuild/linux-x64@0.28.2", "", { "os": "linux", "cpu": "x64" }, "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ=="],
++
++    "@esbuild/netbsd-arm64": ["@esbuild/netbsd-arm64@0.28.2", "", { "os": "none", "cpu": "arm64" }, "sha512-sSATRjPeDBg3pdgHoQfoYBob11Kk1FGa9lui5RIHZCoCkJa9QKlvl3/vKz2usCmYYjs7ymJR/2Nnsqe+Hjt5nw=="],
++
++    "@esbuild/netbsd-x64": ["@esbuild/netbsd-x64@0.28.2", "", { "os": "none", "cpu": "x64" }, "sha512-lqnzCV+mM0gIADaKihiCg6ifgfU2L3h5E33rNQBN1Y4MaVGnzryzmvvf7UHxprpQdE8hpqLolJ9Rl+SkIRDpyw=="],
++
++    "@esbuild/openbsd-arm64": ["@esbuild/openbsd-arm64@0.28.2", "", { "os": "openbsd", "cpu": "arm64" }, "sha512-AL2qJILH7lNjrDmCQDvdxMfAUIv8KMNZOvrwAQ8i8//ntL9FflhOyMJ8OZSMBb8/AWXe3/5v5S20y3zCoZWKoQ=="],
++
++    "@esbuild/openbsd-x64": ["@esbuild/openbsd-x64@0.28.2", "", { "os": "openbsd", "cpu": "x64" }, "sha512-QtiuPytchRyC4rwUKhexJdQKvDuZ6hWloi3igqPQNUJCS1/v9EiO3UTOXR6A3FoMo4fnAKbWJdqaIwhOzh8qEw=="],
++
++    "@esbuild/openharmony-arm64": ["@esbuild/openharmony-arm64@0.28.2", "", { "os": "none", "cpu": "arm64" }, "sha512-WkhYDmpTjLvGlScA1rwjRUmhl4k8oXR3cIbtqWmELgU/dFeHHlEllxDvdWcNJV9rbzCexB5vz8gtNewWLgCT7Q=="],
++
++    "@esbuild/sunos-x64": ["@esbuild/sunos-x64@0.28.2", "", { "os": "sunos", "cpu": "x64" }, "sha512-GPMSkTOtMnv2U2F8gxe4Io6qmVs+YKyp832Etqqxr0hFngmXQ3rzwytelm3GIn7T4VviRUlf3sOgBOiTdvaf7g=="],
++
++    "@esbuild/win32-arm64": ["@esbuild/win32-arm64@0.28.2", "", { "os": "win32", "cpu": "arm64" }, "sha512-PIhhEkE9uPBleRBrQEJpUn7MBnibZzbGzYWPmY3x+YoVg/95zbjB4CxPPOQ8l5tYYM4mMaCthF8/1DIfBQQyWQ=="],
++
++    "@esbuild/win32-ia32": ["@esbuild/win32-ia32@0.28.2", "", { "os": "win32", "cpu": "ia32" }, "sha512-YmJbfTlvU7Sdn9BB+4PRES4oB6pxgS37MAONj+hBr/cpXS1aBPKXxNnDbu+QCWPj0o9dgyxeq79g6c5P8KeuYA=="],
++
++    "@esbuild/win32-x64": ["@esbuild/win32-x64@0.28.2", "", { "os": "win32", "cpu": "x64" }, "sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g=="],
++
+     "@grpc/grpc-js": ["@grpc/grpc-js@1.14.4", "", { "dependencies": { "@grpc/proto-loader": "^0.8.0", "@js-sdsl/ordered-map": "^4.4.2" } }, "sha512-k9Dj3DV/itK9D06Y8f190Qgop7/Ui+D0njFV3LHMPwPT75DpXLQohE9Wmz0QElrJnzsjB7KPWiKJbOl7IPDArQ=="],
+ 
+     "@grpc/proto-loader": ["@grpc/proto-loader@0.8.0", "", { "dependencies": { "lodash.camelcase": "^4.3.0", "long": "^5.0.0", "protobufjs": "^7.5.3", "yargs": "^17.7.2" }, "bin": { "proto-loader-gen-types": "build/bin/proto-loader-gen-types.js" } }, "sha512-rc1hOQtjIWGxcxpb9aHAfLpIctjEnsDehj0DAiVfBlmT84uvR0uUtN2hEi/ecvWVjXUGf5qPF4qEgiLOx1YIMQ=="],
+@@ -321,6 +388,8 @@
+ 
+     "enhanced-resolve": ["enhanced-resolve@5.21.6", "", { "dependencies": { "graceful-fs": "^4.2.4", "tapable": "^2.3.3" } }, "sha512-aNnGCvbJ/RIyWo1IuhNdVjnNF+EjH9wpzpNHt+ci/m9He9LJvUN8wrCcXjp9cWsGNAuvSpVFTx/vraAFQ8qGjQ=="],
+ 
++    "esbuild": ["esbuild@0.28.2", "", { "optionalDependencies": { "@esbuild/aix-ppc64": "0.28.2", "@esbuild/android-arm": "0.28.2", "@esbuild/android-arm64": "0.28.2", "@esbuild/android-x64": "0.28.2", "@esbuild/darwin-arm64": "0.28.2", "@esbuild/darwin-x64": "0.28.2", "@esbuild/freebsd-arm64": "0.28.2", "@esbuild/freebsd-x64": "0.28.2", "@esbuild/linux-arm": "0.28.2", "@esbuild/linux-arm64": "0.28.2", "@esbuild/linux-ia32": "0.28.2", "@esbuild/linux-loong64": "0.28.2", "@esbuild/linux-mips64el": "0.28.2", "@esbuild/linux-ppc64": "0.28.2", "@esbuild/linux-riscv64": "0.28.2", "@esbuild/linux-s390x": "0.28.2", "@esbuild/linux-x64": "0.28.2", "@esbuild/netbsd-arm64": "0.28.2", "@esbuild/netbsd-x64": "0.28.2", "@esbuild/openbsd-arm64": "0.28.2", "@esbuild/openbsd-x64": "0.28.2", "@esbuild/openharmony-arm64": "0.28.2", "@esbuild/sunos-x64": "0.28.2", "@esbuild/win32-arm64": "0.28.2", "@esbuild/win32-ia32": "0.28.2", "@esbuild/win32-x64": "0.28.2" }, "bin": { "esbuild": "bin/esbuild" } }, "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA=="],
++
+     "escalade": ["escalade@3.2.0", "", {}, "sha512-WUj2qlxaQtO4g6Pq5c29GTcWGDyd8itL8zTlipgECz3JesAiiOKotd8JU6otB3PACgG6xkJUyVhboMS+bje/jA=="],
+ 
+     "fast-check": ["fast-check@4.8.0", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-GOJ158CUMnN6cSahsv4+ExARvIDuzzinFjkp0E9WtiBa5zcVeLozVkWaE4IzFcc+Y48Wp1EDlUZsXRyAztQcSg=="],
+@@ -455,6 +524,8 @@
+ 
+     "web-tree-sitter": ["web-tree-sitter@0.25.10", "", { "peerDependencies": { "@types/emscripten": "^1.40.0" }, "optionalPeers": ["@types/emscripten"] }, "sha512-Y09sF44/13XvgVKgO2cNDw5rGk6s26MgoZPXLESvMXeefBf7i6/73eFurre0IsTW6E14Y0ArIzhUMmjoc7xyzA=="],
+ 
++    "workerd": ["workerd@1.20260901.1", "", { "optionalDependencies": { "@cloudflare/workerd-darwin-64": "1.20260901.1", "@cloudflare/workerd-darwin-arm64": "1.20260901.1", "@cloudflare/workerd-linux-64": "1.20260901.1", "@cloudflare/workerd-linux-arm64": "1.20260901.1", "@cloudflare/workerd-windows-64": "1.20260901.1" }, "bin": { "workerd": "bin/workerd" } }, "sha512-Z5PVprrPRlV70+RzgbFpzoPpjCLGtErhsQ9Ahe96pe7hJGMsmexTU4+rhUPH+2Sguf7vRAxFFsqXpkIleRFSPA=="],
++
+     "wrap-ansi": ["wrap-ansi@7.0.0", "", { "dependencies": { "ansi-styles": "^4.0.0", "string-width": "^4.1.0", "strip-ansi": "^6.0.0" } }, "sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q=="],
+ 
+     "ws": ["ws@8.21.0", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g=="],
+diff --git a/package.json b/package.json
+index bcc524f..814d474 100644
+--- a/package.json
++++ b/package.json
+@@ -83,13 +83,19 @@
+     "release:validate": "bun run scripts/validate-release.ts",
+     "typecheck": "tsc --noEmit",
+     "web:typecheck": "tsc --noEmit -p web/tsconfig.json",
+-    "prepublishOnly": "bun run web:build"
++    "prepublishOnly": "bun run web:build",
++    "workerd:build": "bun run scripts/build-workerd.ts",
++    "workerd:serve": "workerd serve workerd/motel.capnp --experimental",
++    "workerd:test": "bun test src/workerd.integration.test.ts"
+   },
+   "devDependencies": {
++    "@cloudflare/workers-types": "5.20260923.1",
+     "@effect/language-service": "^0.86.2",
+     "@types/bun": "^1.3.14",
+     "@types/react": "^19.2.17",
+-    "typescript": "^6.0.3"
++    "esbuild": "0.28.2",
++    "typescript": "^6.0.3",
++    "workerd": "1.20260901.1"
+   },
+   "dependencies": {
+     "@effect/atom-react": "4.0.0-beta.90",
+diff --git a/scripts/build-workerd.ts b/scripts/build-workerd.ts
+new file mode 100644
+index 0000000..63cc617
+--- /dev/null
++++ b/scripts/build-workerd.ts
+@@ -0,0 +1,33 @@
++import { build } from "esbuild"
++import { mkdir, readFile } from "node:fs/promises"
++import { fileURLToPath } from "node:url"
++const root = fileURLToPath(new URL("../", import.meta.url))
++const docs = {
++	debug: await readFile(`${root}skills/motel-debug/SKILL.md`, "utf8"),
++	effect: await readFile(`${root}skills/motel-debug/references/effect.md`, "utf8"),
++}
++await mkdir(`${root}.local/workerd-data`, { recursive: true })
++await build({
++	absWorkingDir: root,
++	entryPoints: ["src/workerd.ts"],
++	outfile: "dist/workerd/motel.mjs",
++	bundle: true,
++	format: "esm",
++	platform: "browser",
++	target: "es2022",
++	conditions: ["workerd"],
++	external: ["node:*", "cloudflare:*"],
++	minify: true,
++	sourcemap: "external",
++	sourcesContent: false,
++	legalComments: "external",
++	plugins: [
++		{
++			name: "motel-documents",
++			setup(builder) {
++				builder.onResolve({ filter: /^motel:documents$/ }, () => ({ path: "documents", namespace: "motel" }))
++				builder.onLoad({ filter: /.*/, namespace: "motel" }, () => ({ contents: `export default ${JSON.stringify(docs)}`, loader: "js" }))
++			},
++		},
++	],
++})
+diff --git a/src/config.ts b/src/config.ts
+index c5e660e..5c5010f 100644
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -1,4 +1,4 @@
+-import { motelStateDir } from "./registry.js"
++import { motelStateDir } from "./statePaths.js"
+ import * as path from "node:path"
+ 
+ const parseBoolean = (value: string | undefined, defaultValue: boolean) => {
+diff --git a/src/httpApi.ts b/src/httpApi.ts
+index 69f24f6..a72b06f 100644
+--- a/src/httpApi.ts
++++ b/src/httpApi.ts
+@@ -16,7 +16,8 @@ const Meta = Schema.Struct({
+ }).annotate({ identifier: "ListMeta" })
+ 
+ const ServiceList = Schema.Struct({ data: Schema.Array(Schema.String) })
+-const Health = Schema.Struct({
++/** Runtime identity returned by the collector health endpoint. */
++export const Health = Schema.Struct({
+ 	ok: Schema.Boolean,
+ 	service: Schema.String.pipe(Schema.annotateKey({ description: "Stable identity string. Always 'motel-local-server' — used by the MCP shim to detect impostor processes on a stale port." })),
+ 	databasePath: Schema.String,
+diff --git a/src/httpListPolicy.ts b/src/httpListPolicy.ts
+index 3147f20..9ce074b 100644
+--- a/src/httpListPolicy.ts
++++ b/src/httpListPolicy.ts
+@@ -21,12 +21,12 @@ export interface ListParams {
+ 	readonly attributeContainsFilters: Readonly<Record<string, string>>
+ }
+ 
+-export const TRACE_LIST: ListBounds = { defaultLimit: 20, maxLimit: 100, defaultLookback: 60, maxLookback: 24 * 60 }
+-export const SPAN_LIST: ListBounds = { defaultLimit: 100, maxLimit: 500, defaultLookback: 60, maxLookback: 24 * 60 }
+-export const LOG_LIST: ListBounds = { defaultLimit: 100, maxLimit: 500, defaultLookback: 60, maxLookback: 24 * 60 }
+-export const AI_LIST: ListBounds = { defaultLimit: 20, maxLimit: 500, defaultLookback: 60, maxLookback: 24 * 60 }
+-export const TRACE_STATS: ListBounds = { defaultLimit: 20, maxLimit: 100, defaultLookback: 60, maxLookback: 24 * 60 }
+-export const LOG_STATS: ListBounds = { defaultLimit: 20, maxLimit: 500, defaultLookback: 60, maxLookback: 24 * 60 }
++export const TRACE_LIST: ListBounds = { defaultLimit: 20, maxLimit: 100, defaultLookback: 60, maxLookback: 7 * 24 * 60 }
++export const SPAN_LIST: ListBounds = { defaultLimit: 100, maxLimit: 500, defaultLookback: 60, maxLookback: 7 * 24 * 60 }
++export const LOG_LIST: ListBounds = { defaultLimit: 100, maxLimit: 500, defaultLookback: 60, maxLookback: 7 * 24 * 60 }
++export const AI_LIST: ListBounds = { defaultLimit: 20, maxLimit: 500, defaultLookback: 60, maxLookback: 7 * 24 * 60 }
++export const TRACE_STATS: ListBounds = { defaultLimit: 20, maxLimit: 100, defaultLookback: 60, maxLookback: 7 * 24 * 60 }
++export const LOG_STATS: ListBounds = { defaultLimit: 20, maxLimit: 500, defaultLookback: 60, maxLookback: 7 * 24 * 60 }
+ 
+ export const requestUrl = (request: { readonly url: string }, baseUrl: string) => new URL(request.url, baseUrl)
+ 
+diff --git a/src/httpServer.ts b/src/httpServer.ts
+new file mode 100644
+index 0000000..3ad69b8
+--- /dev/null
++++ b/src/httpServer.ts
+@@ -0,0 +1,458 @@
++import { Effect, Layer } from "effect"
++import { config } from "./config.js"
++import { HttpApiBuilder, HttpApiScalar } from "effect/unstable/httpapi"
++import * as HttpMiddleware from "effect/unstable/http/HttpMiddleware"
++import * as HttpServerResponse from "effect/unstable/http/HttpServerResponse"
++import { MotelHttpApi, type Health } from "./httpApi.js"
++import { AI_LIST, LOG_LIST, LOG_STATS, SPAN_LIST, TRACE_LIST, TRACE_STATS, listMeta, logCursorArgs, paginateLogs, paginateSummaries, parseLimit, parseListParams as decodeListParams, parseLookbackMinutes, requestUrl as decodeRequestUrl, traceCursorArgs, type ListBounds, type ListParams } from "./httpListPolicy.js"
++import { AsyncIngest } from "./services/AsyncIngest.js"
++import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
++import type { LogItem, TraceItem } from "./domain.js"
++import { lifecycleLabel } from "./ui/format.js"
++import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
++import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
++
++/** Shared OTLP and query routes. Runtime adapters own server identity and static documents. */
++export const motelApi = (options: { readonly health: () => typeof Health.Type; readonly docs: Readonly<Record<string, string>> }) => {
++const requestUrl = (request: { readonly url: string }) => decodeRequestUrl(request, config.otel.baseUrl)
++const parseListParams = (request: { readonly url: string }, bounds: ListBounds) => decodeListParams(request, bounds, config.otel.baseUrl)
++
++const jsonResponse = (value: unknown, status = 200) => HttpServerResponse.jsonUnsafe(value, { status })
++const textResponse = (value: string) => HttpServerResponse.text(value)
++const htmlResponse = (value: string) => HttpServerResponse.html(value)
++const notFoundResponse = (message = "Not found") => jsonResponse({ error: message }, 404)
++// Query handlers resolve against the readonly store identifier so they
++// don't contend with the writer connection that owns ingest/retention.
++const withRead = <A>(f: (store: TelemetryStoreReadonly["Service"]) => Effect.Effect<A, Error>) => Effect.flatMap(TelemetryStoreReadonly, f)
++// Response-building helpers are generic in R so a handler can depend
++// on AsyncIngest (worker-RPC path) or TelemetryStoreReadonly (query
++// path) without forcing every handler onto the same service surface.
++const respondJson = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
++	Effect.match(effect, {
++		onFailure: (error) => jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500),
++		onSuccess: (value) => jsonResponse(value),
++	})
++const respondRaw = <R>(effect: Effect.Effect<ReturnType<typeof jsonResponse>, unknown, R>) =>
++	Effect.match(effect, {
++		onFailure: (error) => jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500),
++		onSuccess: (value) => value,
++	})
++
++const readOtlpBody = <T>(
++	request: {
++		readonly json: Effect.Effect<unknown, unknown>
++		readonly arrayBuffer: Effect.Effect<ArrayBuffer, unknown>
++		readonly headers: Readonly<Record<string, string | undefined>>
++	},
++	decodeProtobuf: (bytes: Uint8Array) => T,
++): Effect.Effect<T, unknown> => {
++	const contentType = (request.headers["content-type"] ?? "").toLowerCase()
++	if (contentType.includes("application/x-protobuf") || contentType.includes("application/protobuf")) {
++		return Effect.map(request.arrayBuffer, (buffer) => decodeProtobuf(new Uint8Array(buffer)))
++	}
++	return Effect.map(request.json, (payload) => payload as T)
++}
++
++// Log page loader: takes the parsed list params + any resource-specific
++// filter values (service, severity, traceId, spanId, body), runs the
++// store query with limit+1 to detect a next page, and shapes the
++// paginated response.
++const loadLogsPage = (
++	params: ListParams,
++	filters: { readonly serviceName?: string | null; readonly severity?: string | null; readonly traceId?: string | null; readonly spanId?: string | null; readonly body?: string | null },
++) =>
++	Effect.map(
++		withRead((store) => store.searchLogs({
++			...filters,
++			...logCursorArgs(params.cursor),
++			attributeFilters: params.attributeFilters,
++			attributeContainsFilters: params.attributeContainsFilters,
++			lookbackMinutes: params.lookbackMinutes,
++			limit: params.limit + 1,
++		})),
++		(logs) => paginateLogs(logs, params),
++	)
++
++const handleLogSearch = (request: { readonly url: string }) =>
++	respondRaw(Effect.gen(function*() {
++		const params = parseListParams(request, LOG_LIST)
++		return jsonResponse(yield* loadLogsPage(params, {
++			serviceName: params.url.searchParams.get("service"),
++			severity: params.url.searchParams.get("severity"),
++			traceId: params.url.searchParams.get("traceId"),
++			spanId: params.url.searchParams.get("spanId"),
++			body: params.url.searchParams.get("body"),
++		}))
++	}))
++
++const escapeHtml = (value: string) =>
++	value
++		.replaceAll("&", "&amp;")
++		.replaceAll("<", "&lt;")
++		.replaceAll(">", "&gt;")
++		.replaceAll('"', "&quot;")
++
++const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
++	const logCountsBySpan = new Map<string, number>()
++	for (const log of logs) {
++		if (!log.spanId) continue
++		logCountsBySpan.set(log.spanId, (logCountsBySpan.get(log.spanId) ?? 0) + 1)
++	}
++
++	const spansHtml = trace.spans
++		.map((span) => {
++			const indent = Math.min(span.depth * 20, 120)
++			const count = logCountsBySpan.get(span.spanId) ?? 0
++			return `<tr>
++<td style="padding-left:${indent}px">${escapeHtml(span.operationName)}</td>
++<td>${escapeHtml(span.serviceName)}</td>
++<td>${lifecycleLabel(span)}</td>
++<td>${escapeHtml(span.status)}</td>
++<td>${span.durationMs.toFixed(2)}ms</td>
++<td>${count}</td>
++</tr>`
++		})
++		.join("\n")
++
++	const logsHtml = logs
++		.slice(0, 80)
++		.map(
++			(log) => `<tr>
++<td>${escapeHtml(log.timestamp.toISOString())}</td>
++<td>${escapeHtml(log.severityText)}</td>
++<td>${escapeHtml(log.scopeName ?? log.serviceName)}</td>
++<td><pre>${escapeHtml(log.body)}</pre></td>
++</tr>`,
++		)
++		.join("\n")
++
++	return `<!doctype html>
++<html lang="en">
++<head>
++<meta charset="utf-8" />
++<meta name="viewport" content="width=device-width, initial-scale=1" />
++<title>${escapeHtml(trace.rootOperationName)}</title>
++<style>
++body { background:#0b0b0b; color:#ede7da; font-family: ui-monospace, SFMono-Regular, monospace; margin:24px; }
++h1,h2 { color:#f4a51c; }
++.muted { color:#9f9788; }
++table { width:100%; border-collapse: collapse; margin-top:16px; }
++th, td { border-bottom:1px solid #2a2520; padding:8px; text-align:left; vertical-align:top; }
++pre { white-space:pre-wrap; margin:0; color:#ede7da; }
++</style>
++</head>
++<body>
++<h1>${escapeHtml(trace.rootOperationName)}</h1>
++<p class="muted">${escapeHtml(trace.serviceName)} · ${lifecycleLabel(trace)} · ${trace.durationMs.toFixed(2)}ms · ${trace.spanCount} spans · ${logs.length} logs</p>
++<p class="muted">${escapeHtml(trace.traceId)}</p>
++<h2>Spans</h2>
++<table>
++<thead><tr><th>Operation</th><th>Service</th><th>State</th><th>Status</th><th>Duration</th><th>Logs</th></tr></thead>
++<tbody>${spansHtml}</tbody>
++</table>
++<h2>Logs</h2>
++<table>
++<thead><tr><th>Time</th><th>Level</th><th>Scope</th><th>Body</th></tr></thead>
++<tbody>${logsHtml}</tbody>
++</table>
++</body>
++</html>`
++}
++
++const TelemetryGroupLive = HttpApiBuilder.group(
++	MotelHttpApi,
++	"telemetry",
++	(handlers) =>
++		handlers
++			.handleRaw("root", () =>
++				Effect.succeed(textResponse("motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n")),
++			)
++			.handle("health", () =>
++				HttpMiddleware.withLoggerDisabled(Effect.succeed(options.health())),
++			)
++			// OTLP ingest is routed to the worker thread via AsyncIngest
++			// so the main event loop stays free during heavy SQLite writes.
++			// Read queries use a separate query worker so synchronous SQLite
++			// work cannot block the HTTP event loop.
++			.handleRaw("ingestTraces", ({ request }) =>
++				HttpMiddleware.withLoggerDisabled(respondRaw(
++					Effect.flatMap(
++						readOtlpBody<OtlpTraceExportRequest>(request, decodeProtobufTraces),
++						(payload) => Effect.map(
++							Effect.flatMap(AsyncIngest, (ingest) => ingest.ingestTraces({ payload })),
++							(result) => jsonResponse(result),
++						),
++					),
++				)),
++			)
++			.handleRaw("ingestLogs", ({ request }) =>
++				HttpMiddleware.withLoggerDisabled(respondRaw(
++					Effect.flatMap(
++						readOtlpBody<OtlpLogExportRequest>(request, decodeProtobufLogs),
++						(payload) => Effect.map(
++							Effect.flatMap(AsyncIngest, (ingest) => ingest.ingestLogs({ payload })),
++							(result) => jsonResponse(result),
++						),
++					),
++				)),
++			)
++			.handleRaw("services", () => respondJson(Effect.map(withRead((store) => store.listServices), (data) => ({ data }))))
++			.handleRaw("traces", ({ request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, TRACE_LIST)
++					const data = yield* withRead((store) => store.listTraceSummaries(params.url.searchParams.get("service"), {
++						limit: params.limit + 1,
++						lookbackMinutes: params.lookbackMinutes,
++						...traceCursorArgs(params.cursor),
++					}))
++					return jsonResponse(paginateSummaries(data, params))
++				})),
++			)
++			.handleRaw("searchTraces", ({ request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, TRACE_LIST)
++					const data = yield* withRead((store) =>
++						store.searchTraceSummaries({
++							serviceName: params.url.searchParams.get("service"),
++							operation: params.url.searchParams.get("operation"),
++							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
++							minDurationMs: params.url.searchParams.get("minDurationMs") ? Number.parseFloat(params.url.searchParams.get("minDurationMs") ?? "") : null,
++							attributeFilters: params.attributeFilters,
++							aiText: params.url.searchParams.get("aiText"),
++							limit: params.limit + 1,
++							lookbackMinutes: params.lookbackMinutes,
++							...traceCursorArgs(params.cursor),
++						}),
++					)
++					return jsonResponse(paginateSummaries(data, params))
++				})),
++			)
++			.handleRaw("traceStats", ({ request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, TRACE_STATS)
++					const groupBy = params.url.searchParams.get("groupBy")
++					const agg = params.url.searchParams.get("agg")
++					if (!groupBy || (agg !== "count" && agg !== "avg_duration" && agg !== "p95_duration" && agg !== "error_rate")) {
++						return jsonResponse({ error: "Expected groupBy and agg=count|avg_duration|p95_duration|error_rate" }, 400)
++					}
++					const data = yield* withRead((store) =>
++						store.traceStats({
++							groupBy,
++							agg,
++							serviceName: params.url.searchParams.get("service"),
++							operation: params.url.searchParams.get("operation"),
++							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
++							minDurationMs: params.url.searchParams.get("minDurationMs") ? Number.parseFloat(params.url.searchParams.get("minDurationMs") ?? "") : null,
++							attributeFilters: params.attributeFilters,
++							limit: params.limit,
++							lookbackMinutes: params.lookbackMinutes,
++						}),
++					)
++					return jsonResponse({ data })
++				})),
++			)
++			.handleRaw("searchSpans", ({ request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, SPAN_LIST)
++					const data = yield* withRead((store) =>
++						store.searchSpans({
++							serviceName: params.url.searchParams.get("service"),
++							traceId: params.url.searchParams.get("traceId"),
++							operation: params.url.searchParams.get("operation"),
++							parentOperation: params.url.searchParams.get("parentOperation"),
++							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
++							attributeFilters: params.attributeFilters,
++							attributeContainsFilters: params.attributeContainsFilters,
++							limit: params.limit + 1,
++							lookbackMinutes: params.lookbackMinutes,
++						}),
++					)
++					const truncated = data.length > params.limit
++					const page = truncated ? data.slice(0, params.limit) : data
++					return jsonResponse({
++						data: page,
++						meta: listMeta({
++							limit: params.limit,
++							lookbackMinutes: params.lookbackMinutes,
++							returned: page.length,
++							truncated,
++							nextCursor: null,
++						}),
++					})
++				})),
++			)
++			.handleRaw("traceLogs", ({ params: route, request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, LOG_LIST)
++					return jsonResponse(yield* loadLogsPage(params, { traceId: route.traceId }))
++				})),
++			)
++			.handleRaw("traceSpans", ({ params }) =>
++				respondJson(Effect.map(withRead((store) => store.listTraceSpans(params.traceId)), (data) => ({ data }))),
++			)
++			.handleRaw("spanLogs", ({ params: route, request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, LOG_LIST)
++					return jsonResponse(yield* loadLogsPage(params, { spanId: route.spanId }))
++				})),
++			)
++			.handleRaw("span", ({ params }) =>
++				respondRaw(
++					Effect.flatMap(withRead((store) => store.getSpan(params.spanId)), (data) =>
++						Effect.succeed(data ? jsonResponse({ data }) : notFoundResponse("Span not found")),
++					),
++				),
++			)
++			.handleRaw("trace", ({ params }) =>
++				respondRaw(
++					Effect.flatMap(withRead((store) => store.getTrace(params.traceId)), (data) =>
++						Effect.succeed(data ? jsonResponse({ data }) : notFoundResponse("Trace not found")),
++					),
++				),
++			)
++			.handleRaw("logs", ({ request }) => handleLogSearch(request))
++			.handleRaw("searchLogs", ({ request }) => handleLogSearch(request))
++			.handleRaw("logStats", ({ request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, LOG_STATS)
++					const groupBy = params.url.searchParams.get("groupBy")
++					const agg = params.url.searchParams.get("agg")
++					if (!groupBy || agg !== "count") {
++						return jsonResponse({ error: "Expected groupBy and agg=count" }, 400)
++					}
++					const data = yield* withRead((store) =>
++						store.logStats({
++							groupBy,
++							agg: "count",
++							serviceName: params.url.searchParams.get("service"),
++							traceId: params.url.searchParams.get("traceId"),
++							spanId: params.url.searchParams.get("spanId"),
++							body: params.url.searchParams.get("body"),
++							attributeFilters: params.attributeFilters,
++							limit: params.limit,
++							lookbackMinutes: params.lookbackMinutes,
++						}),
++					)
++					return jsonResponse({ data })
++				})),
++			)
++			.handle("docs", () =>
++				Effect.succeed({
++					docs: [
++						{ name: "debug", title: "Motel Debug Workflow", path: "/api/docs/debug" },
++						{ name: "effect", title: "Effect Instrumentation Guide", path: "/api/docs/effect" },
++					],
++				}),
++			)
++			.handleRaw("doc", ({ params }) =>
++				respondRaw(Effect.gen(function*() {
++					const doc = options.docs[params.name]
++					return doc === undefined ? notFoundResponse(`Unknown doc: ${params.name}`) : textResponse(doc)
++				})),
++			)
++			.handleRaw("facets", ({ request }) =>
++				respondRaw(Effect.gen(function*() {
++					const url = requestUrl(request)
++					const type = url.searchParams.get("type")
++					const field = url.searchParams.get("field")
++					if ((type !== "traces" && type !== "logs") || !field) {
++						return jsonResponse({ error: "Expected type=traces|logs and field=<name>" }, 400)
++					}
++					const data = yield* withRead((store) =>
++						store.listFacets({
++							type,
++							field,
++							serviceName: url.searchParams.get("service"),
++							key: url.searchParams.get("key"),
++							lookbackMinutes: parseLookbackMinutes(url.searchParams.get("lookback"), config.otel.traceLookbackMinutes),
++							limit: parseLimit(url.searchParams.get("limit"), 20),
++						}),
++					)
++					return jsonResponse({ data })
++				})),
++			)
++			.handleRaw("aiCalls", ({ request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, AI_LIST)
++					const data = yield* withRead((store) =>
++						store.searchAiCalls({
++							service: params.url.searchParams.get("service"),
++							traceId: params.url.searchParams.get("traceId"),
++							sessionId: params.url.searchParams.get("sessionId"),
++							functionId: params.url.searchParams.get("functionId"),
++							provider: params.url.searchParams.get("provider"),
++							model: params.url.searchParams.get("model"),
++							operation: params.url.searchParams.get("operation"),
++							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
++							minDurationMs: params.url.searchParams.get("minDurationMs") ? Number(params.url.searchParams.get("minDurationMs")) : null,
++							text: params.url.searchParams.get("text"),
++							lookbackMinutes: params.lookbackMinutes,
++							limit: params.limit,
++						}),
++					)
++					return jsonResponse({
++						data,
++						meta: listMeta({ limit: params.limit, lookbackMinutes: params.lookbackMinutes, returned: data.length, truncated: false, nextCursor: null }),
++					})
++				})),
++			)
++			.handleRaw("aiCall", ({ params }) =>
++				respondRaw(Effect.gen(function*() {
++					const data = yield* withRead((store) => store.getAiCall(params.spanId))
++					if (!data) return notFoundResponse("AI call not found")
++					return jsonResponse({ data })
++				})),
++			)
++			.handleRaw("aiStats", ({ request }) =>
++				respondRaw(Effect.gen(function*() {
++					const params = parseListParams(request, AI_LIST)
++					const groupBy = params.url.searchParams.get("groupBy") as "provider" | "model" | "functionId" | "sessionId" | "status" | null
++					const agg = params.url.searchParams.get("agg") as "count" | "avg_duration" | "p95_duration" | "total_input_tokens" | "total_output_tokens" | null
++					if (!groupBy || !agg) {
++						return jsonResponse({ error: "Expected groupBy and agg parameters" }, 400)
++					}
++					const data = yield* withRead((store) =>
++						store.aiCallStats({
++							groupBy,
++							agg,
++							service: params.url.searchParams.get("service"),
++							traceId: params.url.searchParams.get("traceId"),
++							sessionId: params.url.searchParams.get("sessionId"),
++							functionId: params.url.searchParams.get("functionId"),
++							provider: params.url.searchParams.get("provider"),
++							model: params.url.searchParams.get("model"),
++							operation: params.url.searchParams.get("operation"),
++							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
++							minDurationMs: params.url.searchParams.get("minDurationMs") ? Number(params.url.searchParams.get("minDurationMs")) : null,
++							lookbackMinutes: params.lookbackMinutes,
++							limit: params.limit,
++						}),
++					)
++					return jsonResponse({ data })
++				})),
++			)
++			.handleRaw("tracePage", ({ params }) =>
++				respondRaw(
++					Effect.flatMap(withRead((store) => store.getTrace(params.traceId)), (trace) =>
++						trace
++							? Effect.map(withRead((store) => store.listTraceLogs(params.traceId)), (logs) => htmlResponse(renderTracePage(trace, logs)))
++							: Effect.succeed(notFoundResponse("Trace not found")),
++					),
++				),
++			),
++)
++
++// ---------------------------------------------------------------------------
++// App layer: HTTP router + static SPA + telemetry store
++// ---------------------------------------------------------------------------
++
++// API routes come from the Effect HttpApi definition. Everything under
++// /api/*, /v1/*, /openapi.json, /docs is handled here.
++const ApiLayer = HttpApiBuilder.layer(MotelHttpApi, { openapiPath: "/openapi.json" }).pipe(
++	Layer.provide(TelemetryGroupLive),
++	Layer.provide(HttpApiScalar.layer(MotelHttpApi, { scalar: { forceDarkModeState: "dark", showOperationId: true } })),
++)
++
++
++return ApiLayer
++}
+diff --git a/src/localServer.ts b/src/localServer.ts
+index eb0f1f7..1c28bfc 100644
+--- a/src/localServer.ts
++++ b/src/localServer.ts
+@@ -1,36 +1,15 @@
+ import path from "node:path"
+ import { Effect, FileSystem, Layer } from "effect"
+ import { config } from "./config.js"
+-import { HttpApiBuilder, HttpApiScalar } from "effect/unstable/httpapi"
+ import * as HttpMiddleware from "effect/unstable/http/HttpMiddleware"
+ import * as HttpRouter from "effect/unstable/http/HttpRouter"
+-import * as HttpServerResponse from "effect/unstable/http/HttpServerResponse"
+ import * as HttpStaticServer from "effect/unstable/http/HttpStaticServer"
+ import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
+-import { MotelHttpApi } from "./httpApi.js"
+-import { AI_LIST, LOG_LIST, LOG_STATS, SPAN_LIST, TRACE_LIST, TRACE_STATS, listMeta, logCursorArgs, paginateLogs, paginateSummaries, parseLimit, parseListParams as decodeListParams, parseLookbackMinutes, requestUrl as decodeRequestUrl, traceCursorArgs, type ListBounds, type ListParams } from "./httpListPolicy.js"
+ import { MOTEL_SERVICE_ID, MOTEL_VERSION, processIdentity, removeRegistryEntry, writeRegistryEntry } from "./registry.js"
+-import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
+-import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
++import { AsyncIngestLive } from "./services/AsyncIngestBun.js"
+ import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
+-import type { LogItem, TraceItem } from "./domain.js"
+-import { lifecycleLabel } from "./ui/format.js"
+-import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
+-import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
+-
+-// Set by the RegistryLayer acquisition once the Bun socket has bound.
+-// Both /api/health and the registry entry read from here so they agree
+-// on a single server-start timestamp, and the value reflects actual
+-// listen time rather than module-evaluation time.
+-let serverStartedAt: string = new Date().toISOString()
+-
+-const requestUrl = (request: { readonly url: string }) => decodeRequestUrl(request, config.otel.baseUrl)
+-const parseListParams = (request: { readonly url: string }, bounds: ListBounds) => decodeListParams(request, bounds, config.otel.baseUrl)
+-
+-const jsonResponse = (value: unknown, status = 200) => HttpServerResponse.jsonUnsafe(value, { status })
+-const textResponse = (value: string) => HttpServerResponse.text(value)
+-const htmlResponse = (value: string) => HttpServerResponse.html(value)
+-const notFoundResponse = (message = "Not found") => jsonResponse({ error: message }, 404)
++import { motelApi } from "./httpServer.js"
++let serverStartedAt = new Date().toISOString()
+ const healthPayload = () => ({
+ 	ok: true,
+ 	service: MOTEL_SERVICE_ID,
+@@ -42,447 +21,14 @@ const healthPayload = () => ({
+ 	version: MOTEL_VERSION,
+ 	instanceId: process.env.MOTEL_DAEMON_INSTANCE_ID?.trim(),
+ })
+-// Query handlers resolve against the readonly store identifier so they
+-// don't contend with the writer connection that owns ingest/retention.
+-const withRead = <A>(f: (store: TelemetryStoreReadonly["Service"]) => Effect.Effect<A, Error>) => Effect.flatMap(TelemetryStoreReadonly, f)
+-// Response-building helpers are generic in R so a handler can depend
+-// on AsyncIngest (worker-RPC path) or TelemetryStoreReadonly (query
+-// path) without forcing every handler onto the same service surface.
+-const respondJson = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
+-	Effect.match(effect, {
+-		onFailure: (error) => jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500),
+-		onSuccess: (value) => jsonResponse(value),
+-	})
+-const respondRaw = <R>(effect: Effect.Effect<ReturnType<typeof jsonResponse>, unknown, R>) =>
+-	Effect.match(effect, {
+-		onFailure: (error) => jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 500),
+-		onSuccess: (value) => value,
+-	})
+-
+-const readOtlpBody = <T>(
+-	request: {
+-		readonly json: Effect.Effect<unknown, unknown>
+-		readonly arrayBuffer: Effect.Effect<ArrayBuffer, unknown>
+-		readonly headers: Readonly<Record<string, string | undefined>>
+-	},
+-	decodeProtobuf: (bytes: Uint8Array) => T,
+-): Effect.Effect<T, unknown> => {
+-	const contentType = (request.headers["content-type"] ?? "").toLowerCase()
+-	if (contentType.includes("application/x-protobuf") || contentType.includes("application/protobuf")) {
+-		return Effect.map(request.arrayBuffer, (buffer) => decodeProtobuf(new Uint8Array(buffer)))
+-	}
+-	return Effect.map(request.json, (payload) => payload as T)
+-}
+-
+-// Log page loader: takes the parsed list params + any resource-specific
+-// filter values (service, severity, traceId, spanId, body), runs the
+-// store query with limit+1 to detect a next page, and shapes the
+-// paginated response.
+-const loadLogsPage = (
+-	params: ListParams,
+-	filters: { readonly serviceName?: string | null; readonly severity?: string | null; readonly traceId?: string | null; readonly spanId?: string | null; readonly body?: string | null },
+-) =>
+-	Effect.map(
+-		withRead((store) => store.searchLogs({
+-			...filters,
+-			...logCursorArgs(params.cursor),
+-			attributeFilters: params.attributeFilters,
+-			attributeContainsFilters: params.attributeContainsFilters,
+-			lookbackMinutes: params.lookbackMinutes,
+-			limit: params.limit + 1,
+-		})),
+-		(logs) => paginateLogs(logs, params),
+-	)
+-
+-const handleLogSearch = (request: { readonly url: string }) =>
+-	respondRaw(Effect.gen(function*() {
+-		const params = parseListParams(request, LOG_LIST)
+-		return jsonResponse(yield* loadLogsPage(params, {
+-			serviceName: params.url.searchParams.get("service"),
+-			severity: params.url.searchParams.get("severity"),
+-			traceId: params.url.searchParams.get("traceId"),
+-			spanId: params.url.searchParams.get("spanId"),
+-			body: params.url.searchParams.get("body"),
+-		}))
+-	}))
+-
+-const escapeHtml = (value: string) =>
+-	value
+-		.replaceAll("&", "&amp;")
+-		.replaceAll("<", "&lt;")
+-		.replaceAll(">", "&gt;")
+-		.replaceAll('"', "&quot;")
+-
+-const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
+-	const logCountsBySpan = new Map<string, number>()
+-	for (const log of logs) {
+-		if (!log.spanId) continue
+-		logCountsBySpan.set(log.spanId, (logCountsBySpan.get(log.spanId) ?? 0) + 1)
+-	}
+-
+-	const spansHtml = trace.spans
+-		.map((span) => {
+-			const indent = Math.min(span.depth * 20, 120)
+-			const count = logCountsBySpan.get(span.spanId) ?? 0
+-			return `<tr>
+-<td style="padding-left:${indent}px">${escapeHtml(span.operationName)}</td>
+-<td>${escapeHtml(span.serviceName)}</td>
+-<td>${lifecycleLabel(span)}</td>
+-<td>${escapeHtml(span.status)}</td>
+-<td>${span.durationMs.toFixed(2)}ms</td>
+-<td>${count}</td>
+-</tr>`
+-		})
+-		.join("\n")
+-
+-	const logsHtml = logs
+-		.slice(0, 80)
+-		.map(
+-			(log) => `<tr>
+-<td>${escapeHtml(log.timestamp.toISOString())}</td>
+-<td>${escapeHtml(log.severityText)}</td>
+-<td>${escapeHtml(log.scopeName ?? log.serviceName)}</td>
+-<td><pre>${escapeHtml(log.body)}</pre></td>
+-</tr>`,
+-		)
+-		.join("\n")
+-
+-	return `<!doctype html>
+-<html lang="en">
+-<head>
+-<meta charset="utf-8" />
+-<meta name="viewport" content="width=device-width, initial-scale=1" />
+-<title>${escapeHtml(trace.rootOperationName)}</title>
+-<style>
+-body { background:#0b0b0b; color:#ede7da; font-family: ui-monospace, SFMono-Regular, monospace; margin:24px; }
+-h1,h2 { color:#f4a51c; }
+-.muted { color:#9f9788; }
+-table { width:100%; border-collapse: collapse; margin-top:16px; }
+-th, td { border-bottom:1px solid #2a2520; padding:8px; text-align:left; vertical-align:top; }
+-pre { white-space:pre-wrap; margin:0; color:#ede7da; }
+-</style>
+-</head>
+-<body>
+-<h1>${escapeHtml(trace.rootOperationName)}</h1>
+-<p class="muted">${escapeHtml(trace.serviceName)} · ${lifecycleLabel(trace)} · ${trace.durationMs.toFixed(2)}ms · ${trace.spanCount} spans · ${logs.length} logs</p>
+-<p class="muted">${escapeHtml(trace.traceId)}</p>
+-<h2>Spans</h2>
+-<table>
+-<thead><tr><th>Operation</th><th>Service</th><th>State</th><th>Status</th><th>Duration</th><th>Logs</th></tr></thead>
+-<tbody>${spansHtml}</tbody>
+-</table>
+-<h2>Logs</h2>
+-<table>
+-<thead><tr><th>Time</th><th>Level</th><th>Scope</th><th>Body</th></tr></thead>
+-<tbody>${logsHtml}</tbody>
+-</table>
+-</body>
+-</html>`
+-}
+-
+-const TelemetryGroupLive = HttpApiBuilder.group(
+-	MotelHttpApi,
+-	"telemetry",
+-	(handlers) =>
+-		handlers
+-			.handleRaw("root", () =>
+-				Effect.succeed(textResponse("motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n")),
+-			)
+-			.handle("health", () =>
+-				HttpMiddleware.withLoggerDisabled(Effect.succeed(healthPayload())),
+-			)
+-			// OTLP ingest is routed to the worker thread via AsyncIngest
+-			// so the main event loop stays free during heavy SQLite writes.
+-			// Read queries use a separate query worker so synchronous SQLite
+-			// work cannot block the HTTP event loop.
+-			.handleRaw("ingestTraces", ({ request }) =>
+-				HttpMiddleware.withLoggerDisabled(respondRaw(
+-					Effect.flatMap(
+-						readOtlpBody<OtlpTraceExportRequest>(request, decodeProtobufTraces),
+-						(payload) => Effect.map(
+-							Effect.flatMap(AsyncIngest, (ingest) => ingest.ingestTraces({ payload })),
+-							(result) => jsonResponse(result),
+-						),
+-					),
+-				)),
+-			)
+-			.handleRaw("ingestLogs", ({ request }) =>
+-				HttpMiddleware.withLoggerDisabled(respondRaw(
+-					Effect.flatMap(
+-						readOtlpBody<OtlpLogExportRequest>(request, decodeProtobufLogs),
+-						(payload) => Effect.map(
+-							Effect.flatMap(AsyncIngest, (ingest) => ingest.ingestLogs({ payload })),
+-							(result) => jsonResponse(result),
+-						),
+-					),
+-				)),
+-			)
+-			.handleRaw("services", () => respondJson(Effect.map(withRead((store) => store.listServices), (data) => ({ data }))))
+-			.handleRaw("traces", ({ request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, TRACE_LIST)
+-					const data = yield* withRead((store) => store.listTraceSummaries(params.url.searchParams.get("service"), {
+-						limit: params.limit + 1,
+-						lookbackMinutes: params.lookbackMinutes,
+-						...traceCursorArgs(params.cursor),
+-					}))
+-					return jsonResponse(paginateSummaries(data, params))
+-				})),
+-			)
+-			.handleRaw("searchTraces", ({ request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, TRACE_LIST)
+-					const data = yield* withRead((store) =>
+-						store.searchTraceSummaries({
+-							serviceName: params.url.searchParams.get("service"),
+-							operation: params.url.searchParams.get("operation"),
+-							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
+-							minDurationMs: params.url.searchParams.get("minDurationMs") ? Number.parseFloat(params.url.searchParams.get("minDurationMs") ?? "") : null,
+-							attributeFilters: params.attributeFilters,
+-							aiText: params.url.searchParams.get("aiText"),
+-							limit: params.limit + 1,
+-							lookbackMinutes: params.lookbackMinutes,
+-							...traceCursorArgs(params.cursor),
+-						}),
+-					)
+-					return jsonResponse(paginateSummaries(data, params))
+-				})),
+-			)
+-			.handleRaw("traceStats", ({ request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, TRACE_STATS)
+-					const groupBy = params.url.searchParams.get("groupBy")
+-					const agg = params.url.searchParams.get("agg")
+-					if (!groupBy || (agg !== "count" && agg !== "avg_duration" && agg !== "p95_duration" && agg !== "error_rate")) {
+-						return jsonResponse({ error: "Expected groupBy and agg=count|avg_duration|p95_duration|error_rate" }, 400)
+-					}
+-					const data = yield* withRead((store) =>
+-						store.traceStats({
+-							groupBy,
+-							agg,
+-							serviceName: params.url.searchParams.get("service"),
+-							operation: params.url.searchParams.get("operation"),
+-							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
+-							minDurationMs: params.url.searchParams.get("minDurationMs") ? Number.parseFloat(params.url.searchParams.get("minDurationMs") ?? "") : null,
+-							attributeFilters: params.attributeFilters,
+-							limit: params.limit,
+-							lookbackMinutes: params.lookbackMinutes,
+-						}),
+-					)
+-					return jsonResponse({ data })
+-				})),
+-			)
+-			.handleRaw("searchSpans", ({ request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, SPAN_LIST)
+-					const data = yield* withRead((store) =>
+-						store.searchSpans({
+-							serviceName: params.url.searchParams.get("service"),
+-							traceId: params.url.searchParams.get("traceId"),
+-							operation: params.url.searchParams.get("operation"),
+-							parentOperation: params.url.searchParams.get("parentOperation"),
+-							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
+-							attributeFilters: params.attributeFilters,
+-							attributeContainsFilters: params.attributeContainsFilters,
+-							limit: params.limit + 1,
+-							lookbackMinutes: params.lookbackMinutes,
+-						}),
+-					)
+-					const truncated = data.length > params.limit
+-					const page = truncated ? data.slice(0, params.limit) : data
+-					return jsonResponse({
+-						data: page,
+-						meta: listMeta({
+-							limit: params.limit,
+-							lookbackMinutes: params.lookbackMinutes,
+-							returned: page.length,
+-							truncated,
+-							nextCursor: null,
+-						}),
+-					})
+-				})),
+-			)
+-			.handleRaw("traceLogs", ({ params: route, request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, LOG_LIST)
+-					return jsonResponse(yield* loadLogsPage(params, { traceId: route.traceId }))
+-				})),
+-			)
+-			.handleRaw("traceSpans", ({ params }) =>
+-				respondJson(Effect.map(withRead((store) => store.listTraceSpans(params.traceId)), (data) => ({ data }))),
+-			)
+-			.handleRaw("spanLogs", ({ params: route, request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, LOG_LIST)
+-					return jsonResponse(yield* loadLogsPage(params, { spanId: route.spanId }))
+-				})),
+-			)
+-			.handleRaw("span", ({ params }) =>
+-				respondRaw(
+-					Effect.flatMap(withRead((store) => store.getSpan(params.spanId)), (data) =>
+-						Effect.succeed(data ? jsonResponse({ data }) : notFoundResponse("Span not found")),
+-					),
+-				),
+-			)
+-			.handleRaw("trace", ({ params }) =>
+-				respondRaw(
+-					Effect.flatMap(withRead((store) => store.getTrace(params.traceId)), (data) =>
+-						Effect.succeed(data ? jsonResponse({ data }) : notFoundResponse("Trace not found")),
+-					),
+-				),
+-			)
+-			.handleRaw("logs", ({ request }) => handleLogSearch(request))
+-			.handleRaw("searchLogs", ({ request }) => handleLogSearch(request))
+-			.handleRaw("logStats", ({ request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, LOG_STATS)
+-					const groupBy = params.url.searchParams.get("groupBy")
+-					const agg = params.url.searchParams.get("agg")
+-					if (!groupBy || agg !== "count") {
+-						return jsonResponse({ error: "Expected groupBy and agg=count" }, 400)
+-					}
+-					const data = yield* withRead((store) =>
+-						store.logStats({
+-							groupBy,
+-							agg: "count",
+-							serviceName: params.url.searchParams.get("service"),
+-							traceId: params.url.searchParams.get("traceId"),
+-							spanId: params.url.searchParams.get("spanId"),
+-							body: params.url.searchParams.get("body"),
+-							attributeFilters: params.attributeFilters,
+-							limit: params.limit,
+-							lookbackMinutes: params.lookbackMinutes,
+-						}),
+-					)
+-					return jsonResponse({ data })
+-				})),
+-			)
+-			.handle("docs", () =>
+-				Effect.succeed({
+-					docs: [
+-						{ name: "debug", title: "Motel Debug Workflow", path: "/api/docs/debug" },
+-						{ name: "effect", title: "Effect Instrumentation Guide", path: "/api/docs/effect" },
+-					],
+-				}),
+-			)
+-			.handleRaw("doc", ({ params }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const fileSystem = yield* FileSystem.FileSystem
+-					const docFiles: Record<string, string> = {
+-						debug: path.resolve(import.meta.dir, "../skills/motel-debug/SKILL.md"),
+-						effect: path.resolve(import.meta.dir, "../skills/motel-debug/references/effect.md"),
+-					}
+-					const filePath = docFiles[params.name]
+-					if (!filePath) return notFoundResponse(`Unknown doc: ${params.name}. Available: ${Object.keys(docFiles).join(", ")}`)
+-					return yield* fileSystem.readFileString(filePath).pipe(
+-						Effect.map(textResponse),
+-						Effect.catch(() => Effect.succeed(notFoundResponse(`Doc file not found: ${params.name}`))),
+-					)
+-				})),
+-			)
+-			.handleRaw("facets", ({ request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const url = requestUrl(request)
+-					const type = url.searchParams.get("type")
+-					const field = url.searchParams.get("field")
+-					if ((type !== "traces" && type !== "logs") || !field) {
+-						return jsonResponse({ error: "Expected type=traces|logs and field=<name>" }, 400)
+-					}
+-					const data = yield* withRead((store) =>
+-						store.listFacets({
+-							type,
+-							field,
+-							serviceName: url.searchParams.get("service"),
+-							key: url.searchParams.get("key"),
+-							lookbackMinutes: parseLookbackMinutes(url.searchParams.get("lookback"), config.otel.traceLookbackMinutes),
+-							limit: parseLimit(url.searchParams.get("limit"), 20),
+-						}),
+-					)
+-					return jsonResponse({ data })
+-				})),
+-			)
+-			.handleRaw("aiCalls", ({ request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, AI_LIST)
+-					const data = yield* withRead((store) =>
+-						store.searchAiCalls({
+-							service: params.url.searchParams.get("service"),
+-							traceId: params.url.searchParams.get("traceId"),
+-							sessionId: params.url.searchParams.get("sessionId"),
+-							functionId: params.url.searchParams.get("functionId"),
+-							provider: params.url.searchParams.get("provider"),
+-							model: params.url.searchParams.get("model"),
+-							operation: params.url.searchParams.get("operation"),
+-							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
+-							minDurationMs: params.url.searchParams.get("minDurationMs") ? Number(params.url.searchParams.get("minDurationMs")) : null,
+-							text: params.url.searchParams.get("text"),
+-							lookbackMinutes: params.lookbackMinutes,
+-							limit: params.limit,
+-						}),
+-					)
+-					return jsonResponse({
+-						data,
+-						meta: listMeta({ limit: params.limit, lookbackMinutes: params.lookbackMinutes, returned: data.length, truncated: false, nextCursor: null }),
+-					})
+-				})),
+-			)
+-			.handleRaw("aiCall", ({ params }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const data = yield* withRead((store) => store.getAiCall(params.spanId))
+-					if (!data) return notFoundResponse("AI call not found")
+-					return jsonResponse({ data })
+-				})),
+-			)
+-			.handleRaw("aiStats", ({ request }) =>
+-				respondRaw(Effect.gen(function*() {
+-					const params = parseListParams(request, AI_LIST)
+-					const groupBy = params.url.searchParams.get("groupBy") as "provider" | "model" | "functionId" | "sessionId" | "status" | null
+-					const agg = params.url.searchParams.get("agg") as "count" | "avg_duration" | "p95_duration" | "total_input_tokens" | "total_output_tokens" | null
+-					if (!groupBy || !agg) {
+-						return jsonResponse({ error: "Expected groupBy and agg parameters" }, 400)
+-					}
+-					const data = yield* withRead((store) =>
+-						store.aiCallStats({
+-							groupBy,
+-							agg,
+-							service: params.url.searchParams.get("service"),
+-							traceId: params.url.searchParams.get("traceId"),
+-							sessionId: params.url.searchParams.get("sessionId"),
+-							functionId: params.url.searchParams.get("functionId"),
+-							provider: params.url.searchParams.get("provider"),
+-							model: params.url.searchParams.get("model"),
+-							operation: params.url.searchParams.get("operation"),
+-							status: (params.url.searchParams.get("status") as "ok" | "error" | null) ?? null,
+-							minDurationMs: params.url.searchParams.get("minDurationMs") ? Number(params.url.searchParams.get("minDurationMs")) : null,
+-							lookbackMinutes: params.lookbackMinutes,
+-							limit: params.limit,
+-						}),
+-					)
+-					return jsonResponse({ data })
+-				})),
+-			)
+-			.handleRaw("tracePage", ({ params }) =>
+-				respondRaw(
+-					Effect.flatMap(withRead((store) => store.getTrace(params.traceId)), (trace) =>
+-						trace
+-							? Effect.map(withRead((store) => store.listTraceLogs(params.traceId)), (logs) => htmlResponse(renderTracePage(trace, logs)))
+-							: Effect.succeed(notFoundResponse("Trace not found")),
+-					),
+-				),
+-			),
+-)
+-
+-// ---------------------------------------------------------------------------
+-// App layer: HTTP router + static SPA + telemetry store
+-// ---------------------------------------------------------------------------
+-
+-// API routes come from the Effect HttpApi definition. Everything under
+-// /api/*, /v1/*, /openapi.json, /docs is handled here.
+-const ApiLayer = HttpApiBuilder.layer(MotelHttpApi, { openapiPath: "/openapi.json" }).pipe(
+-	Layer.provide(TelemetryGroupLive),
+-	Layer.provide(HttpApiScalar.layer(MotelHttpApi, { scalar: { forceDarkModeState: "dark", showOperationId: true } })),
++const ApiLayer = Layer.unwrap(
++	Effect.gen(function* () {
++		const fs = yield* FileSystem.FileSystem
++		const debug = yield* fs.readFileString(path.resolve(import.meta.dir, "../skills/motel-debug/SKILL.md"))
++		const effect = yield* fs.readFileString(path.resolve(import.meta.dir, "../skills/motel-debug/references/effect.md"))
++		return motelApi({ health: healthPayload, docs: { debug, effect } })
++	}),
+ )
+-
+ // Web UI: Vite-built SPA served from web/dist. HttpStaticServer.layer
+ // handles GET /*, filesystem lookup under `root`, and SPA fallback to
+ // index.html for unknown paths — replacing the hand-rolled serveWebUi
+@@ -541,10 +87,9 @@ const RegistryLayer = Layer.effectDiscard(
+  * rebind conflicts (the registry-based adoption path in daemon.ts is the
+  * primary protection, but this covers a raw `bun src/server.ts` restart).
+  */
+-export const ServerLive = HttpRouter.serve(
+-	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer),
+-	{ middleware: HttpMiddleware.tracer },
+-).pipe(
++export const ServerLive = HttpRouter.serve(Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer), {
++	middleware: HttpMiddleware.tracer,
++}).pipe(
+ 	// OTLP ingest paths are NOT traced by the middleware, otherwise
+ 	// MOTEL_OTEL_ENABLED creates a feedback loop: every outbound span
+ 	// POSTs to /v1/traces, the tracer emits a span for that POST, which
+@@ -557,12 +102,14 @@ export const ServerLive = HttpRouter.serve(
+ 	// a brand-new empty one), keeping health independent of writer work.
+ 	Layer.provideMerge(AsyncIngestLive),
+ 	Layer.provideMerge(TelemetryQueryLive),
+-	Layer.provideMerge(BunHttpServer.layer({
+-		port: config.otel.port,
+-		hostname: config.otel.host,
+-		reusePort: true,
+-		routes: {
+-			"/api/health": () => Response.json(healthPayload()),
+-		},
+-	})),
++	Layer.provideMerge(
++		BunHttpServer.layer({
++			port: config.otel.port,
++			hostname: config.otel.host,
++			reusePort: true,
++			routes: {
++				"/api/health": () => Response.json(healthPayload()),
++			},
++		}),
++	),
+ )
+diff --git a/src/otlpSchema.ts b/src/otlpSchema.ts
+new file mode 100644
+index 0000000..26840bd
+--- /dev/null
++++ b/src/otlpSchema.ts
+@@ -0,0 +1,84 @@
++import { Schema } from "effect"
++import type { OtlpAnyValue } from "./otlp.js"
++
++const optional = Schema.optionalKey
++const AnyValue: Schema.Codec<OtlpAnyValue> = Schema.suspend(() =>
++	Schema.Struct({
++		stringValue: optional(Schema.String),
++		boolValue: optional(Schema.Boolean),
++		intValue: optional(Schema.Union([Schema.String, Schema.Number])),
++		doubleValue: optional(Schema.Number),
++		bytesValue: optional(Schema.String),
++		arrayValue: optional(Schema.Struct({ values: optional(Schema.Array(AnyValue)) })),
++		kvlistValue: optional(Schema.Struct({ values: optional(Schema.Array(KeyValue)) })),
++	}),
++)
++const KeyValue = Schema.Struct({ key: Schema.String, value: optional(AnyValue) })
++const attributes = optional(Schema.Array(KeyValue))
++const resource = optional(Schema.Struct({ attributes }))
++const scope = optional(Schema.Struct({ name: optional(Schema.String) }))
++/** Decode the OTLP trace fields consumed by the collector at an ingest boundary. */
++export const TraceExport = Schema.Struct({
++	resourceSpans: optional(
++		Schema.Array(
++			Schema.Struct({
++				resource,
++				scopeSpans: optional(
++					Schema.Array(
++						Schema.Struct({
++							scope,
++							spans: optional(
++								Schema.Array(
++									Schema.Struct({
++										traceId: Schema.String,
++										spanId: Schema.String,
++										parentSpanId: optional(Schema.String),
++										name: optional(Schema.String),
++										kind: optional(Schema.Number),
++										startTimeUnixNano: optional(Schema.String),
++										endTimeUnixNano: optional(Schema.String),
++										attributes,
++										status: optional(Schema.Struct({ code: optional(Schema.Number), message: optional(Schema.String) })),
++										events: optional(
++											Schema.Array(Schema.Struct({ timeUnixNano: optional(Schema.String), name: optional(Schema.String), attributes })),
++										),
++									}),
++								),
++							),
++						}),
++					),
++				),
++			}),
++		),
++	),
++})
++/** Decode the OTLP log fields consumed by the collector at an ingest boundary. */
++export const LogExport = Schema.Struct({
++	resourceLogs: optional(
++		Schema.Array(
++			Schema.Struct({
++				resource,
++				scopeLogs: optional(
++					Schema.Array(
++						Schema.Struct({
++							scope,
++							logRecords: optional(
++								Schema.Array(
++									Schema.Struct({
++										timeUnixNano: optional(Schema.String),
++										observedTimeUnixNano: optional(Schema.String),
++										severityText: optional(Schema.String),
++										body: optional(AnyValue),
++										attributes,
++										traceId: optional(Schema.String),
++										spanId: optional(Schema.String),
++									}),
++								),
++							),
++						}),
++					),
++				),
++			}),
++		),
++	),
++})
+diff --git a/src/registry.ts b/src/registry.ts
+index ea7525a..874a163 100644
+--- a/src/registry.ts
++++ b/src/registry.ts
+@@ -6,16 +6,8 @@ import packageJson from "../package.json" with { type: "json" }
+ export const MOTEL_VERSION = packageJson.version
+ export const MOTEL_SERVICE_ID = "motel-local-server"
+ 
+-const stateHome = () =>
+-	process.env.XDG_STATE_HOME?.trim() || path.join(os.homedir(), ".local", "state")
+-
+-/**
+- * The shared, machine-global motel state directory. Holds the SQLite
+- * database, daemon log, daemon lock, and the per-pid instance registry.
+- * One motel daemon serves every project on this machine — there is no
+- * per-cwd state.
+- */
+-export const motelStateDir = () => process.env.MOTEL_RUNTIME_DIR?.trim() || path.join(stateHome(), "motel")
++import { motelStateDir } from "./statePaths.js"
++export { motelStateDir } from "./statePaths.js"
+ 
+ export const registryDir = (runtimeDir = motelStateDir()) => path.join(runtimeDir, "instances")
+ 
+diff --git a/src/runtime.ts b/src/runtime.ts
+index 1fb399c..b0829b2 100644
+--- a/src/runtime.ts
++++ b/src/runtime.ts
+@@ -5,7 +5,7 @@ import { SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs"
+ import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base"
+ import { Layer, ManagedRuntime } from "effect"
+ import { config } from "./config.js"
+-import { TelemetryStoreLive, TelemetryStoreReadonlyLive } from "./services/TelemetryStore.js"
++import { TelemetryStoreLive, TelemetryStoreReadonlyLive } from "./services/TelemetryStoreBun.js"
+ 
+ const telemetryLayer = NodeSdk.layer(() => ({
+ 	spanProcessor: new SimpleSpanProcessor(
+diff --git a/src/services/AsyncIngest.ts b/src/services/AsyncIngest.ts
+index 03f46c7..c0237df 100644
+--- a/src/services/AsyncIngest.ts
++++ b/src/services/AsyncIngest.ts
+@@ -1,82 +1,16 @@
+-/**
+- * Main-thread client for the telemetry worker's ingest RPCs.
+- *
+- * The HTTP handlers for POST /v1/traces and POST /v1/logs call into
+- * this service instead of `TelemetryStore.ingestTraces/Logs`. Each
+- * method sends a typed message to the worker, awaits the reply, and
+- * returns the worker's result as an Effect. While the worker is
+- * serialising a big batch into SQLite, the main thread's event loop
+- * is FREE to answer /api/* queries — that's the whole point of the
+- * offload. Without this, /api/health and friends queued behind long
+- * ingests and reported p95 latencies of 3-5 seconds; after, they
+- * stay responsive regardless of ingest load.
+- *
+- * The worker is spawned as a scope'd resource inside the layer. The
+- * protocol pool is sized at 1 because SQLite only supports a single
+- * writer at a time anyway — running N concurrent workers would just
+- * queue them on SQLite's lock. When the outer scope closes (server
+- * shutdown), `BunWorker.layer`'s finalizer sends a close message and
+- * terminates the worker if it doesn't exit gracefully in 5s.
+- */
+-
+-import * as BunWorker from "@effect/platform-bun/BunWorker"
+-import { Context, Duration, Effect, Exit, Layer, Scope } from "effect"
+-import * as RpcClient from "effect/unstable/rpc/RpcClient"
++import { Context, type Effect } from "effect"
+ import type { RpcClientError } from "effect/unstable/rpc/RpcClientError"
+-import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+ import type { WorkerError } from "effect/unstable/workers/WorkerError"
+-import { IngestRpcs } from "./ingestRpc.ts"
+-
+-// RpcClient.make always surfaces RpcClientError in addition to the
+-// group's declared errors (transport failures, worker crashes, etc.),
+-// so the service shape has to mirror that. Without the explicit error
+-// type param, TS treats the declared and observed client types as
+-// unrelated structural mismatches.
++import type { IngestError } from "./ingestRpc.js"
++/** OTLP ingest capability, supplied by a worker pool or an in-process store. */
+ export class AsyncIngest extends Context.Service<
+ 	AsyncIngest,
+-	RpcClient.FromGroup<typeof IngestRpcs, RpcClientError | WorkerError>
++	{
++		readonly ingestTraces: (input: {
++			readonly payload: unknown
++		}) => Effect.Effect<{ readonly insertedSpans: number }, IngestError | RpcClientError | WorkerError>
++		readonly ingestLogs: (input: {
++			readonly payload: unknown
++		}) => Effect.Effect<{ readonly insertedLogs: number }, IngestError | RpcClientError | WorkerError>
++	}
+ >()("@motel/AsyncIngest") {}
+-
+-// Protocol: RpcClient.layerProtocolWorker manages a worker pool and
+-// speaks msgpack over structured-clone messages. `size: 1` matches
+-// SQLite's single-writer constraint.
+-const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
+-	Layer.provide(RpcSerialization.layerMsgPack),
+-	Layer.provide(
+-		BunWorker.layer(() => new Worker(new URL("./telemetryWorker.ts", import.meta.url))),
+-	),
+-)
+-
+-export const AsyncIngestLive = Layer.effect(
+-	AsyncIngest,
+-	Effect.gen(function*() {
+-		const scope = yield* Scope.Scope
+-		// Keep daemon startup cheap: creating the RPC client here would eagerly
+-		// spawn the worker and make /api/health wait on the worker's SQLite
+-		// bootstrap. Cache a lazy initializer instead so the worker only starts
+-		// on the first ingest request, but is still shared thereafter.
+-		const [getClient, invalidateClient] = yield* Effect.cachedInvalidateWithTTL(Effect.gen(function*() {
+-			const clientScope = yield* Scope.fork(scope, "sequential")
+-			const protocolContext = yield* Layer.buildWithScope(WorkerProtocol, clientScope)
+-			const client = yield* RpcClient.make(IngestRpcs).pipe(
+-				Effect.provide(protocolContext),
+-				Effect.provideService(Scope.Scope, clientScope),
+-			)
+-			return { client, clientScope }
+-		}), Duration.infinity)
+-		// Start the sole writer/maintenance worker immediately, but do not make
+-		// HTTP health wait for SQLite bootstrap. Managed readiness still verifies
+-		// the worker through explicit ingest probes.
+-		yield* Effect.forkScoped(getClient.pipe(Effect.ignore))
+-		return {
+-			ingestTraces: (input, options) =>
+-				Effect.flatMap(getClient, ({ client, clientScope }) => client.ingestTraces(input, options).pipe(
+-					Effect.onError(() => Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient)),
+-				)),
+-			ingestLogs: (input, options) =>
+-				Effect.flatMap(getClient, ({ client, clientScope }) => client.ingestLogs(input, options).pipe(
+-					Effect.onError(() => Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient)),
+-				)),
+-		}
+-	}),
+-)
+diff --git a/src/services/AsyncIngestBun.ts b/src/services/AsyncIngestBun.ts
+new file mode 100644
+index 0000000..5e4a5dd
+--- /dev/null
++++ b/src/services/AsyncIngestBun.ts
+@@ -0,0 +1,53 @@
++import * as BunWorker from "@effect/platform-bun/BunWorker"
++import { Context, Duration, Effect, Exit, Layer, Scope } from "effect"
++import * as RpcClient from "effect/unstable/rpc/RpcClient"
++import type { RpcClientError } from "effect/unstable/rpc/RpcClientError"
++import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
++import type { WorkerError } from "effect/unstable/workers/WorkerError"
++import { IngestRpcs } from "./ingestRpc.ts"
++
++import { AsyncIngest } from "./AsyncIngest.js"
++// Protocol: RpcClient.layerProtocolWorker manages a worker pool and
++// speaks msgpack over structured-clone messages. `size: 1` matches
++// SQLite's single-writer constraint.
++const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
++	Layer.provide(RpcSerialization.layerMsgPack),
++	Layer.provide(BunWorker.layer(() => new Worker(new URL("./telemetryWorker.ts", import.meta.url)))),
++)
++
++export const AsyncIngestLive = Layer.effect(
++	AsyncIngest,
++	Effect.gen(function* () {
++		const scope = yield* Scope.Scope
++		// Keep daemon startup cheap: creating the RPC client here would eagerly
++		// spawn the worker and make /api/health wait on the worker's SQLite
++		// bootstrap. Cache a lazy initializer instead so the worker only starts
++		// on the first ingest request, but is still shared thereafter.
++		const [getClient, invalidateClient] = yield* Effect.cachedInvalidateWithTTL(
++			Effect.gen(function* () {
++				const clientScope = yield* Scope.fork(scope, "sequential")
++				const protocolContext = yield* Layer.buildWithScope(WorkerProtocol, clientScope)
++				const client = yield* RpcClient.make(IngestRpcs).pipe(
++					Effect.provide(protocolContext),
++					Effect.provideService(Scope.Scope, clientScope),
++				)
++				return { client, clientScope }
++			}),
++			Duration.infinity,
++		)
++		// Start the sole writer/maintenance worker immediately, but do not make
++		// HTTP health wait for SQLite bootstrap. Managed readiness still verifies
++		// the worker through explicit ingest probes.
++		yield* Effect.forkScoped(getClient.pipe(Effect.ignore))
++		return {
++			ingestTraces: (input) =>
++				Effect.flatMap(getClient, ({ client, clientScope }) =>
++					client.ingestTraces(input).pipe(Effect.onError(() => Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient))),
++				),
++			ingestLogs: (input) =>
++				Effect.flatMap(getClient, ({ client, clientScope }) =>
++					client.ingestLogs(input).pipe(Effect.onError(() => Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient))),
++				),
++		}
++	}),
++)
+diff --git a/src/services/TelemetryDatabase.ts b/src/services/TelemetryDatabase.ts
+new file mode 100644
+index 0000000..78c2a92
+--- /dev/null
++++ b/src/services/TelemetryDatabase.ts
+@@ -0,0 +1,18 @@
++/** Values accepted by both native SQLite and workerd SQLite. */
++export type SqlValue = string | number | bigint | boolean | null | Uint8Array
++/** Prepared query operations used by the telemetry store. */
++export interface TelemetryStatement {
++	all(...values: SqlValue[]): unknown[]
++	get(...values: SqlValue[]): unknown
++	run(...values: SqlValue[]): { changes: number | bigint; lastInsertRowid: number | bigint }
++}
++/** SQLite ownership stays with the runtime adapter; the shared store owns its schema. */
++export interface TelemetryDatabase {
++	exec(sql: string): void
++	query(sql: string): TelemetryStatement
++	transaction<A extends unknown[], B>(run: (...args: A) => B): (...args: A) => B
++	usedBytes(): number
++	reclaim(): void
++	checkpoint(mode: "RESTART" | "TRUNCATE"): void
++	optimize(): void
++}
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index 79d7c9e..6879735 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -1,7 +1,5 @@
+-import { Database } from "bun:sqlite"
+-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
+-import { dirname } from "node:path"
+-import { Cause, Clock, Effect, FileSystem, Layer, Schedule, Context } from "effect"
++import type { TelemetryDatabase } from "./TelemetryDatabase.js"
++import { Cause, Clock, Effect, Layer, Schedule, Context } from "effect"
+ import { config } from "../config.js"
+ import type { AiCallDetail, AiCallSummary, FacetItem, LogItem, SpanItem, StatsItem, TraceItem, TraceSummaryItem, TraceSpanEvent, TraceSpanItem } from "../domain.js"
+ import { AI_ATTR_MAP, AI_FTS_KEYS, AI_TEXT_SEARCH_KEYS, truncatePreview } from "../domain.js"
+@@ -503,76 +501,12 @@ export interface TelemetryStoreOptions {
+ 	readonly runRetention: boolean
+ }
+ 
+-const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
++/** Construct the shared query and ingest logic over an owned SQLite connection. */
++export const makeTelemetryStoreEffect = (db: TelemetryDatabase, opts: TelemetryStoreOptions) =>
+ 	Effect.gen(function* () {
+-		const fileSystem = yield* FileSystem.FileSystem
+-		yield* fileSystem.makeDirectory(dirname(config.otel.databasePath), { recursive: true })
+-		const db = yield* Effect.acquireRelease(
+-			Effect.sync(() => new Database(config.otel.databasePath, {
+-				create: !opts.readonly,
+-				readonly: opts.readonly,
+-			})),
+-			(db) => Effect.sync(() => {
+-				if (!opts.readonly) {
+-					// `PRAGMA optimize` at close persists any stats SQLite gathered
+-					// during the session, so the next process start gets an accurate
+-					// query planner on the first query instead of a 3-second cold
+-					// run. Cheap: it skips work unless stats have drifted.
+-					try { db.exec(`PRAGMA optimize;`) } catch { /* nothing */ }
+-				}
+-				db.close()
+-			}),
+-		)
+-		if (opts.readonly) {
+-			// Readonly connections skip schema init entirely — the schema
+-			// already exists (a writer created it) and any `CREATE TABLE IF
+-			// NOT EXISTS` / `PRAGMA journal_mode = WAL` statement would
+-			// attempt a write and fight the daemon for the write lock.
+-			// `query_only = 1` logically blocks any DML the app might
+-			// accidentally send; still bump cache + mmap since those are
+-			// safe and keep queries fast.
+-			db.exec(`
+-				PRAGMA query_only = 1;
+-				PRAGMA busy_timeout = 15000;
+-				PRAGMA cache_size = -65536;
+-				PRAGMA mmap_size = 268435456;
+-			`)
+-		} else {
+-			db.exec(`
+-				-- Bump cache above the 2MB default. 64MB fits most hot index pages
+-				-- (trace_summaries, spans, span_attributes indexes) in RAM even on
+-				-- multi-GB databases, cutting cold-read latency meaningfully on
+-				-- picker / search queries that sweep the index.
+-				PRAGMA cache_size = -65536;
+-				-- Let SQLite memory-map the first 256MB of the file. This is a
+-				-- cheap way to avoid read() syscalls on hot pages and lets the OS
+-				-- page cache serve index lookups directly. Safe on macOS and Linux;
+-				-- SQLite silently caps at actual file size for smaller DBs.
+-				PRAGMA mmap_size = 268435456;
+-			`)
+-			// auto_vacuum is a header-level setting: it only takes effect on
+-			// an empty DB, or on the next VACUUM after a change. Setting it
+-			// here, BEFORE the first CREATE TABLE, is the only path that
+-			// makes incremental_vacuum work without a full VACUUM. For
+-			// existing DBs that predate this setting keep their current mode;
+-			// Motel never performs a surprise full-file VACUUM at startup.
+-			try { db.exec(`PRAGMA auto_vacuum = INCREMENTAL;`) } catch { /* ignore */ }
++		if (!opts.readonly) {
+ 			try {
+ 				db.exec(`
+-					PRAGMA journal_mode = WAL;
+-					PRAGMA synchronous = NORMAL;
+-					PRAGMA temp_store = MEMORY;
+-					-- WAL checkpoint automatically when it grows past ~16MB. Without
+-					-- this the WAL happily runs into the hundreds of MB and queries
+-					-- start paying the cost of walking the WAL on every read.
+-					PRAGMA wal_autocheckpoint = 4000;
+-					-- Hard floor for the WAL file. Auto-checkpoint controls *when*
+-					-- pages move out of the WAL; size_limit controls how much the
+-					-- WAL file is allowed to grow on disk. 128MB is generous enough
+-					-- to absorb a long write burst without blocking on truncation,
+-					-- tight enough that a wedged retention loop can't hide a 20GB
+-					-- WAL the way a default no-limit configuration can.
+-					PRAGMA journal_size_limit = 134217728;
+ 
+ 					CREATE TABLE IF NOT EXISTS spans (
+ 						trace_id TEXT NOT NULL,
+@@ -776,17 +710,12 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 		// the attribute picker facet run with guessed row estimates and
+ 		// pay 3-4s on cold open instead of 400ms.
+ 		try {
+-			db.exec(`PRAGMA analysis_limit = 1000; PRAGMA optimize;`)
++			db.optimize()
+ 		} catch {
+ 			// ANALYZE / optimize failures are never fatal — queries still work,
+ 			// they just run with default row estimates.
+ 		}
+-			// Longer busy timeout: the ingest worker holds the write lock for up
+-			// to a few seconds during big OTLP batches, and the daemon's retention
+-			// passes can do the same. Apply this AFTER startup maintenance so
+-			// lock-conflicted bootstrap steps fail fast instead of stalling health
+-			// for the full 15s timeout.
+-			try { db.exec(`PRAGMA busy_timeout = 15000;`) } catch { /* ignore */ }
++
+ 		} // end: if (!opts.readonly) writer init
+ 
+ 		const insertSpan = db.query(`
+@@ -844,7 +773,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 
+ 		const deleteSpanAttributes = db.query(`DELETE FROM span_attributes WHERE trace_id = ? AND span_id = ?`)
+ 		const insertSpanAttribute = db.query(`INSERT INTO span_attributes (trace_id, span_id, key, value) VALUES (?, ?, ?, ?)`)
+-		const spanAttributeInsertManyByCount = new Map<number, ReturnType<Database["query"]>>()
++		const spanAttributeInsertManyByCount = new Map<number, ReturnType<TelemetryDatabase["query"]>>()
+ 		const insertSpanAttributesMany = (traceId: string, spanId: string, attributes: Readonly<Record<string, string>>) => {
+ 			const entries = Object.entries(attributes)
+ 			if (entries.length === 0) return
+@@ -862,8 +791,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 		}
+ 		const deleteSpanOperationSearch = db.query(`DELETE FROM span_operation_fts WHERE trace_id = ? AND span_id = ?`)
+ 		const insertSpanOperationSearch = db.query(`INSERT INTO span_operation_fts (trace_id, span_id, operation_name) VALUES (?, ?, ?)`)
+-		const deleteSpanOperationSearchManyByCount = new Map<number, ReturnType<Database["query"]>>()
+-		const insertSpanOperationSearchManyByCount = new Map<number, ReturnType<Database["query"]>>()
++		const deleteSpanOperationSearchManyByCount = new Map<number, ReturnType<TelemetryDatabase["query"]>>()
++		const insertSpanOperationSearchManyByCount = new Map<number, ReturnType<TelemetryDatabase["query"]>>()
+ 		const updateSpanOperationSearchMany = (operations: ReadonlyArray<readonly [string, string, string]>) => {
+ 			if (operations.length === 0) return
+ 			if (operations.length === 1) {
+@@ -888,7 +817,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			insertQuery.run(...operations.flatMap(([traceId, spanId, operationName]) => [traceId, spanId, operationName]))
+ 		}
+ 		const insertLogAttribute = db.query(`INSERT INTO log_attributes (log_id, key, value) VALUES (?, ?, ?)`)
+-		const logAttributeInsertManyByCount = new Map<number, ReturnType<Database["query"]>>()
++		const logAttributeInsertManyByCount = new Map<number, ReturnType<TelemetryDatabase["query"]>>()
+ 		const insertLogAttributesMany = (logId: number, attributes: Readonly<Record<string, string>>) => {
+ 			const entries = Object.entries(attributes)
+ 			if (entries.length === 0) return
+@@ -905,7 +834,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			query.run(...entries.flatMap(([key, value]) => [logId, key, value]))
+ 		}
+ 		const insertLogBodySearch = db.query(`INSERT INTO log_body_fts (log_id, body) VALUES (?, ?)`)
+-		const insertLogBodySearchManyByCount = new Map<number, ReturnType<Database["query"]>>()
++		const insertLogBodySearchManyByCount = new Map<number, ReturnType<TelemetryDatabase["query"]>>()
+ 		const insertLogBodySearchMany = (entries: ReadonlyArray<readonly [string, string]>) => {
+ 			if (entries.length === 0) return
+ 			if (entries.length === 1) {
+@@ -927,12 +856,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 		// LOW threshold there's nothing worth doing; above HIGH we are in the
+ 		// 17GB-DB-with-10GB-freelist failure mode and need to reclaim aggressively
+ 		// even if it costs writer-lock time.
+-		const FREELIST_LOW_RATIO = 0.05
+-		const FREELIST_MID_RATIO = 0.20
+-		const FREELIST_HIGH_RATIO = 0.50
+-		const VACUUM_PAGES_NORMAL = 2000     // ~8MB/pass
+-		const VACUUM_PAGES_BUSY = 20000      // ~80MB/pass — used when freelist > 20%
+-		const VACUUM_PAGES_PANIC = 50000     // ~200MB/pass — only when ratio > 50%
+ 
+ 		const ftsTableNames = ["span_attr_fts", "log_body_fts", "span_operation_fts"] as const
+ 
+@@ -948,35 +871,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			}
+ 		}
+ 
+-		const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(function* () {
+-			yield* Effect.sync(() => {
+-				const pageCount = (db.query(`PRAGMA page_count`).get() as { page_count: number }).page_count
+-				const freePages = (db.query(`PRAGMA freelist_count`).get() as { freelist_count: number }).freelist_count
+-				if (pageCount === 0) return
+-				const ratio = freePages / pageCount
+-				if (ratio < FREELIST_LOW_RATIO) return
+-
+-				// Adaptive vacuum sizing — fixed 2000 pages/min could not keep
+-				// up with sustained deletions, leaking 10GB of freelist over
+-				// time. Scale the per-pass work to the size of the backlog so
+-				// we stay roughly proportional to the deficit.
+-				const pages =
+-					ratio >= FREELIST_HIGH_RATIO ? VACUUM_PAGES_PANIC :
+-					ratio >= FREELIST_MID_RATIO ? VACUUM_PAGES_BUSY :
+-					VACUUM_PAGES_NORMAL
+-
+-				try { db.exec(`PRAGMA incremental_vacuum(${pages});`) } catch { /* ignore */ }
+-
+-				// In WAL mode incremental_vacuum only moves pages — the file
+-				// shrinks on the next checkpoint. PASSIVE silently skips when
+-				// readers are active (the failure mode the agent's research
+-				// flagged: checkpoint starvation). Use RESTART normally and
+-				// TRUNCATE in panic mode to physically shrink the WAL when it
+-				// has grown.
+-				const mode = ratio >= FREELIST_HIGH_RATIO ? "TRUNCATE" : "RESTART"
+-				try { db.exec(`PRAGMA wal_checkpoint(${mode});`) } catch { /* ignore */ }
+-			})
+-		})
++		const reclaimSpace = () => Effect.sync(() => db.reclaim())
+ 
+ 		const cleanupExpired = Effect.fn("motel/TelemetryStore.cleanupExpired")(function* () {
+ 			const now = yield* Clock.currentTimeMillis
+@@ -1001,10 +896,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 				// batch of the oldest completed traces. `(page_count - freelist_count)`
+ 				// ignores freed-but-not-vacuumed pages so a large freelist doesn't
+ 				// trigger a deletion death spiral.
+-				const pageCount = (db.query(`PRAGMA page_count`).get() as { page_count: number }).page_count
+-				const freePages = (db.query(`PRAGMA freelist_count`).get() as { freelist_count: number }).freelist_count
+-				const pageSize = (db.query(`PRAGMA page_size`).get() as { page_size: number }).page_size
+-				const dbSize = (pageCount - freePages) * pageSize
++				const dbSize = db.usedBytes()
+ 				if (dbSize > maxDbSizeBytes) {
+ 					const oldest = db.query(
+ 						`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+@@ -1059,7 +951,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 				// when readers are active, which is the documented mechanism
+ 				// behind WAL/freelist starvation when ingest is busy.
+ 				if (toEvict.size === 0 && !deletedLogs && !deletedOrphans) return
+-				try { db.exec(`PRAGMA wal_checkpoint(RESTART);`) } catch { /* ignore */ }
++				db.checkpoint("RESTART")
+ 
+ 				// Incremental FTS5 merge — DELETE on an FTS5-indexed row
+ 				// leaves a tombstone in the segment tree that only `merge`
+@@ -1099,13 +991,14 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			// grows. 15 minutes is slower than ingestion rates we care about but
+ 			// frequent enough that the attribute picker stays snappy.
+ 			const refreshPlannerStats = Effect.sync(() => {
+-				try { db.exec(`PRAGMA optimize;`) } catch { /* ignore */ }
++				db.optimize()
+ 			})
+ 			yield* Effect.forkScoped(Effect.repeat(refreshPlannerStats, Schedule.spaced("15 minutes")))
+ 		}
+ 
+ 		// Incrementally rebuild historical AI attributes in bounded batches.
+ 		// Queries fall back to LIKE until the persistent marker is complete.
++		let backfillBatch: Effect.Effect<unknown> = Effect.void
+ 		if (hasAttrFts && !opts.readonly) {
+ 			const backfillAttrFtsBatch = Effect.sync(() => {
+ 				try {
+@@ -1146,7 +1039,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 					pending ? Effect.andThen(Effect.sleep("100 millis"), backfillAttrFts) : Effect.void,
+ 				),
+ 			)
+-			yield* Effect.forkScoped(backfillAttrFts)
++			backfillBatch = backfillAttrFtsBatch
++			if (opts.runRetention) yield* Effect.forkScoped(backfillAttrFts)
+ 		}
+ 
+ 		const ingestTraces = Effect.fn("motel/TelemetryStore.ingestTraces")(function* (payload: OtlpTraceExportRequest) {
+@@ -2516,40 +2410,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+ 			searchAiCalls,
+ 			getAiCall,
+ 			aiCallStats,
+-			runRetentionNow: cleanupExpired(),
++			runRetentionNow: Effect.andThen(backfillBatch, Effect.andThen(reconcileTraceSummaries, cleanupExpired())),
+ 		})
+ 	})
+-
+-/** Compatibility factory for callers constructing a writer/query-capable store layer. */
+-export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) =>
+-	Layer.effect(TelemetryStore, makeTelemetryStoreEffect(opts)).pipe(Layer.provide(BunFileSystem.layer))
+-
+-/**
+- * Default writer runtime used by tests and direct store consumers.
+- */
+-export const TelemetryStoreLive = makeTelemetryStoreLayer({ readonly: false, runRetention: true })
+-
+-/**
+- * The ingest worker's writer. It is the managed daemon's sole owner of
+- * schema migrations, FTS backfill, retention, and page reclamation.
+- */
+-export const TelemetryStoreWorkerLive = TelemetryStoreLive
+-
+-/**
+- * Read-only instance for query-only processes (currently the TUI and
+- * HTTP query handlers). Skips every DDL/DML statement at startup so
+- * the connection can be opened while a writer is mid-transaction
+- * without racing for the write lock. Provided as TelemetryStoreReadonly
+- * — a distinct service identifier so it can coexist with the writer
+- * TelemetryStore in the same runtime.
+- */
+-export const TelemetryStoreReadonlyLive = Layer.effect(TelemetryStoreReadonly, makeTelemetryStoreEffect({ readonly: true, runRetention: false })).pipe(Layer.provide(BunFileSystem.layer))
+-
+-/** Query-worker reader that waits for the sole writer to finish schema bootstrap. */
+-export const TelemetryStoreQueryWorkerLive = Layer.effect(
+-	TelemetryStoreReadonly,
+-	makeTelemetryStoreEffect({ readonly: true, runRetention: false }).pipe(
+-		Effect.map((store) => TelemetryStoreReadonly.of(store)),
+-		Effect.retry(Schedule.spaced("50 millis")),
+-	),
+-).pipe(Layer.provide(BunFileSystem.layer))
+diff --git a/src/services/TelemetryStoreBun.ts b/src/services/TelemetryStoreBun.ts
+new file mode 100644
+index 0000000..c22fc30
+--- /dev/null
++++ b/src/services/TelemetryStoreBun.ts
+@@ -0,0 +1,112 @@
++import { Database } from "bun:sqlite"
++import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
++import { dirname } from "node:path"
++import { Effect, FileSystem, Layer, Schedule } from "effect"
++import { config } from "../config.js"
++import { makeTelemetryStoreEffect, TelemetryStore, TelemetryStoreReadonly, type TelemetryStoreOptions } from "./TelemetryStore.js"
++const makeBunTelemetryStore = (opts: TelemetryStoreOptions) =>
++	Effect.gen(function* () {
++		const fileSystem = yield* FileSystem.FileSystem
++		yield* fileSystem.makeDirectory(dirname(config.otel.databasePath), { recursive: true })
++		const db = yield* Effect.acquireRelease(
++			Effect.sync(
++				() =>
++					new Database(config.otel.databasePath, {
++						create: !opts.readonly,
++						readonly: opts.readonly,
++					}),
++			),
++			(db) =>
++				Effect.sync(() => {
++					if (!opts.readonly) {
++						// `PRAGMA optimize` at close persists any stats SQLite gathered
++						// during the session, so the next process start gets an accurate
++						// query planner on the first query instead of a 3-second cold
++						// run. Cheap: it skips work unless stats have drifted.
++						try {
++							db.exec(`PRAGMA optimize;`)
++						} catch {
++							/* nothing */
++						}
++					}
++					db.close()
++				}),
++		)
++		db.exec(
++			opts.readonly
++				? `PRAGMA query_only = 1; PRAGMA busy_timeout = 15000; PRAGMA cache_size = -65536; PRAGMA mmap_size = 268435456;`
++				: `PRAGMA busy_timeout = 15000; PRAGMA cache_size = -65536; PRAGMA mmap_size = 268435456; PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA wal_autocheckpoint = 4000; PRAGMA journal_size_limit = 134217728;`,
++		)
++		const pragmaNumber = (name: string) => {
++			const row: unknown = db.query(`PRAGMA ${name}`).get()
++			if (typeof row !== "object" || row === null || !(name in row)) throw new Error(`Missing SQLite pragma: ${name}`)
++			const value = Reflect.get(row, name)
++			if (typeof value !== "number") throw new Error(`Invalid SQLite pragma: ${name}`)
++			return value
++		}
++		const bestEffort = (sql: string) => {
++			try {
++				db.exec(sql)
++			} catch {
++				/* Native maintenance may be busy. */
++			}
++		}
++		return yield* makeTelemetryStoreEffect(
++			{
++				exec: (sql) => {
++					db.exec(sql)
++				},
++				query: (sql) => db.query(sql),
++				transaction: (run) => db.transaction(run),
++				usedBytes: () => (pragmaNumber("page_count") - pragmaNumber("freelist_count")) * pragmaNumber("page_size"),
++				reclaim: () => {
++					const pageCount = pragmaNumber("page_count")
++					if (pageCount === 0) return
++					const ratio = pragmaNumber("freelist_count") / pageCount
++					if (ratio < 0.05) return
++					const pages = ratio >= 0.5 ? 50000 : ratio >= 0.2 ? 20000 : 2000
++					bestEffort(`PRAGMA incremental_vacuum(${pages})`)
++					bestEffort(`PRAGMA wal_checkpoint(${ratio >= 0.5 ? "TRUNCATE" : "RESTART"})`)
++				},
++				checkpoint: (mode) => bestEffort(`PRAGMA wal_checkpoint(${mode})`),
++				optimize: () => bestEffort("PRAGMA analysis_limit = 1000; PRAGMA optimize;"),
++			},
++			opts,
++		)
++	})
++/** Compatibility factory for callers constructing a writer/query-capable store layer. */
++export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) =>
++	Layer.effect(TelemetryStore, makeBunTelemetryStore(opts)).pipe(Layer.provide(BunFileSystem.layer))
++
++/**
++ * Default writer runtime used by tests and direct store consumers.
++ */
++export const TelemetryStoreLive = makeTelemetryStoreLayer({ readonly: false, runRetention: true })
++
++/**
++ * The ingest worker's writer. It is the managed daemon's sole owner of
++ * schema migrations, FTS backfill, retention, and page reclamation.
++ */
++export const TelemetryStoreWorkerLive = TelemetryStoreLive
++
++/**
++ * Read-only instance for query-only processes (currently the TUI and
++ * HTTP query handlers). Skips every DDL/DML statement at startup so
++ * the connection can be opened while a writer is mid-transaction
++ * without racing for the write lock. Provided as TelemetryStoreReadonly
++ * — a distinct service identifier so it can coexist with the writer
++ * TelemetryStore in the same runtime.
++ */
++export const TelemetryStoreReadonlyLive = Layer.effect(
++	TelemetryStoreReadonly,
++	makeBunTelemetryStore({ readonly: true, runRetention: false }),
++).pipe(Layer.provide(BunFileSystem.layer))
++
++/** Query-worker reader that waits for the sole writer to finish schema bootstrap. */
++export const TelemetryStoreQueryWorkerLive = Layer.effect(
++	TelemetryStoreReadonly,
++	makeBunTelemetryStore({ readonly: true, runRetention: false }).pipe(
++		Effect.map((store) => TelemetryStoreReadonly.of(store)),
++		Effect.retry(Schedule.spaced("50 millis")),
++	),
++).pipe(Layer.provide(BunFileSystem.layer))
+diff --git a/src/services/TelemetryStoreWorkerd.ts b/src/services/TelemetryStoreWorkerd.ts
+new file mode 100644
+index 0000000..a4e1ff6
+--- /dev/null
++++ b/src/services/TelemetryStoreWorkerd.ts
+@@ -0,0 +1,49 @@
++import type { DurableObjectStorage, SqlStorageValue } from "@cloudflare/workers-types"
++import type { SqlValue, TelemetryDatabase } from "./TelemetryDatabase.js"
++
++const binding = (value: SqlValue): SqlStorageValue => {
++	if (typeof value === "bigint") {
++		const number = Number(value)
++		if (!Number.isSafeInteger(number)) throw new RangeError("SQLite integer exceeds JavaScript precision")
++		return number
++	}
++	if (typeof value === "boolean") return Number(value)
++	if (value instanceof Uint8Array) return Uint8Array.from(value).buffer
++	return value
++}
++
++/** Adapt workerd's owned SQLite connection without opening a second writer. */
++export const workerdDatabase = (storage: DurableObjectStorage): TelemetryDatabase => {
++	const sql = storage.sql
++	const integer = (query: string, column: string): number => {
++		const value = sql.exec(query).toArray()[0]?.[column]
++		if (typeof value !== "number") throw new Error(`Expected SQLite number: ${column}`)
++		return value
++	}
++	return {
++		exec: (query) => {
++			sql.exec(query).toArray()
++		},
++		query: (query) => ({
++			all: (...values) => sql.exec(query, ...values.map(binding)).toArray(),
++			get: (...values) => sql.exec(query, ...values.map(binding)).toArray()[0] ?? null,
++			run: (...values) => {
++				sql.exec(query, ...values.map(binding)).toArray()
++				return {
++					changes: integer("SELECT changes() AS value", "value"),
++					lastInsertRowid: integer("SELECT last_insert_rowid() AS value", "value"),
++				}
++			},
++		}),
++		transaction:
++			(run) =>
++			(...args) =>
++				storage.transactionSync(() => run(...args)),
++		// This native property subtracts freelist pages before multiplying by page size.
++		usedBytes: () => sql.databaseSize,
++		// workerd owns checkpointing, vacuuming and query planner maintenance.
++		reclaim: () => {},
++		checkpoint: () => {},
++		optimize: () => {},
++	}
++}
+diff --git a/src/services/telemetryQueryWorker.ts b/src/services/telemetryQueryWorker.ts
+index ffe016c..2ef0946 100644
+--- a/src/services/telemetryQueryWorker.ts
++++ b/src/services/telemetryQueryWorker.ts
+@@ -3,7 +3,8 @@ import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
+ import { Effect, Layer } from "effect"
+ import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+ import * as RpcServer from "effect/unstable/rpc/RpcServer"
+-import { TelemetryStoreQueryWorkerLive, TelemetryStoreReadonly, type TelemetryStoreReader } from "./TelemetryStore.js"
++import { TelemetryStoreReadonly, type TelemetryStoreReader } from "./TelemetryStore.js"
++import { TelemetryStoreQueryWorkerLive } from "./TelemetryStoreBun.js"
+ import { QueryError, QueryRpcs } from "./queryRpc.js"
+ 
+ type QueryMethod = keyof TelemetryStoreReader
+diff --git a/src/services/telemetryWorker.ts b/src/services/telemetryWorker.ts
+index 81af541..b429317 100644
+--- a/src/services/telemetryWorker.ts
++++ b/src/services/telemetryWorker.ts
+@@ -21,7 +21,8 @@ import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+ import * as RpcServer from "effect/unstable/rpc/RpcServer"
+ import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
+ import { IngestError, IngestRpcs } from "./ingestRpc.ts"
+-import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
++import { TelemetryStore } from "./TelemetryStore.ts"
++import { TelemetryStoreWorkerLive } from "./TelemetryStoreBun.ts"
+ 
+ // Wire the two RPC methods to the existing TelemetryStore service.
+ // The store's ingest methods already carry their own Effect.fn spans,
+diff --git a/src/statePaths.ts b/src/statePaths.ts
+new file mode 100644
+index 0000000..1a993c6
+--- /dev/null
++++ b/src/statePaths.ts
+@@ -0,0 +1,11 @@
++import * as os from "node:os"
++import * as path from "node:path"
++const stateHome = () => process.env.XDG_STATE_HOME?.trim() || path.join(os.homedir(), ".local", "state")
++
++/**
++ * The shared, machine-global motel state directory. Holds the SQLite
++ * database, daemon log, daemon lock, and the per-pid instance registry.
++ * One motel daemon serves every project on this machine — there is no
++ * per-cwd state.
++ */
++export const motelStateDir = () => process.env.MOTEL_RUNTIME_DIR?.trim() || path.join(stateHome(), "motel")
+diff --git a/src/workerd.integration.test.ts b/src/workerd.integration.test.ts
+new file mode 100644
+index 0000000..151bab9
+--- /dev/null
++++ b/src/workerd.integration.test.ts
+@@ -0,0 +1,147 @@
++import { expect, test } from "bun:test"
++import { mkdtemp, mkdir, readFile, writeFile, rm, copyFile } from "node:fs/promises"
++import { tmpdir } from "node:os"
++import path from "node:path"
++import { createServer } from "node:net"
++
++const root = path.resolve(import.meta.dir, "..")
++const freePort = () =>
++	new Promise<number>((resolve, reject) => {
++		const socket = createServer()
++		socket.once("error", reject)
++		socket.listen(0, "127.0.0.1", () => {
++			const address = socket.address()
++			if (address === null || typeof address === "string") return reject(new Error("No TCP address"))
++			socket.close((error) => (error ? reject(error) : resolve(address.port)))
++		})
++	})
++
++/** Exercise the built collector over HTTP, using a real workerd process and persistent disk. */
++test("workerd ingests, searches, retains and recovers telemetry after process loss", async () => {
++	const directory = await mkdtemp(path.join(tmpdir(), "motel-workerd-"))
++	const port = await freePort()
++	const origin = `http://127.0.0.1:${port}`
++	await mkdir(path.join(directory, "data"))
++	await copyFile(path.join(root, "dist/workerd/motel.mjs"), path.join(directory, "motel.mjs"))
++	const base = await readFile(path.join(root, "workerd/motel.capnp"), "utf8")
++	const config = base
++		.replace('embed "../dist/workerd/motel.mjs"', 'embed "motel.mjs"')
++		.replace('path = "./web/dist"', `path = ${JSON.stringify(path.join(root, "web/dist"))}`)
++		.replace('path = "./.local/workerd-data"', `path = ${JSON.stringify(path.join(directory, "data"))}`)
++		.replace("127.0.0.1:27687", `127.0.0.1:${port}`)
++		.replace(
++			'(name = "ASSETS", service = "assets")',
++			'(name = "ASSETS", service = "assets"), (name = "MOTEL_OTEL_RETENTION_INTERVAL_SECONDS", text = "1")',
++		)
++	await writeFile(path.join(directory, "config.capnp"), config)
++	const start = () =>
++		Bun.spawn([path.join(root, "node_modules/.bin/workerd"), "serve", path.join(directory, "config.capnp"), "--experimental"], {
++			cwd: root,
++			stdout: Bun.file(path.join(directory, "server.log")),
++			stderr: Bun.file(path.join(directory, "server.log")),
++		})
++	let server = start()
++	const waitFor = async (predicate: () => Promise<boolean>) => {
++		for (let i = 0; i < 150; i++) {
++			if (server.exitCode !== null) throw new Error(await readFile(path.join(directory, "server.log"), "utf8"))
++			if (await predicate().catch(() => false)) return
++			await Bun.sleep(100)
++		}
++		throw new Error("Collector condition timed out\n" + (await readFile(path.join(directory, "server.log"), "utf8")))
++	}
++	const post = async (route: string, value: unknown) => {
++		const response = await fetch(origin + route, {
++			method: "POST",
++			headers: { "content-type": "application/json" },
++			body: JSON.stringify(value),
++		})
++		expect(response.status).toBe(200)
++		return response.json()
++	}
++	const trace = "0123456789abcdef0123456789abcdef"
++	const oldTrace = "fedcba9876543210fedcba9876543210"
++	const span = "0123456789abcdef"
++	const resource = { attributes: [{ key: "service.name", value: { stringValue: "workerd-test" } }] }
++	const spans = (traceId: string, at: number) => ({
++		resourceSpans: [
++			{
++				resource,
++				scopeSpans: [
++					{
++						spans: [
++							{
++								traceId,
++								spanId: span,
++								name: "persisted operation",
++								startTimeUnixNano: String(BigInt(at - 1) * 1000000n),
++								endTimeUnixNano: String(BigInt(at) * 1000000n),
++								attributes: [{ key: "runtime", value: { stringValue: "workerd" } }],
++							},
++						],
++					},
++				],
++			},
++		],
++	})
++	try {
++		await waitFor(async () => (await fetch(origin + "/api/health")).ok)
++		expect(await post("/v1/traces", spans(trace, Date.now()))).toEqual({ insertedSpans: 1 })
++		expect(
++			await post("/v1/logs", {
++				resourceLogs: [
++					{
++						resource,
++						scopeLogs: [
++							{
++								logRecords: [
++									{
++										timeUnixNano: String(BigInt(Date.now()) * 1000000n),
++										severityText: "INFO",
++										body: { stringValue: "durable log" },
++										traceId: trace,
++										spanId: span,
++									},
++								],
++							},
++						],
++					},
++				],
++			}),
++		).toEqual({ insertedLogs: 1 })
++		expect(await (await fetch(origin + "/api/spans/search?attr.runtime=workerd")).json()).toMatchObject({
++			data: [{ span: { spanId: span, operationName: "persisted operation" } }],
++		})
++		expect(await (await fetch(origin + "/api/logs/search?service=workerd-test&body=durable")).json()).toMatchObject({
++			data: [{ body: "durable log" }],
++		})
++		const schema = await (await fetch(origin + "/openapi.json")).json()
++		expect(schema).toHaveProperty("paths./v1/traces")
++		const malformed = await fetch(origin + "/v1/traces", {
++			method: "POST",
++			headers: { "content-type": "application/json" },
++			body: '{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":42}]}]}]}',
++		})
++		expect(malformed.ok).toBe(false)
++		// Include a six-day trace to prove the seven-day query policy survives the port.
++		const sixDays = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
++		await post("/v1/traces", spans(sixDays, Date.now() - 6 * 86400000))
++		expect(await (await fetch(origin + "/api/traces?service=workerd-test&lookback=7d")).json()).toMatchObject({ meta: { returned: 2 } })
++		await post("/v1/traces", spans(oldTrace, Date.now() - 8 * 86400000))
++		await waitFor(async () => (await fetch(origin + "/api/traces/" + oldTrace)).status === 404)
++		// Acknowledged writes must survive SIGKILL, not only graceful shutdown.
++		server.kill(9)
++		await server.exited
++		server = start()
++		await waitFor(async () => (await fetch(origin + "/api/health")).ok)
++		expect(await (await fetch(origin + "/api/traces/" + trace)).json()).toMatchObject({
++			data: { traceId: trace, rootOperationName: "persisted operation", spanCount: 1 },
++		})
++		expect(await (await fetch(origin + "/api/logs/search?service=workerd-test&body=durable")).json()).toMatchObject({
++			data: [{ body: "durable log", traceId: trace }],
++		})
++	} finally {
++		server.kill()
++		await server.exited
++		await rm(directory, { recursive: true, force: true })
++	}
++}, 30000)
+diff --git a/src/workerd.ts b/src/workerd.ts
+new file mode 100644
+index 0000000..a3fa047
+--- /dev/null
++++ b/src/workerd.ts
+@@ -0,0 +1,117 @@
++import type { DurableObjectState } from "@cloudflare/workers-types"
++import { Effect, Layer, Schema } from "effect"
++import { HttpRouter, HttpServer } from "effect/unstable/http"
++import { config } from "./config.js"
++import { motelApi } from "./httpServer.js"
++import { AsyncIngest } from "./services/AsyncIngest.js"
++import { IngestError } from "./services/ingestRpc.js"
++import { makeTelemetryStoreEffect, TelemetryStoreReadonly, type TelemetryStore } from "./services/TelemetryStore.js"
++import { workerdDatabase } from "./services/TelemetryStoreWorkerd.js"
++import { TraceExport, LogExport } from "./otlpSchema.js"
++import documents from "motel:documents"
++import pkg from "../package.json" with { type: "json" }
++
++interface Env {
++	readonly STORE: { getByName(name: string): { fetch(request: Request): Promise<Response> } }
++	readonly ASSETS: { fetch(request: Request): Promise<Response> }
++}
++
++const health = () => ({
++	ok: true,
++	service: "motel-local-server",
++	databasePath: config.otel.databasePath,
++	pid: 0,
++	url: config.otel.baseUrl,
++	workdir: "/",
++	startedAt: new Date().toISOString(),
++	version: pkg.version,
++})
++
++/** One durable SQLite owner for OTLP ingestion, queries and bounded alarm maintenance. */
++export class MotelCollector {
++	private readonly state: DurableObjectState
++	private readonly store: Promise<TelemetryStore["Service"]>
++
++	constructor(state: DurableObjectState) {
++		this.state = state
++		// The actor owns one connection and bootstrap. No native handle or detached fiber
++		// escapes this scoped construction; durable alarms own subsequent maintenance.
++		this.store = state.blockConcurrencyWhile(() =>
++			Effect.runPromise(Effect.scoped(makeTelemetryStoreEffect(workerdDatabase(state.storage), { readonly: false, runRetention: false }))),
++		)
++	}
++
++	/** Serve through the same typed HTTP routes as the native collector. */
++	async fetch(request: Request): Promise<Response> {
++		const store = await this.store
++		if ((await this.state.storage.getAlarm()) === null) {
++			await this.state.storage.setAlarm(Date.now() + config.otel.retentionIntervalSeconds * 1000)
++		}
++		const ingest = Layer.succeed(AsyncIngest, {
++			ingestTraces: ({ payload }) =>
++				Schema.decodeUnknownEffect(TraceExport)(payload).pipe(
++					Effect.mapError(() => new IngestError({ message: "Invalid trace payload" })),
++					Effect.flatMap((parsed) =>
++						store.ingestTraces(parsed).pipe(Effect.mapError(() => new IngestError({ message: "Trace storage failed" }))),
++					),
++				),
++			ingestLogs: ({ payload }) =>
++				Schema.decodeUnknownEffect(LogExport)(payload).pipe(
++					Effect.mapError(() => new IngestError({ message: "Invalid log payload" })),
++					Effect.flatMap((parsed) =>
++						store.ingestLogs(parsed).pipe(Effect.mapError(() => new IngestError({ message: "Log storage failed" }))),
++					),
++				),
++		})
++		const handler = HttpRouter.toWebHandler(
++			motelApi({ health, docs: documents }).pipe(
++				HttpRouter.provideRequest(ingest),
++				HttpRouter.provideRequest(Layer.succeed(TelemetryStoreReadonly, store)),
++				Layer.provide(HttpServer.layerServices),
++			),
++			{ disableLogger: true },
++		)
++		try {
++			return await handler.handler(request)
++		} finally {
++			await handler.dispose()
++		}
++	}
++
++	/** Repeat maintenance even when no ingest requests arrive. */
++	async alarm(): Promise<void> {
++		try {
++			await Effect.runPromise((await this.store).runRetentionNow)
++		} finally {
++			await this.state.storage.setAlarm(Date.now() + config.otel.retentionIntervalSeconds * 1000)
++		}
++	}
++}
++
++const contentTypes: Readonly<Record<string, string>> = {
++	js: "text/javascript",
++	css: "text/css",
++	html: "text/html",
++	svg: "image/svg+xml",
++	png: "image/png",
++	ico: "image/x-icon",
++}
++
++/** workerd entry point. Health bypasses SQLite; API requests share the single durable writer. */
++export default {
++	async fetch(request: Request, env: Env): Promise<Response> {
++		const url = new URL(request.url)
++		if (url.pathname === "/api/health") return Response.json(health())
++		if (/^\/(api|v1|trace)(\/|$)/.test(url.pathname) || ["/openapi.json", "/docs"].includes(url.pathname)) {
++			return env.STORE.getByName("collector").fetch(request)
++		}
++		let asset = await env.ASSETS.fetch(request)
++		if (asset.status === 404 || url.pathname === "/") {
++			url.pathname = "/index.html"
++			asset = await env.ASSETS.fetch(new Request(url, request))
++		}
++		const headers = new Headers(asset.headers)
++		headers.set("content-type", contentTypes[url.pathname.split(".").at(-1) ?? ""] ?? "application/octet-stream")
++		return new Response(asset.body, { status: asset.status, headers })
++	},
++}
+diff --git a/src/workerdAssets.d.ts b/src/workerdAssets.d.ts
+new file mode 100644
+index 0000000..8731e24
+--- /dev/null
++++ b/src/workerdAssets.d.ts
+@@ -0,0 +1,4 @@
++declare module "motel:documents" {
++	const documents: Readonly<Record<string, string>>
++	export default documents
++}
+diff --git a/workerd/Dockerfile b/workerd/Dockerfile
+new file mode 100644
+index 0000000..2664f94
+--- /dev/null
++++ b/workerd/Dockerfile
+@@ -0,0 +1,18 @@
++FROM oven/bun:1.3.11 AS build
++WORKDIR /app
++COPY package.json bun.lock ./
++COPY web/package.json ./web/package.json
++RUN bun install --frozen-lockfile
++COPY . .
++RUN bun run web:build && bun run workerd:build
++
++FROM gcr.io/distroless/cc-debian12:nonroot
++WORKDIR /app
++COPY --from=build /app/node_modules/workerd/bin/workerd /app/workerd
++COPY --from=build /app/dist/workerd /app/dist/workerd
++COPY --from=build /app/web/dist /app/web/dist
++COPY --from=build /app/workerd/motel.capnp /app/config/motel.capnp
++COPY --from=build --chown=65532:65532 /app/.local/workerd-data /app/.local/workerd-data
++VOLUME ["/app/.local/workerd-data"]
++EXPOSE 4318
++ENTRYPOINT ["/app/workerd", "serve", "/app/config/motel.capnp", "--experimental", "--socket-addr=http=0.0.0.0:4318"]
+diff --git a/workerd/README.md b/workerd/README.md
+new file mode 100644
+index 0000000..3b913f8
+--- /dev/null
++++ b/workerd/README.md
+@@ -0,0 +1,40 @@
++# Motel on workerd
++
++The collector can run without Bun or Node. The Bun CLI and TUI remain available.
++Both runtimes share the HTTP routes, SQLite schema, OTLP decoder, searches and
++retention logic. A single durable object owns the workerd SQLite connection.
++Durable alarms run bounded retention and historical FTS backfill while idle.
++
++Build and run from the repository root:
++
++```sh
++bun install --frozen-lockfile
++bun run web:build
++bun run workerd:build
++bun run workerd:serve
++```
++
++The example listens on `127.0.0.1:27687`. Its data is under
++`.local/workerd-data/`; retain that directory across restarts. API and OTLP paths
++match the native collector. The build uses Bun, but the running collector only
++needs workerd, `dist/workerd`, `web/dist`, and the configuration file.
++
++The workerd version is pinned to Executor's existing runtime. Integrators should
++copy this worker module into their workerd configuration and share that binary.
++The worker needs a SQLite-enabled `MotelCollector` namespace named `STORE`, a
++read-only disk service named `ASSETS`, and persistent local disk storage.
++Settings use the same `MOTEL_OTEL_*` names, supplied as text bindings. Health uses
++PID 0 because a worker does not own an operating-system process.
++
++`bun run workerd:test` runs the built worker as a real process. It verifies HTTP
++trace/log ingestion, searches, seven-day retrieval, alarm retention, malformed
++payload refusal, and retained data after SIGKILL. Run `bun run workerd:build`
++after source changes before this test.
++
++Motel telemetry is disposable. This runtime starts a fresh durable store and does
++not import the old native collector file. Keep the workerd directory if telemetry
++should survive restarts; it can also be discarded independently of product data.
++
++When embedded in Executor, give Motel its own disk service and directory. It must
++not share the product database, migration journal, backup, or readiness gate.
++Sharing the workerd executable does not mean sharing a datastore.
+diff --git a/workerd/motel.capnp b/workerd/motel.capnp
+new file mode 100644
+index 0000000..b92f047
+--- /dev/null
++++ b/workerd/motel.capnp
+@@ -0,0 +1,19 @@
++using Workerd = import "/workerd/workerd.capnp";
++const config :Workerd.Config = (
++  services = [
++    (name = "motel", worker = (
++      modules = [(name = "motel.mjs", esModule = embed "../dist/workerd/motel.mjs")],
++      compatibilityDate = "2026-09-01",
++      compatibilityFlags = ["nodejs_compat"],
++      bindings = [
++        (name = "STORE", durableObjectNamespace = "MotelCollector"),
++        (name = "ASSETS", service = "assets")
++      ],
++      durableObjectNamespaces = [(className = "MotelCollector", uniqueKey = "motel", enableSql = true)],
++      durableObjectStorage = (localDisk = "data")
++    )),
++    (name = "assets", disk = (path = "./web/dist")),
++    (name = "data", disk = (path = "./.local/workerd-data", writable = true))
++  ],
++  sockets = [(name = "http", address = "127.0.0.1:27687", http = (), service = "motel")]
++);

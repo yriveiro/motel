@@ -1,0 +1,312 @@
+diff --git a/.github/workflows/publish.yml b/.github/workflows/publish.yml
+deleted file mode 100644
+index 4392d49..0000000
+--- a/.github/workflows/publish.yml
++++ /dev/null
+@@ -1,55 +0,0 @@
+-name: Publish to npm
+-
+-on:
+-  push:
+-    tags:
+-      - "v*"
+-
+-permissions:
+-  contents: write
+-  id-token: write # required for npm Trusted Publishing (OIDC)
+-
+-jobs:
+-  publish:
+-    runs-on: ubuntu-latest
+-    steps:
+-      - uses: actions/checkout@v7
+-
+-      - uses: oven-sh/setup-bun@v2
+-        with:
+-          bun-version: latest
+-
+-      # npm Trusted Publishing requires npm >= 11.5.1 and Node >= 22.14.
+-      - uses: actions/setup-node@v6
+-        with:
+-          node-version: "24"
+-          registry-url: "https://registry.npmjs.org"
+-
+-      - name: Install deps
+-        run: bun install --frozen-lockfile
+-
+-      - name: Typecheck
+-        run: bun run typecheck
+-
+-      - name: Test
+-        run: bun run test
+-
+-      - name: Build web UI
+-        run: bun run web:build
+-
+-      - name: Validate package
+-        run: bun run release:validate
+-
+-      # The first package version is created by an attended npm publish. Once
+-      # it exists, npm's trusted-publisher configuration authorizes this repo.
+-      - name: Confirm owned package exists
+-        run: npm view motel version --registry=https://registry.npmjs.org/ > /dev/null
+-
+-      - name: Publish (OIDC, no token)
+-        run: npm publish --provenance --access public
+-
+-      - name: Create GitHub release
+-        if: github.ref_type == 'tag'
+-        env:
+-          GH_TOKEN: ${{ github.token }}
+-        run: gh release create "${GITHUB_REF_NAME}" --generate-notes --latest
+diff --git a/AGENTS.md b/AGENTS.md
+index 715c72a..57c9c34 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -33,14 +33,14 @@
+ 
+ ## Release Strategy
+ - npm package: `motel`
+-- The package is created by an attended first publish; GitHub Actions OIDC publishing is enabled only after that setup.
++- Releases are run from an attended local session with Tegami; GitHub Actions only validates pull requests.
+ - Tags are versioned as `vX.Y.Z` (`git tag --sort=-version:refname` shows `v0.2.4`, `v0.2.3`, ...)
+-- Publishing is handled by GitHub Actions in `.github/workflows/publish.yml`, not by local manual `npm publish`
+-- The publish workflow triggers only on `git push` of tags matching `v*`.
+-- The workflow runs `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run web:build`, and `bun run release:validate` before `npm publish --provenance`.
+-- Before tagging a release, make sure the committed `package.json` version matches the intended git tag exactly
+-- Preferred release flow: complete the attended first package creation and npm trusted-publisher setup, then update `package.json` version, commit the release changes, create tag `v<package.json version>`, push the commit and tag, then verify the GitHub Actions publish and npm dist-tags
+-- Do not create or push release tags from a dirty worktree with unrelated uncommitted changes; ask before including unrelated edits in a release
++- Add user-facing release notes under `.tegami/` and commit them with the implementation they describe.
++- `bun run version:packages` consumes pending entries, updates the package version and changelog, writes the publish lock, and opens or updates `tegami/version-packages` against `dev`.
++- After the version pull request is merged, run `bun run release` from a clean, current `dev` branch with npm and GitHub CLI authentication.
++- The release command runs typechecks, Effect diagnostics, tests, and package validation before Tegami publishes npm, pushes the matching `v<version>` tag, and creates the GitHub Release.
++- See `docs/release.md` for the attended release and verification procedure.
++- Publishing does not install or restart the machine-global Motel service; that cutover is a separate operation.
+ 
+ ## Effect LSP
+ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugins` entry. Editors that pick up the TypeScript workspace plugin (Zed, VSCode, Cursor, NVim via vtsls) will surface Effect-specific diagnostics, quick fixes, and refactors inline. In Zed this requires selecting the workspace TypeScript version — it does so automatically when `node_modules/typescript` is present.
+diff --git a/bun.lock b/bun.lock
+index 2669fe1..efa8742 100644
+--- a/bun.lock
++++ b/bun.lock
+@@ -27,6 +27,7 @@
+         "@effect/language-service": "0.87.1",
+         "@types/bun": "^1.3.14",
+         "@types/react": "^19.2.17",
++        "tegami": "1.2.6",
+         "typescript": "^6.0.3",
+       },
+     },
+@@ -59,6 +60,10 @@
+     "ws": "8.21.0",
+   },
+   "packages": {
++    "@clack/core": ["@clack/core@1.4.3", "", { "dependencies": { "fast-wrap-ansi": "^0.2.0", "sisteransi": "^1.0.5" } }, "sha512-/kr3UWNtdJfxZtPgDqUOmG2pvwlmcLGheex5yiZKdwbzZJxhV+HMNR9QNmyY5cGwTNV6LrR7Jtp+KjhUAP1qBQ=="],
++
++    "@clack/prompts": ["@clack/prompts@1.7.0", "", { "dependencies": { "@clack/core": "1.4.3", "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^1.0.5" } }, "sha512-y7/yvZ2TPAnR9+jnc00klvNNLkJiXFFrQA/hlLCcxA9a2A4zQIOimyFQ9XfwYKiGD1fb5GY8vbKIIgO8d5Tb2A=="],
++
+     "@effect/atom-react": ["@effect/atom-react@4.0.0-beta.101", "", { "peerDependencies": { "effect": "^4.0.0-beta.101", "react": "^19.2.4", "scheduler": "*" } }, "sha512-Sjp0K4Yw+xvDtfjuk2n5BCCX2NMEejlRocZEwQ4mdVd82pqI9dtO1QD2fdUzFEZQeBwcEuj8ZCBYbIegj7OLQw=="],
+ 
+     "@effect/language-service": ["@effect/language-service@0.87.1", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-kcljlJmEgqg5mFAM6UShJYJjMqJb3TbHHxrK8Qoubvwugc0aVWpRkbdgQvK5b17puOt3BKXXKOmcV+oQt0oQqQ=="],
+@@ -203,6 +208,8 @@
+ 
+     "@protobufjs/utf8": ["@protobufjs/utf8@1.1.1", "", {}, "sha512-oOAWABowe8EAbMyWKM0tYDKi8Yaox52D+HWZhAIJqQXbqe0xI/GV7FhLWqlEKreMkfDjshR5FKgi3mnle0h6Eg=="],
+ 
++    "@rainbowatcher/toml-edit-js": ["@rainbowatcher/toml-edit-js@0.6.5", "", {}, "sha512-EdALJyTDcp2yOxeVw1OJevOF7NZrlWAbVEnOnQBV7YqycVCI0OcpDy6oLUa8vqSvv2F1RmXW7kz1kgYv2A5h/w=="],
++
+     "@rolldown/binding-android-arm64": ["@rolldown/binding-android-arm64@1.1.3", "", { "os": "android", "cpu": "arm64" }, "sha512-DT6Z3PhvioeHMvxo+xHc3KtqggrI7CCTXCmC2h/5zUlp5jVitv7XEy+9q5/7v8IolhlioawpMo8Kg0EEBy7J0g=="],
+ 
+     "@rolldown/binding-darwin-arm64": ["@rolldown/binding-darwin-arm64@1.1.3", "", { "os": "darwin", "cpu": "arm64" }, "sha512-0NwgwsjM7LrsuVnXMK3koTpagBNOhloc/BNjKqZjv4V5zI5r13qx69uVhRx+o5Z0yy4Hzq+lpy7TAgUG/ocvrw=="],
+@@ -325,6 +332,12 @@
+ 
+     "fast-check": ["fast-check@4.9.0", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-7ms6T7SybUev/PQITciI0yLM2pOSFy5zpG8Ty7tQofcVaQUvrMXp6CBwqF6fThLCLOrfBtuHAtwq6Yu4XPCllg=="],
+ 
++    "fast-string-truncated-width": ["fast-string-truncated-width@3.0.3", "", {}, "sha512-0jjjIEL6+0jag3l2XWWizO64/aZVtpiGE3t0Zgqxv0DPuxiMjvB3M24fCyhZUO4KomJQPj3LTSUnDP3GpdwC0g=="],
++
++    "fast-string-width": ["fast-string-width@3.0.2", "", { "dependencies": { "fast-string-truncated-width": "^3.0.2" } }, "sha512-gX8LrtNEI5hq8DVUfRQMbr5lpaS4nMIWV+7XEbXk2b8kiQIizgnlr12B4dA3ZEx3308ze0O4Q1R+cHts8kyUJg=="],
++
++    "fast-wrap-ansi": ["fast-wrap-ansi@0.2.2", "", { "dependencies": { "fast-string-width": "^3.0.2" } }, "sha512-7F2Fl+TjRSenLqlU3UjSH0iyqopqoZIu7eZVpEirP2g1GtWa2G/ecEmBdgz31+Mxr+ELclgg6sokpSFIQiZ02Q=="],
++
+     "fdir": ["fdir@6.5.0", "", { "peerDependencies": { "picomatch": "^3 || ^4" }, "optionalPeers": ["picomatch"] }, "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg=="],
+ 
+     "find-my-way-ts": ["find-my-way-ts@0.1.6", "", {}, "sha512-a85L9ZoXtNAey3Y6Z+eBWW658kO/MwR7zIafkIUPUMf3isZG0NCs2pjW2wtjxAKuJPxMAsHUIP4ZPGv0o5gyTA=="],
+@@ -425,10 +438,14 @@
+ 
+     "scheduler": ["scheduler@0.27.0", "", {}, "sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q=="],
+ 
++    "semver": ["semver@7.8.5", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=="],
++
+     "set-cookie-parser": ["set-cookie-parser@2.7.2", "", {}, "sha512-oeM1lpU/UvhTxw+g3cIfxXHyJRc/uidd3yK1P242gzHds0udQBYzs3y8j4gCCW+ZJ7ad0yctld8RYO+bdurlvw=="],
+ 
+     "shell-quote": ["shell-quote@1.9.0", "", {}, "sha512-Iov+JwFv/2HcTpcwNMKd8+IWNb8tboQJNQTkAY/LLVK7gGH9jy+LGkVqPxfekHl+yMmiqXszdGWXgkfml7hjqA=="],
+ 
++    "sisteransi": ["sisteransi@1.0.5", "", {}, "sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg=="],
++
+     "source-map-js": ["source-map-js@1.2.1", "", {}, "sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA=="],
+ 
+     "string-width": ["string-width@7.2.0", "", { "dependencies": { "emoji-regex": "^10.3.0", "get-east-asian-width": "^1.0.0", "strip-ansi": "^7.1.0" } }, "sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ=="],
+@@ -439,6 +456,10 @@
+ 
+     "tapable": ["tapable@2.3.3", "", {}, "sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A=="],
+ 
++    "tegami": ["tegami@1.2.6", "", { "dependencies": { "@clack/prompts": "^1.7.0", "@rainbowatcher/toml-edit-js": "^0.6.5", "semver": "^7.8.5", "tinyexec": "^1.2.4", "tinyglobby": "^0.2.17", "yaml": "^2.9.0" } }, "sha512-gYwPJrEwb/C3TJVV5CZjg3L556hdkfQTxsH3Vj7byNv3wSZ5e5Y9pY9AW797wCe7e547FotvbgbnGUvqxQYT3Q=="],
++
++    "tinyexec": ["tinyexec@1.2.4", "", {}, "sha512-SHf/r48b7vOrjve9PxJo3MN5v5yuyjHvdUcrQffT3WXMUfnGmHDVbC4k3sHJaJTgZCwpUplIaAo5ANtMyp3YHg=="],
++
+     "tinyglobby": ["tinyglobby@0.2.17", "", { "dependencies": { "fdir": "^6.5.0", "picomatch": "^4.0.4" } }, "sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g=="],
+ 
+     "toml": ["toml@4.3.0", "", {}, "sha512-lVb8X9BsPVuH0M4BKeS91tXAmJvCjQ5UIyAbQFaxkKGyUFK2RPkhwaFSQH8vbpl1d23eu/IBH+dwVMHWaq9A5A=="],
+diff --git a/docs/release.md b/docs/release.md
+new file mode 100644
+index 0000000..cd63fd7
+--- /dev/null
++++ b/docs/release.md
+@@ -0,0 +1,61 @@
++# Releasing Motel
++
++Motel uses Tegami for changelogs, versioning, npm publication, Git tags, and GitHub Releases. Releases
++are run from an attended local session; GitHub Actions only validates pull requests.
++
++## Queue a change
++
++Run `bun run tegami` to create a file under `.tegami/`, or write one directly:
++
++```md
++---
++packages:
++  "motel": minor
++---
++
++## Describe the change
++
++Describe the user-visible result.
++```
++
++Commit the changelog entry with the implementation that it describes.
++
++## Prepare a version pull request
++
++Start from a clean, current `dev` branch with GitHub CLI authentication:
++
++```sh
++bun install --frozen-lockfile
++GH_TOKEN="$(gh auth token)" bun run version:packages
++```
++
++Tegami consumes the pending changelog entries, updates `package.json` and `CHANGELOG.md`, writes its
++publish lock, pushes `tegami/version-packages`, and opens or updates a pull request against `dev`.
++Review and merge that pull request before publishing.
++
++## Publish
++
++From the clean, current merged `dev` branch, authenticate npm interactively if needed, then run:
++
++```sh
++npm whoami
++GH_TOKEN="$(gh auth token)" bun run release
++```
++
++`bun run release` runs the complete release checks before Tegami publishes the package through Bun,
++creates and pushes the `v<version>` Git tag, and creates the matching GitHub Release. For the first
++owned release, confirm npm creates `motel` as a public package.
++
++Verify the result:
++
++```sh
++npm view motel version
++npm view motel dist-tags --json
++gh release view "v$(bun -e 'console.log(require("./package.json").version)')"
++```
++
++Do not publish from a dirty worktree or rerun a partially completed release without first checking
++the npm version, Git tag, GitHub Release, and Tegami publish status.
++
++Publishing does not install or restart the machine-global Motel service. The maintained checkout and
++LaunchAgent cutover are separate, explicitly attended operations.
+diff --git a/package.json b/package.json
+index 20b2569..2a3092f 100644
+--- a/package.json
++++ b/package.json
+@@ -81,6 +81,10 @@
+     "bench:ingest-logs": "bun run scripts/bench-ingest-logs.ts",
+     "bench:ingest-traces": "bun run scripts/bench-ingest-traces.ts",
+     "bench:search-spans": "bun run scripts/bench-search-spans.ts",
++    "tegami": "bun scripts/tegami.mts",
++    "version:packages": "bun run tegami version",
++    "release:check": "bun run typecheck && bun run web:typecheck && bunx effect-language-service diagnostics --project tsconfig.json --format text && bun run test && bun run release:validate",
++    "release": "bun run release:check && bun run tegami publish",
+     "release:validate": "bun run scripts/validate-release.ts",
+     "typecheck": "tsc --noEmit",
+     "web:typecheck": "tsc --noEmit -p web/tsconfig.json",
+@@ -90,6 +94,7 @@
+     "@effect/language-service": "0.87.1",
+     "@types/bun": "^1.3.14",
+     "@types/react": "^19.2.17",
++    "tegami": "1.2.6",
+     "typescript": "^6.0.3"
+   },
+   "dependencies": {
+diff --git a/scripts/tegami.mts b/scripts/tegami.mts
+new file mode 100644
+index 0000000..1b52507
+--- /dev/null
++++ b/scripts/tegami.mts
+@@ -0,0 +1,58 @@
++import { tegami, type TegamiPlugin } from "tegami";
++import { runCli } from "tegami/cli";
++import { github } from "tegami/plugins/github";
++
++import rootPackage from "../package.json" with { type: "json" };
++
++const REPOSITORY = "yriveiro/motel";
++const PACKAGE_ID = "npm:motel";
++
++const motelTag = (): TegamiPlugin => ({
++  name: "motel-tag",
++  enforce: "post",
++  initPublishPlan({ plan }) {
++    const pkg = this.graph.get(PACKAGE_ID);
++    const packagePlan = plan.packages.get(PACKAGE_ID);
++    if (!pkg?.version || !packagePlan) return;
++
++    packagePlan.git ??= {};
++    packagePlan.git.tag = `v${pkg.version}`;
++  },
++});
++
++if (rootPackage.name !== "motel") throw new Error("unexpected release package");
++
++const paper = tegami({
++  ignore: ["motel-web"],
++  npm: { client: "bun" },
++  packages: {
++    "motel": {},
++  },
++  plugins: [
++    github({
++      repo: REPOSITORY,
++      pushTags: true,
++      versionPr: {
++        branch: "tegami/version-packages",
++        base: "dev",
++        forceCreate: true,
++        create() {
++          const version = this.graph.get(PACKAGE_ID)?.version;
++          return {
++            title: version
++              ? `chore(release): prepare Motel ${version}`
++              : "chore(release): prepare Motel",
++          };
++        },
++      },
++      release: {
++        create({ tag }) {
++          return { title: tag };
++        },
++      },
++    }),
++    motelTag(),
++  ],
++});
++
++await runCli(paper);

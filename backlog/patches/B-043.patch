@@ -1,0 +1,961 @@
+diff --git a/src/daemon.test.ts b/src/daemon.test.ts
+index 02bafd2..6ca87f5 100644
+--- a/src/daemon.test.ts
++++ b/src/daemon.test.ts
+@@ -271,4 +271,45 @@ describe("daemon manager", () => {
+ 			else process.env.XDG_STATE_HOME = originalXdg
+ 		}
+ 	})
++	test("stop escalates to SIGKILL when the daemon ignores SIGTERM", async () => {
++		// A daemon frozen in synchronous SQLite work never handles SIGTERM.
++		// `motel reset` used to give up after 10s and leave the wedged pid
++		// holding the DB and the port.
++		const harness = makeHarness()
++		activeHarnesses.push(harness)
++		const registryRoot = path.join(harness.runtimeDir, "state")
++		const originalXdg = process.env.XDG_STATE_HOME
++		process.env.XDG_STATE_HOME = registryRoot
++		const registryInstancesDir = path.join(registryRoot, "motel", "instances")
++		fs.mkdirSync(registryInstancesDir, { recursive: true })
++
++		const child = Bun.spawn(["sh", "-c", "trap '' TERM; echo ready; while :; do sleep 1; done"], {
++			stdout: "pipe",
++			stderr: "ignore",
++		})
++		try {
++			// Don't signal before the trap is installed.
++			const reader = child.stdout.getReader()
++			await reader.read()
++			reader.releaseLock()
++
++			fs.writeFileSync(path.join(registryInstancesDir, `${child.pid}.json`), JSON.stringify({
++				pid: child.pid,
++				url: `http://127.0.0.1:${harness.port}`,
++				workdir: process.cwd(),
++				startedAt: new Date().toISOString(),
++				version: "0.0.0-test",
++				databasePath: harness.databasePath,
++			}), "utf8")
++
++			const status = await Effect.runPromise(harness.manager.stop)
++			expect(status.running).toBe(false)
++			await child.exited
++			expect(child.signalCode).toBe("SIGKILL")
++		} finally {
++			child.kill("SIGKILL")
++			if (originalXdg === undefined) delete process.env.XDG_STATE_HOME
++			else process.env.XDG_STATE_HOME = originalXdg
++		}
++	}, 30_000)
+ })
+diff --git a/src/daemon.ts b/src/daemon.ts
+index c3c0e4d..5578f47 100644
+--- a/src/daemon.ts
++++ b/src/daemon.ts
+@@ -8,6 +8,7 @@ import { isAlive, listAliveEntries, motelStateDir, MOTEL_SERVICE_ID, MOTEL_VERSI
+ const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")
+ const START_TIMEOUT_MS = 30_000
+ const STOP_TIMEOUT_MS = 10_000
++const KILL_TIMEOUT_MS = 5_000
+ const LOCK_TIMEOUT_MS = 10_000
+ const START_POLL_INTERVAL_MS = 25
+ const POLL_INTERVAL_MS = 150
+@@ -358,17 +359,33 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager
+ 			if (errno.code !== "ESRCH") throw error
+ 		}
+ 
+-		const deadline = Date.now() + STOP_TIMEOUT_MS
+-		while (Date.now() < deadline) {
+-			if (!isAlive(pid)) return
+-			const health = await fetchHealth()
+-			if (health && health.pid !== pid) return
+-			const registry = readRegistryEntry()
+-			if (!health && (!registry || registry.pid !== pid)) return
+-			await sleep(POLL_INTERVAL_MS)
++		const waitForExit = async (timeoutMs: number) => {
++			const deadline = Date.now() + timeoutMs
++			while (Date.now() < deadline) {
++				if (!isAlive(pid)) return true
++				const health = await fetchHealth()
++				if (health && health.pid !== pid) return true
++				const registry = readRegistryEntry()
++				if (!health && (!registry || registry.pid !== pid)) return true
++				await sleep(POLL_INTERVAL_MS)
++			}
++			return false
++		}
++
++		if (await waitForExit(STOP_TIMEOUT_MS)) return
++
++		// A daemon stuck in synchronous SQLite work never sees SIGTERM.
++		// Leaving it alive keeps the DB mmap'd and the port held, so
++		// `motel reset` / `restart` could never recover; SIGKILL instead.
++		try {
++			process.kill(pid, "SIGKILL")
++		} catch (error) {
++			const errno = error as NodeJS.ErrnoException
++			if (errno.code !== "ESRCH") throw error
+ 		}
++		if (await waitForExit(KILL_TIMEOUT_MS)) return
+ 
+-		throw new Error(`Timed out waiting for daemon ${pid} to stop.`)
++		throw new Error(`Timed out waiting for daemon ${pid} to stop (SIGTERM and SIGKILL sent).`)
+ 	}
+ 
+ 	const getStatus = async (timeoutMs: number = HEALTH_FAST_TIMEOUT_MS): Promise<DaemonStatus> => {
+@@ -563,10 +580,9 @@ export const stopManagedDaemon = Effect.suspend(() => createDaemonManager().stop
+  * daemon on a fresh file. Used by `motel reset` when the DB has grown
+  * past what retention can keep up with (or just to start clean).
+  *
+- * Sequence: stop the daemon → delete `telemetry.sqlite` + `-wal` +
+- * `-shm` → start a fresh daemon. If the stop step fails (commonly: the
+- * daemon is wedged and ignoring SIGTERM), bail without deleting; the
+- * user needs to SIGKILL the wedged pid manually, otherwise the surviving
++ * Sequence: stop the daemon (SIGTERM, then SIGKILL if it is wedged) →
++ * delete `telemetry.sqlite` + `-wal` + `-shm` → start a fresh daemon.
++ * If the stop step still fails, bail without deleting: the surviving
+  * process has the old DB mmap'd and a fresh start would race over the
+  * shared port.
+  */
+diff --git a/src/localServer.ts b/src/localServer.ts
+index 37afc16..068b9c6 100644
+--- a/src/localServer.ts
++++ b/src/localServer.ts
+@@ -14,7 +14,7 @@ import { MOTEL_SERVICE_ID, MOTEL_VERSION, removeRegistryEntry, writeRegistryEntr
+ import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
+ import { IngestError } from "./services/ingestRpc.js"
+ import { LogQueryService, LogQueryServiceLive } from "./services/LogQueryService.js"
+-import { TelemetryStore, TelemetryStoreLive, TelemetryStoreReadonlyLive } from "./services/TelemetryStore.js"
++import { TelemetryStore, TelemetryStoreDaemonLive, TelemetryStoreReadonlyLive } from "./services/TelemetryStore.js"
+ import { TraceQueryService, TraceQueryServiceLive } from "./services/TraceQueryService.js"
+ import type { LogItem, TraceItem, TraceSummaryItem } from "./domain.js"
+ import { lifecycleLabel } from "./ui/format.js"
+@@ -739,14 +739,14 @@ export const ServerLive = HttpRouter.serve(
+ 	// attributes off every ingest request that would have been written
+ 	// to the spans table as noise.
+ 	Layer.provide(HttpMiddleware.layerTracerDisabledForUrls(["/v1/traces", "/v1/logs"])),
+-	// AsyncIngest spawns the telemetry worker — keeps the main-thread
+-	// event loop free during heavy SQLite writes. Provided alongside
+-	// the writer TelemetryStore for ingest / maintenance. Query endpoints
+-	// resolve through readonly TraceQueryService / LogQueryService so
+-	// reads do not contend with the writer connection.
++	// AsyncIngest spawns the telemetry worker, which is the sole SQLite
++	// writer and owns retention — the main-thread event loop never runs
++	// heavy SQLite work. The daemon store here does schema setup only.
++	// Query endpoints resolve through readonly TraceQueryService /
++	// LogQueryService so reads do not contend with the writer connection.
+ 	Layer.provideMerge(AsyncIngestLive),
+ 	Layer.provideMerge(QueryServicesLive),
+-	Layer.provideMerge(TelemetryStoreLive),
++	Layer.provideMerge(TelemetryStoreDaemonLive),
+ 	Layer.provideMerge(BunHttpServer.layer({
+ 		port: config.otel.port,
+ 		hostname: config.otel.host,
+diff --git a/src/retention.test.ts b/src/retention.test.ts
+new file mode 100644
+index 0000000..e9a00a5
+--- /dev/null
++++ b/src/retention.test.ts
+@@ -0,0 +1,142 @@
++import { Database } from "bun:sqlite"
++import { afterAll, beforeAll, describe, expect, it } from "bun:test"
++import { mkdtempSync, rmSync } from "node:fs"
++import { tmpdir } from "node:os"
++import { join } from "node:path"
++import { Effect, ManagedRuntime } from "effect"
++import { config } from "./config.js"
++import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
++
++type StoreModule = Awaited<typeof import("./services/TelemetryStore.ts")>
++
++const HOUR_MS = 60 * 60 * 1000
++
++const tracePayload = (traceId: string, endedAtMs: number, opts?: { spans?: number; padBytes?: number }): OtlpTraceExportRequest => {
++	const spans = opts?.spans ?? 2
++	const pad = "x".repeat(opts?.padBytes ?? 0)
++	const toNanos = (ms: number) => String(BigInt(ms) * 1_000_000n)
++	return {
++		resourceSpans: [{
++			resource: { attributes: [{ key: "service.name", value: { stringValue: "retention-test" } }] },
++			scopeSpans: [{
++				scope: { name: "test" },
++				spans: Array.from({ length: spans }, (_, i) => ({
++					traceId,
++					spanId: `${traceId}-span-${i}`,
++					parentSpanId: i === 0 ? undefined : `${traceId}-span-0`,
++					name: `op-${i}`,
++					kind: 1,
++					startTimeUnixNano: toNanos(endedAtMs - 1000),
++					endTimeUnixNano: toNanos(endedAtMs),
++					attributes: [{ key: "payload", value: { stringValue: pad } }],
++				})),
++			}],
++		}],
++	}
++}
++
++const logPayload = (traceId: string | null, timestampMs: number, body: string): OtlpLogExportRequest => ({
++	resourceLogs: [{
++		resource: { attributes: [{ key: "service.name", value: { stringValue: "retention-test" } }] },
++		scopeLogs: [{
++			scope: { name: "test" },
++			logRecords: [{
++				timeUnixNano: String(BigInt(timestampMs) * 1_000_000n),
++				severityText: "INFO",
++				body: { stringValue: body },
++				attributes: [{ key: "k", value: { stringValue: "v" } }],
++				...(traceId ? { traceId } : {}),
++			}],
++		}],
++	}],
++})
++
++describe("retention pass", () => {
++	const tempDir = mkdtempSync(join(tmpdir(), "motel-retention-"))
++	const dbPath = join(tempDir, "telemetry.sqlite")
++	let mod: StoreModule
++	let runtime: ManagedRuntime.ManagedRuntime<InstanceType<StoreModule["TelemetryStore"]>, never>
++
++	const run = <A, E>(f: (store: StoreModule["TelemetryStore"]["Service"]) => Effect.Effect<A, E>) =>
++		runtime.runPromise(Effect.flatMap(mod.TelemetryStore.asEffect(), f))
++
++	const count = (sql: string, ...args: ReadonlyArray<string | number>) => {
++		const db = new Database(dbPath, { readonly: true })
++		try {
++			return (db.query(sql).get(...args) as { c: number }).c
++		} finally {
++			db.close()
++		}
++	}
++
++	// `config` is evaluated once per process and shared by every test file,
++	// so env vars set here would be ignored; patch the live object instead.
++	const otel = config.otel as { databasePath: string; retentionHours: number; maxDbSizeMb: number }
++	const original = { databasePath: otel.databasePath, retentionHours: otel.retentionHours, maxDbSizeMb: otel.maxDbSizeMb }
++
++	beforeAll(async () => {
++		Object.assign(otel, { databasePath: dbPath, retentionHours: 1, maxDbSizeMb: 1 })
++		mod = await import(`./services/TelemetryStore.ts?retention=${Date.now()}`)
++		runtime = ManagedRuntime.make(mod.makeTelemetryStoreLayer({ readonly: false, runRetention: false }))
++	})
++
++	afterAll(async () => {
++		await runtime.dispose()
++		Object.assign(otel, original)
++		rmSync(tempDir, { recursive: true, force: true })
++	})
++
++	it("evicts expired traces with every dependent row, and keeps fresh ones", async () => {
++		const now = Date.now()
++		await run((store) => store.ingestTraces(tracePayload("old-trace", now - 3 * HOUR_MS)))
++		await run((store) => store.ingestTraces(tracePayload("fresh-trace", now)))
++		await run((store) => store.ingestLogs(logPayload("old-trace", now - 3 * HOUR_MS, "old body")))
++		await run((store) => store.ingestLogs(logPayload("fresh-trace", now, "fresh body")))
++		await run((store) => store.ingestLogs(logPayload(null, now - 3 * HOUR_MS, "old orphan")))
++		await run((store) => store.ingestLogs(logPayload(null, now, "fresh orphan")))
++
++		expect(count(`SELECT COUNT(*) c FROM trace_summaries`)).toBe(2)
++		expect(count(`SELECT COUNT(*) c FROM logs`)).toBe(4)
++
++		await run((store) => store.runRetentionPass)
++
++		expect(count(`SELECT COUNT(*) c FROM trace_summaries WHERE trace_id = 'old-trace'`)).toBe(0)
++		expect(count(`SELECT COUNT(*) c FROM spans WHERE trace_id = 'old-trace'`)).toBe(0)
++		expect(count(`SELECT COUNT(*) c FROM span_attributes WHERE trace_id = 'old-trace'`)).toBe(0)
++		expect(count(`SELECT COUNT(*) c FROM span_operation_fts WHERE trace_id = 'old-trace'`)).toBe(0)
++		expect(count(`SELECT COUNT(*) c FROM logs WHERE trace_id = 'old-trace'`)).toBe(0)
++		expect(count(`SELECT COUNT(*) c FROM logs WHERE body = 'old orphan'`)).toBe(0)
++		// Nothing left dangling off deleted logs.
++		expect(count(`SELECT COUNT(*) c FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id)`)).toBe(0)
++		expect(count(`SELECT COUNT(*) c FROM log_body_fts WHERE body MATCH 'old'`)).toBe(0)
++
++		expect(count(`SELECT COUNT(*) c FROM trace_summaries WHERE trace_id = 'fresh-trace'`)).toBe(1)
++		expect(count(`SELECT COUNT(*) c FROM spans WHERE trace_id = 'fresh-trace'`)).toBe(2)
++		expect(count(`SELECT COUNT(*) c FROM logs`)).toBe(2)
++		expect(count(`SELECT COUNT(*) c FROM log_attributes`)).toBe(4)
++		expect(count(`SELECT COUNT(*) c FROM log_body_fts WHERE body MATCH 'fresh'`)).toBe(2)
++	})
++
++	it("evicts the oldest completed traces once data exceeds maxDbSizeMb", async () => {
++		const now = Date.now()
++		let ingested = 0
++		while (true) {
++			// Fresh traces, oldest first, so only the size cap can evict them.
++			await run((store) => store.ingestTraces(tracePayload(`big-${ingested}`, now - 1000 * (1000 - ingested), { spans: 4, padBytes: 4096 })))
++			ingested += 1
++			const stats = await run((store) => store.databaseStats)
++			if (stats.effectiveBytes > 1024 * 1024) break
++			if (ingested > 2000) throw new Error("database never crossed the 1MB cap")
++		}
++		const before = count(`SELECT COUNT(*) c FROM trace_summaries WHERE trace_id LIKE 'big-%'`)
++
++		await run((store) => store.runRetentionPass)
++
++		const after = count(`SELECT COUNT(*) c FROM trace_summaries WHERE trace_id LIKE 'big-%'`)
++		expect(after).toBeLessThan(before)
++		// Oldest goes first; the newest survives.
++		expect(count(`SELECT COUNT(*) c FROM trace_summaries WHERE trace_id = 'big-0'`)).toBe(0)
++		expect(count(`SELECT COUNT(*) c FROM trace_summaries WHERE trace_id = 'big-${ingested - 1}'`)).toBe(1)
++		expect(count(`SELECT COUNT(*) c FROM spans WHERE trace_id = 'big-0'`)).toBe(0)
++	})
++})
+diff --git a/src/services/AsyncIngest.test.ts b/src/services/AsyncIngest.test.ts
+new file mode 100644
+index 0000000..ed1457f
+--- /dev/null
++++ b/src/services/AsyncIngest.test.ts
+@@ -0,0 +1,118 @@
++import { describe, expect, test } from "bun:test"
++import { Cause, Effect, Exit, Fiber, Scope } from "effect"
++import { WorkerError, WorkerUnknownError } from "effect/unstable/workers/WorkerError"
++import { IngestError } from "./ingestRpc.ts"
++import { makeAsyncIngest, type IngestClient, type TransportError } from "./AsyncIngest.ts"
++
++const transportError = (message: string) =>
++	new WorkerError({ reason: new WorkerUnknownError({ message }) })
++
++const stubClient = (ingest: () => Effect.Effect<unknown, IngestError | TransportError>): IngestClient =>
++	({
++		ingestTraces: () => ingest(),
++		ingestLogs: () => ingest(),
++	}) as unknown as IngestClient
++
++const payload = { payload: {} } as never
++
++/** Run `f` inside a fresh scope that is closed afterwards. */
++const scoped = <A, E>(f: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(f))
++
++describe("AsyncIngest worker client", () => {
++	test("a failed build fails every concurrent caller as an error, then rebuilds on the next call", async () => {
++		let attempts = 0
++		const build: Effect.Effect<IngestClient, TransportError, Scope.Scope> = Effect.suspend(() => {
++			attempts += 1
++			return attempts === 1
++				? Effect.fail(transportError("worker died during spawn"))
++				: Effect.succeed(stubClient(() => Effect.succeed({ insertedSpans: 1 })))
++		})
++
++		await scoped(Effect.gen(function*() {
++			const { client } = yield* makeAsyncIngest(build)
++			const exits = yield* Effect.all(
++				Array.from({ length: 25 }, () => Effect.exit(client.ingestTraces(payload))),
++				{ concurrency: "unbounded" },
++			)
++			for (const exit of exits) {
++				expect(Exit.isFailure(exit)).toBe(true)
++				if (Exit.isFailure(exit)) {
++					// A typed failure, never a defect like "Not a valid effect: undefined".
++					expect(Cause.hasInterruptsOnly(exit.cause)).toBe(false)
++					expect(Cause.squash(exit.cause)).toBeInstanceOf(WorkerError)
++				}
++			}
++			expect(attempts).toBe(1)
++
++			const result = yield* client.ingestTraces(payload)
++			expect(result).toEqual({ insertedSpans: 1 })
++			expect(attempts).toBe(2)
++		}))
++	})
++
++	test("a caller interrupted mid-build does not poison the client for later callers", async () => {
++		let attempts = 0
++		const build: Effect.Effect<IngestClient, TransportError, Scope.Scope> = Effect.suspend(() => {
++			attempts += 1
++			return Effect.delay(Effect.succeed(stubClient(() => Effect.succeed({ insertedSpans: 1 }))), "50 millis")
++		})
++
++		await scoped(Effect.gen(function*() {
++			const { client } = yield* makeAsyncIngest(build)
++			const first = yield* Effect.forkChild(client.ingestTraces(payload))
++			yield* Effect.sleep("10 millis")
++			yield* Fiber.interrupt(first)
++
++			const result = yield* client.ingestTraces(payload)
++			expect(result).toEqual({ insertedSpans: 1 })
++			expect(attempts).toBe(1)
++		}))
++	})
++
++	test("transport errors retire the worker and close its scope; ingest errors do not", async () => {
++		let attempts = 0
++		let closed = 0
++		let nextFailure: IngestError | TransportError | null = null
++		const build: Effect.Effect<IngestClient, TransportError, Scope.Scope> = Effect.gen(function*() {
++			attempts += 1
++			yield* Effect.addFinalizer(() => Effect.sync(() => { closed += 1 }))
++			return stubClient(() => nextFailure ? Effect.fail(nextFailure) : Effect.succeed({ insertedSpans: 1 }))
++		})
++
++		await scoped(Effect.gen(function*() {
++			const { client } = yield* makeAsyncIngest(build)
++			expect(yield* client.ingestTraces(payload)).toEqual({ insertedSpans: 1 })
++			expect(attempts).toBe(1)
++
++			nextFailure = new IngestError({ message: "bad payload" })
++			const bad = yield* Effect.exit(client.ingestTraces(payload))
++			expect(Exit.isFailure(bad)).toBe(true)
++			expect(closed).toBe(0)
++			expect(attempts).toBe(1)
++
++			nextFailure = transportError("worker crashed")
++			const crashed = yield* Effect.exit(client.ingestTraces(payload))
++			expect(Exit.isFailure(crashed)).toBe(true)
++			expect(closed).toBe(1)
++
++			nextFailure = null
++			expect(yield* client.ingestTraces(payload)).toEqual({ insertedSpans: 1 })
++			expect(attempts).toBe(2)
++			expect(closed).toBe(1)
++		}))
++	})
++
++	test("warmup builds the worker without a request and never fails", async () => {
++		let attempts = 0
++		const build: Effect.Effect<IngestClient, TransportError, Scope.Scope> = Effect.suspend(() => {
++			attempts += 1
++			return Effect.fail(transportError("no worker today"))
++		})
++		await scoped(Effect.gen(function*() {
++			const { warmup } = yield* makeAsyncIngest(build)
++			yield* warmup
++			yield* Effect.sleep("10 millis")
++			expect(attempts).toBe(1)
++		}))
++	})
++})
+diff --git a/src/services/AsyncIngest.ts b/src/services/AsyncIngest.ts
+index 71d585c..e0e74c9 100644
+--- a/src/services/AsyncIngest.ts
++++ b/src/services/AsyncIngest.ts
+@@ -7,24 +7,25 @@
+  * returns the worker's result as an Effect. While the worker is
+  * serialising a big batch into SQLite, the main thread's event loop
+  * is FREE to answer /api/* queries — that's the whole point of the
+- * offload. Without this, /api/health and friends queued behind long
+- * ingests and reported p95 latencies of 3-5 seconds; after, they
+- * stay responsive regardless of ingest load.
++ * offload.
+  *
+- * The worker is spawned as a scope'd resource inside the layer. The
+- * protocol pool is sized at 1 because SQLite only supports a single
+- * writer at a time anyway — running N concurrent workers would just
+- * queue them on SQLite's lock. When the outer scope closes (server
+- * shutdown), `BunWorker.layer`'s finalizer sends a close message and
+- * terminates the worker if it doesn't exit gracefully in 5s.
++ * The worker is also the process's only SQLite writer, so it owns the
++ * retention loop (see TelemetryStoreWorkerLive). It is spawned in the
++ * background at layer build so retention starts without waiting for
++ * the first ingest request; /api/health never waits on it.
++ *
++ * The protocol pool is sized at 1 because SQLite only supports a single
++ * writer at a time. When the outer scope closes (server shutdown),
++ * `BunWorker.layer`'s finalizer sends a close message and terminates
++ * the worker if it doesn't exit gracefully in 5s.
+  */
+ 
+ import * as BunWorker from "@effect/platform-bun/BunWorker"
+-import { Context, Duration, Effect, Layer, Scope } from "effect"
++import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect"
+ import * as RpcClient from "effect/unstable/rpc/RpcClient"
+-import type { RpcClientError } from "effect/unstable/rpc/RpcClientError"
++import { RpcClientError } from "effect/unstable/rpc/RpcClientError"
+ import * as RpcSerialization from "effect/unstable/rpc/RpcSerialization"
+-import type { WorkerError } from "effect/unstable/workers/WorkerError"
++import { WorkerError } from "effect/unstable/workers/WorkerError"
+ import { IngestRpcs } from "./ingestRpc.ts"
+ 
+ // RpcClient.make always surfaces RpcClientError in addition to the
+@@ -32,10 +33,11 @@ import { IngestRpcs } from "./ingestRpc.ts"
+ // so the service shape has to mirror that. Without the explicit error
+ // type param, TS treats the declared and observed client types as
+ // unrelated structural mismatches.
+-export class AsyncIngest extends Context.Service<
+-	AsyncIngest,
+-	RpcClient.FromGroup<typeof IngestRpcs, RpcClientError | WorkerError>
+->()("@motel/AsyncIngest") {}
++export type IngestClient = RpcClient.FromGroup<typeof IngestRpcs, RpcClientError | WorkerError>
++
++export class AsyncIngest extends Context.Service<AsyncIngest, IngestClient>()("@motel/AsyncIngest") {}
++
++export type TransportError = RpcClientError | WorkerError
+ 
+ // Protocol: RpcClient.layerProtocolWorker manages a worker pool and
+ // speaks msgpack over structured-clone messages. `size: 1` matches
+@@ -47,30 +49,105 @@ const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
+ 	),
+ )
+ 
++const buildWorkerClient: Effect.Effect<IngestClient, TransportError, Scope.Scope> = Effect.gen(function*() {
++	const scope = yield* Scope.Scope
++	const protocolContext = yield* Layer.buildWithScope(WorkerProtocol, scope)
++	return yield* RpcClient.make(IngestRpcs).pipe(
++		Effect.provide(protocolContext),
++		Effect.provideService(Scope.Scope, scope),
++	)
++})
++
++export interface AsyncIngestHandle {
++	readonly client: IngestClient
++	/** Start building the worker client in the background. Never fails. */
++	readonly warmup: Effect.Effect<void>
++}
++
++/**
++ * Single-flight, self-healing worker client.
++ *
++ * Contract:
++ * - Exactly one worker build is in flight at a time; concurrent callers
++ *   wait on the same Deferred and each receive their own copy of the exit.
++ * - The build runs in a fiber forked into the layer scope, so a caller
++ *   that is interrupted mid-build (client aborts the POST) does not tear
++ *   the worker down for everyone else.
++ * - A failed build is never cached: its child scope is closed and the
++ *   next caller rebuilds.
++ * - Only transport errors (RpcClientError / WorkerError) retire the
++ *   current worker. IngestError from a bad payload and the ingest shed
++ *   timeout (an interrupt) leave it alone — retiring on those leaked one
++ *   live worker thread + SQLite connection per failed request.
++ * - Retiring closes the old worker's scope BEFORE a new one can be built,
++ *   so the process never holds more than one worker.
++ */
++export const makeAsyncIngest = (
++	build: Effect.Effect<IngestClient, TransportError, Scope.Scope>,
++): Effect.Effect<AsyncIngestHandle, never, Scope.Scope> =>
++	Effect.gen(function*() {
++		const parentScope = yield* Scope.Scope
++
++		interface Slot {
++			readonly scope: Scope.Closeable
++			readonly ready: Deferred.Deferred<IngestClient, TransportError>
++		}
++		let slot: Slot | undefined
++
++		const spawn: Effect.Effect<Slot> = Effect.gen(function*() {
++			const scope = yield* Scope.fork(parentScope)
++			const ready = yield* Deferred.make<IngestClient, TransportError>()
++			const next: Slot = { scope, ready }
++			slot = next
++			yield* build.pipe(
++				Scope.provide(scope),
++				Effect.exit,
++				Effect.flatMap((exit) =>
++					Effect.gen(function*() {
++						if (Exit.isFailure(exit)) {
++							if (slot === next) slot = undefined
++							yield* Scope.close(scope, exit)
++						}
++						yield* Deferred.done(ready, exit)
++					})
++				),
++				Effect.forkIn(parentScope),
++			)
++			return next
++		})
++
++		const acquire: Effect.Effect<Slot> = Effect.suspend(() => slot ? Effect.succeed(slot) : spawn)
++
++		const retire = (failed: Slot): Effect.Effect<void> =>
++			Effect.suspend(() => {
++				if (slot !== failed) return Effect.void
++				slot = undefined
++				return Scope.close(failed.scope, Exit.void)
++			})
++
++		const isTransportError = (error: unknown): boolean =>
++			error instanceof RpcClientError || error instanceof WorkerError
++
++		const call = <A, E>(f: (client: IngestClient) => Effect.Effect<A, E>): Effect.Effect<A, E | TransportError> =>
++			Effect.flatMap(acquire, (current) =>
++				Effect.flatMap(Deferred.await(current.ready), (client) =>
++					Effect.tapError(f(client), (error) => isTransportError(error) ? retire(current) : Effect.void)
++				)
++			)
++
++		const client = {
++			ingestTraces: (input, options) => call((c) => c.ingestTraces(input, options)),
++			ingestLogs: (input, options) => call((c) => c.ingestLogs(input, options)),
++		} as IngestClient
++
++		return { client, warmup: Effect.asVoid(acquire) }
++	})
++
+ export const AsyncIngestLive = Layer.effect(
+ 	AsyncIngest,
+ 	Effect.gen(function*() {
+-		const scope = yield* Scope.Scope
+-		// Keep daemon startup cheap: creating the RPC client here would eagerly
+-		// spawn the worker and make /api/health wait on the worker's SQLite
+-		// bootstrap. Cache a lazy initializer instead so the worker only starts
+-		// on the first ingest request, but is still shared thereafter.
+-		const [getClient, invalidateClient] = yield* Effect.cachedInvalidateWithTTL(Effect.gen(function*() {
+-			const protocolContext = yield* Layer.buildWithScope(WorkerProtocol, scope)
+-			return yield* RpcClient.make(IngestRpcs).pipe(
+-				Effect.provide(protocolContext),
+-				Effect.provideService(Scope.Scope, scope),
+-			)
+-		}), Duration.infinity)
+-		return {
+-			ingestTraces: (input, options) =>
+-				Effect.flatMap(getClient, (client) => client.ingestTraces(input, options)).pipe(
+-					Effect.onError(() => invalidateClient),
+-				),
+-			ingestLogs: (input, options) =>
+-				Effect.flatMap(getClient, (client) => client.ingestLogs(input, options)).pipe(
+-					Effect.onError(() => invalidateClient),
+-				),
+-		}
++		const handle = yield* makeAsyncIngest(buildWorkerClient)
++		yield* handle.warmup
++		return handle.client
+ 	}),
+ )
+diff --git a/src/services/TelemetryStore.ts b/src/services/TelemetryStore.ts
+index 571a150..4fd5862 100644
+--- a/src/services/TelemetryStore.ts
++++ b/src/services/TelemetryStore.ts
+@@ -1,7 +1,7 @@
+ import { Database } from "bun:sqlite"
+ import { mkdirSync, statSync } from "node:fs"
+ import { dirname } from "node:path"
+-import { Clock, Effect, Layer, Schedule, Context } from "effect"
++import { Clock, Context, Duration, Effect, Layer, Schedule } from "effect"
+ import { config } from "../config.js"
+ import type { AiCallDetail, AiCallSummary, FacetItem, LogItem, SpanItem, StatsItem, TraceItem, TraceSummaryItem, TraceSpanEvent, TraceSpanItem } from "../domain.js"
+ import { AI_ATTR_MAP, AI_FTS_KEYS, AI_TEXT_SEARCH_KEYS, truncatePreview } from "../domain.js"
+@@ -447,6 +447,8 @@ export class TelemetryStore extends Context.Service<
+ 		readonly getAiCall: (spanId: string) => Effect.Effect<AiCallDetail | null, Error>
+ 		readonly aiCallStats: (input: AiCallStatsSearch) => Effect.Effect<readonly StatsItem[], Error>
+ 		readonly databaseStats: Effect.Effect<DatabaseStats, Error>
++		/** One age + size-cap eviction pass. Never fails; the loop calls this every 60s. */
++		readonly runRetentionPass: Effect.Effect<void>
+ 	}
+ >()("motel/TelemetryStore") {}
+ 
+@@ -484,9 +486,9 @@ export interface DatabaseStats {
+  *   runtime errors — but readers don't call them.
+  *
+  * - `runRetention` — the tree the background cleanup loop (age + size cap
+- *   eviction, WAL checkpoint). Only one process should own this at a
+- *   time. Currently the main daemon (localServer) does; the ingest
+- *   worker and the TUI skip it.
++ *   eviction, WAL checkpoint). Only one writer per database may own
++ *   this, and never a thread that serves HTTP: in the daemon it is the
++ *   ingest worker; the daemon's main thread and the TUI skip it.
+  */
+ export interface TelemetryStoreOptions {
+ 	readonly readonly: boolean
+@@ -622,6 +624,8 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 					CREATE INDEX IF NOT EXISTS idx_trace_summaries_started_at ON trace_summaries(started_at_ms DESC, trace_id DESC);
+ 					CREATE INDEX IF NOT EXISTS idx_trace_summaries_service_started_at ON trace_summaries(service_name, started_at_ms DESC, trace_id DESC);
+ 					CREATE INDEX IF NOT EXISTS idx_trace_summaries_duration ON trace_summaries(duration_ms DESC);
++					-- Retention's age query; without it every pass is a full scan + sort.
++					CREATE INDEX IF NOT EXISTS idx_trace_summaries_completed_ended_at ON trace_summaries(ended_at_ms) WHERE active_span_count = 0;
+ 
+ 					CREATE TABLE IF NOT EXISTS span_attributes (
+ 						trace_id TEXT NOT NULL,
+@@ -989,118 +993,143 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 			})
+ 		})
+ 
+-		const cleanupExpired = Effect.fn("motel/TelemetryStore.cleanupExpired")(function* () {
+-			const now = yield* Clock.currentTimeMillis
++		// Orphan logs (no trace_id) evicted per pass. Bounded like traces so a
++		// pass never scans an unbounded backlog in one synchronous step.
++		const EVICT_MAX_ORPHAN_LOGS_PER_PASS = 20_000
++		const EVICT_BATCH_SIZE = 500
++		// Real timer between batches: the pass runs on the ingest worker's
++		// thread, and only a macrotask turn lets queued ingest RPCs run.
++		const EVICT_BATCH_PAUSE = Duration.millis(5)
++
++		const chunks = <T>(items: readonly T[], size: number): T[][] => {
++			const out: T[][] = []
++			for (let offset = 0; offset < items.length; offset += size) out.push(items.slice(offset, offset + size))
++			return out
++		}
+ 
+-			yield* Effect.sync(() => {
+-				// Same contract as reclaimSpace: this body must NEVER throw.
+-				// Effect.repeat stops on the first failure, and this loop is the
+-				// only thing standing between the database and unbounded growth —
+-				// a single SQLITE_BUSY here once killed retention silently and
+-				// let the DB grow to 25GB (25x the cap), which backed ingest up
+-				// by days and exhausted the machine's ephemeral ports with hung
+-				// OTLP connections. Log, skip the pass, retry in 60s.
++		// log_attributes and log_body_fts hang off logs.id. Deleting by id
++		// list keeps each batch bounded; the former `NOT EXISTS` sweep was a
++		// full scan of both tables on every pass.
++		const deleteLogRows = (logIds: readonly number[]) => {
++			for (const batch of chunks(logIds, EVICT_BATCH_SIZE)) {
++				const placeholders = batch.map(() => "?").join(",")
++				db.query(`DELETE FROM log_attributes WHERE log_id IN (${placeholders})`).run(...batch)
+ 				try {
+-				const cutoff = now - config.otel.retentionHours * 60 * 60 * 1000
+-
+-				// Evict at TRACE granularity so we never leave a trace half-gutted
+-				// (previous logic deleted oldest 20% of spans, which happily sliced
+-				// across traces and corrupted the summary rebuild). Running traces
+-				// are protected — only `active_span_count = 0` summaries are in
+-				// scope for eviction.
+-				const toEvict = new Set<string>()
+-
+-				// Time-based: completed traces whose last span ended before cutoff.
+-				// Oldest first and capped, so a large backlog (server restarted
+-				// after days down, or retention recovering from a wedge) drains
+-				// across passes instead of freezing one pass for its entirety.
+-				const timeExpired = db.query(
+-					`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ${EVICT_MAX_TRACES_PER_PASS}`,
+-				).all(cutoff) as readonly { trace_id: string }[]
+-				for (const row of timeExpired) toEvict.add(row.trace_id)
+-
+-				// Size-based: if actual data exceeds cap, drop oldest 20% of the
+-				// remaining completed traces. `(page_count - freelist_count)`
+-				// ignores freed-but-not-vacuumed pages so a large freelist doesn't
+-				// trigger a deletion death spiral.
+-				const pageCount = (db.query(`PRAGMA page_count`).get() as { page_count: number }).page_count
+-				const freePages = (db.query(`PRAGMA freelist_count`).get() as { freelist_count: number }).freelist_count
+-				const pageSize = (db.query(`PRAGMA page_size`).get() as { page_size: number }).page_size
+-				const dbSize = (pageCount - freePages) * pageSize
+-				if (dbSize > maxDbSizeBytes) {
+-					const completedCount = (db.query(
+-						`SELECT COUNT(*) AS c FROM trace_summaries WHERE active_span_count = 0`,
+-					).get() as { c: number }).c
+-					const traceCutCount = Math.max(1, Math.min(Math.floor(completedCount * 0.2), EVICT_MAX_TRACES_PER_PASS))
+-					const oldest = db.query(
+-						`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+-					).all(traceCutCount) as readonly { trace_id: string }[]
+-					// Set.add dedupes overlap with the time-expired batch above.
+-					for (const row of oldest) toEvict.add(row.trace_id)
++					db.query(`DELETE FROM log_body_fts WHERE log_id IN (${placeholders})`).run(...batch.map(String))
++				} catch {
++					// FTS table may not exist on old DBs.
+ 				}
++			}
++		}
++
++		// Wipes every row reachable from a batch of trace_ids. Batches stay
++		// under SQLite's default IN-placeholder limit (~999).
++		const evictTraceBatch = (batch: readonly string[]) => {
++			const placeholders = batch.map(() => "?").join(",")
++			const logIds = (db.query(`SELECT id FROM logs WHERE trace_id IN (${placeholders})`).all(...batch) as readonly { id: number }[]).map((row) => row.id)
++			db.query(`DELETE FROM span_attributes WHERE trace_id IN (${placeholders})`).run(...batch)
++			try {
++				db.query(`DELETE FROM span_operation_fts WHERE trace_id IN (${placeholders})`).run(...batch)
++			} catch {
++				// FTS table may not exist on old DBs.
++			}
++			db.query(`DELETE FROM spans WHERE trace_id IN (${placeholders})`).run(...batch)
++			db.query(`DELETE FROM logs WHERE trace_id IN (${placeholders})`).run(...batch)
++			db.query(`DELETE FROM trace_summaries WHERE trace_id IN (${placeholders})`).run(...batch)
++			deleteLogRows(logIds)
++		}
++
++		const evictOrphanLogs = (cutoff: number) => {
++			const logIds = (db.query(
++				`SELECT id FROM logs WHERE trace_id IS NULL AND timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ${EVICT_MAX_ORPHAN_LOGS_PER_PASS}`,
++			).all(cutoff) as readonly { id: number }[]).map((row) => row.id)
++			for (const batch of chunks(logIds, EVICT_BATCH_SIZE)) {
++				const placeholders = batch.map(() => "?").join(",")
++				db.query(`DELETE FROM logs WHERE id IN (${placeholders})`).run(...batch)
++			}
++			deleteLogRows(logIds)
++		}
++
++		// Selects the traces this pass will evict. Trace granularity so a trace
++		// is never left half-gutted; running traces (active_span_count > 0)
++		// are never in scope.
++		const selectTracesToEvict = (cutoff: number): string[] => {
++			const toEvict = new Set<string>()
++
++			// Age-based, oldest first and capped so a backlog drains across
++			// passes instead of freezing one pass.
++			const timeExpired = db.query(
++				`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ${EVICT_MAX_TRACES_PER_PASS}`,
++			).all(cutoff) as readonly { trace_id: string }[]
++			for (const row of timeExpired) toEvict.add(row.trace_id)
++
++			// Size-based: `(page_count - freelist_count)` ignores freed-but-
++			// not-vacuumed pages so a large freelist can't trigger a deletion
++			// death spiral. The WAL is deliberately not counted: its pages are
++			// checkpointed into the main file and would be double-counted.
++			const pageCount = (db.query(`PRAGMA page_count`).get() as { page_count: number }).page_count
++			const freePages = (db.query(`PRAGMA freelist_count`).get() as { freelist_count: number }).freelist_count
++			const pageSize = (db.query(`PRAGMA page_size`).get() as { page_size: number }).page_size
++			const dbSize = (pageCount - freePages) * pageSize
++			if (dbSize > maxDbSizeBytes) {
++				const completedCount = (db.query(
++					`SELECT COUNT(*) AS c FROM trace_summaries WHERE active_span_count = 0`,
++				).get() as { c: number }).c
++				const traceCutCount = Math.max(1, Math.min(Math.floor(completedCount * 0.2), EVICT_MAX_TRACES_PER_PASS))
++				const oldest = db.query(
++					`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
++				).all(traceCutCount) as readonly { trace_id: string }[]
++				for (const row of oldest) toEvict.add(row.trace_id)
++			}
++			return Array.from(toEvict)
++		}
++
++		// One retention pass. Each SQLite step is its own synchronous block
++		// with a timer between them so ingest RPCs interleave; a failing
++		// step (SQLITE_BUSY is routine) logs and ends the pass. Nothing here
++		// may throw: Effect.repeat stops on the first failure and this loop
++		// is what stands between the database and unbounded growth.
++		const cleanupExpired = Effect.fn("motel/TelemetryStore.cleanupExpired")(function* () {
++			const now = yield* Clock.currentTimeMillis
++			const cutoff = now - config.otel.retentionHours * 60 * 60 * 1000
+ 
+-				// Always prune orphan logs (no trace_id) by timestamp — they're
+-				// not covered by trace eviction.
+-				db.query(`DELETE FROM logs WHERE trace_id IS NULL AND timestamp_ms < ?`).run(cutoff)
+-
+-				if (toEvict.size === 0) return
+-
+-				// Batch the trace-id list so the IN placeholders stay under
+-				// SQLite's default limit (~999). Each batch wipes every row
+-				// reachable from those trace_ids across the cascade tables.
+-				const traceIds = Array.from(toEvict)
+-				const BATCH_SIZE = 500
+-				for (let offset = 0; offset < traceIds.length; offset += BATCH_SIZE) {
+-					const batch = traceIds.slice(offset, offset + BATCH_SIZE)
+-					const placeholders = batch.map(() => "?").join(",")
+-					db.query(`DELETE FROM span_attributes WHERE trace_id IN (${placeholders})`).run(...batch)
++			const step = <A>(label: string, f: () => A): Effect.Effect<A | undefined> =>
++				Effect.sync(() => {
+ 					try {
+-						db.query(`DELETE FROM span_operation_fts WHERE trace_id IN (${placeholders})`).run(...batch)
+-					} catch {
+-						// FTS table may not exist on old DBs.
++						return f()
++					} catch (err) {
++						console.warn(`motel: retention ${label} failed (will retry in 60s): ${(err as Error).message}`)
++						return undefined
+ 					}
+-					db.query(`DELETE FROM spans WHERE trace_id IN (${placeholders})`).run(...batch)
+-					db.query(`DELETE FROM logs WHERE trace_id IN (${placeholders})`).run(...batch)
+-					db.query(`DELETE FROM trace_summaries WHERE trace_id IN (${placeholders})`).run(...batch)
+-				}
++				})
+ 
+-				// Log-side orphans (log_attributes + FTS) are keyed by log.id,
+-				// so prune what no longer has a parent log row.
+-				db.query(`DELETE FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id)`).run()
+-				try {
+-					db.query(`DELETE FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER))`).run()
+-				} catch {
+-					// FTS table may not exist on old DBs.
+-				}
++			const traceIds = yield* step("select", () => {
++				evictOrphanLogs(cutoff)
++				return selectTracesToEvict(cutoff)
++			})
++			if (traceIds === undefined || traceIds.length === 0) return
+ 
+-				// Checkpoint after a big delete pass so the freed pages land
+-				// in the main DB file and become eligible for incremental
+-				// vacuum. Use RESTART (not PASSIVE): PASSIVE silently no-ops
+-				// when readers are active, which is the documented mechanism
+-				// behind WAL/freelist starvation when ingest is busy.
+-				try { db.exec(`PRAGMA wal_checkpoint(RESTART);`) } catch { /* ignore */ }
++			for (const batch of chunks(traceIds, EVICT_BATCH_SIZE)) {
++				const ok = yield* step("evict", () => { evictTraceBatch(batch); return true })
++				if (!ok) return
++				yield* Effect.sleep(EVICT_BATCH_PAUSE)
++			}
+ 
+-				// Incremental FTS5 merge — DELETE on an FTS5-indexed row
+-				// leaves a tombstone in the segment tree that only `merge`
+-				// reclaims. Skipping this is the second compounding cause
+-				// (after fixed-size vacuum) of the slow freelist accretion
+-				// that took the DB to 17GB. 100 pages of merge work per
+-				// retention tick is bounded and runs in milliseconds.
++			yield* step("checkpoint", () => {
++				// Land freed pages in the main file so incremental vacuum can
++				// reclaim them. RESTART, not PASSIVE: PASSIVE silently no-ops
++				// while readers are active.
++				try { db.exec(`PRAGMA wal_checkpoint(RESTART);`) } catch { /* ignore */ }
++				// FTS5 DELETE leaves tombstones only `merge` reclaims; 100
++				// pages per pass is bounded and runs in milliseconds.
+ 				incrementalFtsMerge(100)
+-
+-				// Actual page reclamation lives in `reclaimSpace`, which
+-				// runs on its own faster cadence so the file shrinks even
+-				// when no traces are evicted in a given retention tick (e.g.
+-				// after a large historical eviction has already happened).
+-				} catch (err) {
+-					console.warn(`motel: retention pass failed (will retry in 60s): ${(err as Error).message}`)
+-				}
+ 			})
+ 		})
+ 
+-		// Retention only runs in processes that opt in (currently the main
+-		// daemon). The ingest worker and TUI skip it to avoid two writers
+-		// competing for the write lock with overlapping DELETE passes.
++		// Retention only runs in processes that opt in. Exactly one writer
++		// per database may own it, and it must not be a thread that serves
++		// HTTP: every step below is synchronous SQLite work that scales with
++		// database size (observed 190-225s per pass on a 6.7GB file).
+ 		if (opts.runRetention) {
+ 			// Reconcile any summary drift from interrupted ingests, but do it
+ 			// after the server becomes healthy. Running this synchronously at
+@@ -2524,23 +2553,31 @@ export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) => Layer.ef
+ 			getAiCall,
+ 			aiCallStats,
+ 			databaseStats,
++			runRetentionPass: cleanupExpired(),
+ 		})
+ 	}),
+ )
+ 
+ /**
+- * Default writer instance: the main daemon uses this. Owns schema
+- * migrations, FTS backfill, and the retention loop.
++ * Standalone writer: owns schema migrations, FTS backfill, and the
++ * retention loop. For single-process users of the store (runtime.ts).
+  */
+ export const TelemetryStoreLive = makeTelemetryStoreLayer({ readonly: false, runRetention: true })
+ 
+ /**
+- * Writer instance that SKIPS retention. The ingest worker uses this
+- * so the daemon and the worker aren't both running DELETE passes at
+- * the same time (they'd just serialise behind the write lock and
+- * duplicate work).
++ * The daemon's main-thread writer. Skips retention: in the daemon the
++ * ingest worker is the sole SQLite writer and owns the retention loop,
++ * so this thread never runs synchronous maintenance that would freeze
++ * the HTTP server.
++ */
++export const TelemetryStoreDaemonLive = makeTelemetryStoreLayer({ readonly: false, runRetention: false })
++
++/**
++ * The ingest worker's writer. Runs retention alongside ingest on the
++ * same connection, so eviction never contends with ingest for the
++ * write lock and never blocks the daemon's event loop.
+  */
+-export const TelemetryStoreWorkerLive = makeTelemetryStoreLayer({ readonly: false, runRetention: false })
++export const TelemetryStoreWorkerLive = makeTelemetryStoreLayer({ readonly: false, runRetention: true })
+ 
+ /**
+  * Read-only instance for query-only processes (currently the TUI).
+@@ -2548,4 +2585,4 @@ export const TelemetryStoreWorkerLive = makeTelemetryStoreLayer({ readonly: fals
+  * opened while a writer is mid-transaction without racing for the
+  * write lock. Writes through the service interface will throw.
+  */
+-export const TelemetryStoreReadonlyLive = makeTelemetryStoreLayer({ readonly: true, runRetention: false })
++export const TelemetryStoreReadonlyLive = makeTelemetryStoreLayer({ readonly: true, runRetention: false })
+\ No newline at end of file
+diff --git a/src/services/telemetryWorker.ts b/src/services/telemetryWorker.ts
+index db28bce..8c35a25 100644
+--- a/src/services/telemetryWorker.ts
++++ b/src/services/telemetryWorker.ts
+@@ -9,6 +9,12 @@
+  * lets both connections coexist against the same `.sqlite` file: the
+  * worker writes, the main thread reads, and neither blocks the other.
+  *
++ * This worker is the only writer, so it also owns the retention loop
++ * (age + size-cap eviction, vacuum, checkpoint). Maintenance runs here
++ * so a multi-minute pass on a large database can never freeze the
++ * daemon's HTTP event loop, and never contends with ingest for the
++ * write lock.
++ *
+  * The worker only exposes `ingestTraces` / `ingestLogs` (see
+  * ingestRpc.ts). Query methods stay on the main thread because they're
+  * already fast (1-14ms) and round-tripping them through structured-

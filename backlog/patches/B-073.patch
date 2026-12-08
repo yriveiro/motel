@@ -1,0 +1,198 @@
+diff --git a/src/StartupGate.test.ts b/src/StartupGate.test.ts
+new file mode 100644
+index 0000000..b23e766
+--- /dev/null
++++ b/src/StartupGate.test.ts
+@@ -0,0 +1,13 @@
++import { expect, test } from "bun:test"
++import { Effect } from "effect"
++import { startDaemon } from "./StartupGate.js"
++import type { MotelLifecycle } from "./launchAgent.js"
++
++test("StartupGate starts through the supervisor-aware lifecycle", async () => {
++	const events: string[] = []
++	const lifecycle = {
++		start: Effect.sync(() => { events.push("lifecycle:start"); return {} }),
++	} as unknown as MotelLifecycle
++	await startDaemon(lifecycle)
++	expect(events).toEqual(["lifecycle:start"])
++})
+diff --git a/src/StartupGate.tsx b/src/StartupGate.tsx
+index 8cdfdba..d548220 100644
+--- a/src/StartupGate.tsx
++++ b/src/StartupGate.tsx
+@@ -3,7 +3,8 @@ import { RGBA, TextAttributes } from "@opentui/core"
+ import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+ import { useEffect, useMemo, useState } from "react"
+ import { App } from "./App.js"
+-import { createDaemonManager, ensureManagedDaemon, getManagedDaemonStatus, type DaemonStatus } from "./daemon.js"
++import { createDaemonManager, getManagedDaemonStatus, type DaemonStatus } from "./daemon.js"
++import { createMotelLifecycle, type MotelLifecycle } from "./launchAgent.js"
+ import { MOTEL_SERVICE_ID } from "./registry.js"
+ import { Divider, PlainLine, TextLine } from "./ui/primitives.tsx"
+ import { colors } from "./ui/theme.ts"
+@@ -44,7 +45,7 @@ type RecoveryAction = {
+ }
+ 
+ const readStatus = () => Effect.runPromise(getManagedDaemonStatus)
+-const startDaemon = () => Effect.runPromise(ensureManagedDaemon)
++export const startDaemon = (lifecycle: MotelLifecycle = createMotelLifecycle()) => Effect.runPromise(lifecycle.start)
+ 
+ const parsePort = (url: string) => {
+ 	try {
+diff --git a/src/launchAgent.test.ts b/src/launchAgent.test.ts
+index 47c3d27..0438960 100644
+--- a/src/launchAgent.test.ts
++++ b/src/launchAgent.test.ts
+@@ -8,6 +8,7 @@ import {
+ 	createMotelLifecycle,
+ 	inspectLaunchAgentJson,
+ 	renderLaunchAgentPlist,
++	usesLaunchAgentRuntime,
+ 	type LaunchAgentManager,
+ 	type LaunchAgentOperations,
+ } from "./launchAgent.js"
+@@ -44,7 +45,7 @@ const daemonStatus = (overrides: Partial<DaemonStatus> = {}): DaemonStatus => ({
+ 	...overrides,
+ })
+ 
+-const makeHarness = (options: { readonly installed?: boolean; readonly plist?: Record<string, unknown>; readonly plutilExitCode?: number; readonly launchctlPrintExitCode?: number; readonly bootoutExitCode?: number; readonly health?: DaemonStatus } = {}) => {
++const makeHarness = (options: { readonly installed?: boolean; readonly missingExecutables?: readonly string[]; readonly plist?: Record<string, unknown>; readonly plutilExitCode?: number; readonly launchctlPrintExitCode?: number; readonly bootoutExitCode?: number; readonly health?: DaemonStatus } = {}) => {
+ 	let installed = options.installed ?? false
+ 	let plist = options.plist ?? plistValue()
+ 	const calls: Array<readonly string[]> = []
+@@ -52,7 +53,7 @@ const makeHarness = (options: { readonly installed?: boolean; readonly plist?: R
+ 	const files = new Map<string, string>()
+ 	const operations: LaunchAgentOperations = {
+ 		platform: "darwin",
+-		exists: async (file) => file === spec.plistPath ? installed : files.has(file),
++		exists: async (file) => file === spec.plistPath ? installed : !options.missingExecutables?.includes(file),
+ 		readFile: async (file) => files.get(file) ?? "",
+ 		mkdir: async () => {},
+ 		writeFile: async (file, contents) => { fileEvents.push("write"); files.set(file, contents) },
+@@ -123,6 +124,13 @@ describe("LaunchAgent lifecycle", () => {
+ 		])
+ 	})
+ 
++	test("validates locked Bun and Motel executable paths before mutating the service", async () => {
++		const harness = makeHarness({ missingExecutables: [spec.programArguments[1]!] })
++		await expect(Effect.runPromise(harness.manager.install(false))).rejects.toThrow(spec.programArguments[1]!)
++		expect(harness.fileEvents).toEqual([])
++		expect(harness.calls).toEqual([])
++	})
++
+ 	test("reports a plutil parse failure as a malformed configuration diagnostic", async () => {
+ 		const harness = makeHarness({ installed: true, plutilExitCode: 1, launchctlPrintExitCode: 1 })
+ 		const status = await Effect.runPromise(harness.manager.status)
+@@ -168,6 +176,17 @@ describe("LaunchAgent lifecycle", () => {
+ 		expect(harness.fileEvents).toEqual([])
+ 	})
+ 
++	test("bootstraps an unloaded service before restarting it", async () => {
++		const harness = makeHarness({ installed: true, launchctlPrintExitCode: 1 })
++		await Effect.runPromise(harness.manager.restart)
++		expect(harness.calls.filter(([command]) => command === "launchctl")).toEqual([
++			["launchctl", "print", spec.target],
++			["launchctl", "bootstrap", spec.domain, spec.plistPath],
++			["launchctl", "kickstart", "-k", spec.target],
++			["launchctl", "print", spec.target],
++		])
++	})
++
+ 	test("uninstalls a loaded orphan job even when its plist is already absent", async () => {
+ 		const harness = makeHarness({ installed: false })
+ 		expect(await Effect.runPromise(harness.manager.uninstall)).toEqual({ removed: true })
+@@ -271,6 +290,24 @@ describe("supervisor-aware top-level lifecycle", () => {
+ 		}
+ 	})
+ 
++	test("uses detached management for an explicitly isolated runtime without consulting the LaunchAgent", async () => {
++		const events: string[] = []
++		const daemon = {
++			applyEnv: Effect.void,
++			getStatus: Effect.succeed(daemonStatus()),
++			ensure: Effect.sync(() => { events.push("daemon:start"); return daemonStatus() }),
++			stop: Effect.sync(() => { events.push("daemon:stop"); return daemonStatus() }),
++		} satisfies DaemonManager
++		const lifecycle = createMotelLifecycle({
++			service: fakeService({ installed: true }, events),
++			daemon,
++			runtimeDirectory: "/tmp/motel-release-isolation",
++		})
++		await Effect.runPromise(lifecycle.stop)
++		expect(events).toEqual(["daemon:stop"])
++		expect(usesLaunchAgentRuntime("/tmp/motel-release-isolation")).toBe(false)
++	})
++
+ 	test("uses the detached manager on a non-macOS host without consulting launchctl", async () => {
+ 		const events: string[] = []
+ 		const daemon = {
+diff --git a/src/launchAgent.ts b/src/launchAgent.ts
+index 45664fc..e11f19f 100644
+--- a/src/launchAgent.ts
++++ b/src/launchAgent.ts
+@@ -100,6 +100,12 @@ export const buildLaunchAgentSpec = (options: { readonly home?: string; readonly
+ 	}
+ }
+ 
++/** A custom runtime is an isolated daemon and must never control the global LaunchAgent. */
++export const usesLaunchAgentRuntime = (runtimeDirectory = process.env.MOTEL_RUNTIME_DIR): boolean => {
++	if (!runtimeDirectory?.trim()) return true
++	return path.resolve(runtimeDirectory) === path.resolve(buildLaunchAgentSpec().workingDirectory)
++}
++
+ export const renderLaunchAgentPlist = (spec: LaunchAgentSpec) => `<?xml version="1.0" encoding="UTF-8"?>
+ <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+ <plist version="1.0">
+@@ -262,6 +268,9 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 			if (comparison.kind === "equivalent") return Effect.runPromise(status)
+ 			if (comparison.kind === "malformed" && !replace) throw new LaunchAgentError(`Existing service plist is malformed: ${comparison.message}. Re-run with --replace to replace it.`)
+ 			if (comparison.kind === "divergent" && inspection.kind !== "missing" && !replace) throw new LaunchAgentError(`Existing service plist diverges in ${comparison.fields.join(", ")}. Re-run with --replace to replace it.`)
++			for (const executable of spec.programArguments.slice(0, 2)) {
++				if (!await operations.exists(executable)) throw new LaunchAgentError(`Cannot install Motel service: required executable is missing at ${executable}. Install Bun and Motel at the configured ~/.bun/bin paths first.`)
++			}
+ 			if (inspection.kind !== "missing") {
+ 				const managerResult = await optional(operations, "launchctl", ["print", spec.target])
+ 				if (managerResult.exitCode === 0) await required(operations, "launchctl", ["bootout", spec.target])
+@@ -300,6 +309,8 @@ export const createLaunchAgentManager = (spec = buildLaunchAgentSpec(), supplied
+ 		try: async () => {
+ 			const inspection = await readInspection(operations, spec)
+ 			if (compareLaunchAgent(inspection, spec).kind !== "equivalent") throw new LaunchAgentError("Cannot restart an absent, malformed, or divergent Motel service.")
++			const managerResult = await optional(operations, "launchctl", ["print", spec.target])
++			if (managerResult.exitCode !== 0) await required(operations, "launchctl", ["bootstrap", spec.domain, spec.plistPath])
+ 			await required(operations, "launchctl", ["kickstart", "-k", spec.target])
+ 			return Effect.runPromise(status)
+ 		},
+@@ -343,9 +354,10 @@ export type MotelLifecycle = {
+  * Routes the public daemon lifecycle before it reaches the detached manager.
+  * A KeepAlive-managed launchd child is never directly signalled by Motel.
+  */
+-export const createMotelLifecycle = (options: { readonly service?: LaunchAgentManager; readonly daemon?: DaemonManager } = {}): MotelLifecycle => {
++export const createMotelLifecycle = (options: { readonly service?: LaunchAgentManager; readonly daemon?: DaemonManager; readonly runtimeDirectory?: string } = {}): MotelLifecycle => {
+ 	const service = options.service ?? createLaunchAgentManager()
+ 	const daemon = options.daemon ?? createDaemonManager()
++	const serviceEnabled = service.available && usesLaunchAgentRuntime(options.runtimeDirectory)
+ 	const route = (
+ 		status: LaunchAgentStatus,
+ 		supervised: Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>,
+@@ -362,16 +374,16 @@ export const createMotelLifecycle = (options: { readonly service?: LaunchAgentMa
+ 		return supervised
+ 	}
+ 	return {
+-		status: service.available
++		status: serviceEnabled
+ 			? service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => status.configuration === "missing" && status.manager !== "loaded" ? daemon.getStatus : Effect.succeed(status))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>
+ 			: daemon.getStatus,
+-		start: service.available
++		start: serviceEnabled
+ 			? service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => route(status, service.start, daemon.ensure))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>
+ 			: daemon.ensure,
+-		stop: service.available
++		stop: serviceEnabled
+ 			? service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => route(status, service.stop, daemon.stop))) as Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never>
+ 			: daemon.stop,
+-		restart: service.available
++		restart: serviceEnabled
+ 			? service.status.pipe(Effect.flatMap((status): Effect.Effect<DaemonStatus | LaunchAgentStatus, unknown, never> => route(status, service.restart, Effect.gen(function*() {
+ 			yield* daemon.stop
+ 			return yield* daemon.ensure
