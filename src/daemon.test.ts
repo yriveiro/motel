@@ -1,7 +1,6 @@
 import { Database } from "bun:sqlite"
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import rootModule from "@opentelemetry/otlp-transformer/build/esm/generated/root.js"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
@@ -12,15 +11,11 @@ const repoRoot = path.resolve(import.meta.dir, "..")
 
 const randomPort = () => 29000 + Math.floor(Math.random() * 2000)
 
-const protobufRoot = rootModule as unknown as {
-	readonly opentelemetry: {
-		readonly proto: {
-			readonly collector: {
-				readonly logs: { readonly v1: { readonly ExportLogsServiceRequest: { encode: (message: unknown) => { finish: () => Uint8Array } } } }
-			}
-		}
-	}
-}
+// Encoded by @opentelemetry/otlp-transformer@0.214.0 before its generated
+// protobuf root was removed in 0.302.0. A fixed wire fixture keeps the daemon
+// test independent of whichever encoder version is installed.
+const protobufLogsFixture =
+	"CkkKJAoiCgxzZXJ2aWNlLm5hbWUSEgoQcHJvdG9idWYtZml4dHVyZRIhEh8JAAAqNv6clxcaBElORk8qDgoMcHJvdG9idWYgbG9n"
 
 interface Harness {
 	readonly runtimeDir: string
@@ -294,22 +289,11 @@ describe("daemon manager", () => {
 		const harness = makeHarness()
 		activeHarnesses.push(harness)
 		await Effect.runPromise(harness.manager.ensure)
-		const payload = protobufRoot.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest.encode({
-			resourceLogs: [{
-				resource: { attributes: [{ key: "service.name", value: { stringValue: "protobuf-fixture" } }] },
-				scopeLogs: [{ logRecords: [{
-					timeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
-					severityText: "INFO",
-					body: { stringValue: "protobuf log" },
-				}] }],
-			}],
-		}).finish()
+		const payload = Buffer.from(protobufLogsFixture, "base64")
 		const response = await fetch(`http://127.0.0.1:${harness.port}/v1/logs`, {
 			method: "POST",
 			headers: { "content-type": "application/x-protobuf" },
-			body: payload.buffer instanceof ArrayBuffer
-				? payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength)
-				: Uint8Array.from(payload).buffer,
+			body: payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength),
 		})
 		expect(response.status).toBe(200)
 		await Bun.sleep(100)
