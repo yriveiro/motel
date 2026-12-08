@@ -16,6 +16,7 @@ everything here is work that exists only in a fork and could be ported onto that
 | changes removed as already implemented at the fork point | **12** |
 | changes dropped by request | **1** |
 | **changes still to port** | **145** |
+| port tasks filed as issues with a patch artifact | **114** |
 | capabilities implemented independently in ≥2 forks | **12** |
 | changes carrying a cross-fork overlap tag | **62** |
 

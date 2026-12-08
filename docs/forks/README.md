@@ -15,6 +15,7 @@ everything here is work that exists only in a fork and could be ported onto that
 | changes removed as already implemented at the fork point | **12** |
 | changes dropped by request | **1** |
 | **changes still to port** | **145** |
+| port tasks filed as issues with a patch artifact | **114** |
 | capabilities implemented independently in ≥2 forks | **12** |
 | changes carrying a cross-fork overlap tag | **62** |
 
@@ -22,6 +23,7 @@ everything here is work that exists only in a fork and could be ported onto that
 
 | file | use it for |
 | --- | --- |
+| **[../../backlog/README.md](../../backlog/README.md)** | the 114 port tasks filed as GitHub issues, one per change, each with its patch |
 | **[CATALOG.md](CATALOG.md)** | the whole catalog as one document: roster, overlaps, every entry, backlog |
 | **[resume-backlog.md](resume-backlog.md)** | what to port, in what order, and what to skip because upstream already has it |
 | **[by-fix.md](by-fix.md)** | all changes grouped by what they fix, across forks |
