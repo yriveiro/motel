@@ -184,8 +184,8 @@ export function Waterfall({
 				e.preventDefault()
 				onSelectSpan(null)
 			}
-			// eslint-disable-next-line react-hooks/exhaustive-deps
 		},
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[spans, selectedSpanId, onSelectSpan],
 	)
 
