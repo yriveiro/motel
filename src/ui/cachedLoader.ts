@@ -22,7 +22,9 @@ export interface CachedLoaderOptions<K, V> {
 	readonly hash?: (key: K) => string
 }
 
-export const makeCachedLoader = <K, V>(opts: CachedLoaderOptions<K, V>): CachedLoader<K, V> => {
+export const makeCachedLoader = <K, V>(
+	opts: CachedLoaderOptions<K, V>,
+): CachedLoader<K, V> => {
 	const hash = opts.hash ?? ((k) => k as unknown as string)
 	const cache = new Map<string, V>()
 	const inflight = new Map<string, Promise<V>>()
@@ -33,7 +35,8 @@ export const makeCachedLoader = <K, V>(opts: CachedLoaderOptions<K, V>): CachedL
 		const h = hash(key)
 		const existing = inflight.get(h)
 		if (existing) return existing
-		const request = opts.load(key)
+		const request = opts
+			.load(key)
 			.then((data) => {
 				cache.set(h, data)
 				return data

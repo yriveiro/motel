@@ -15,7 +15,10 @@ const consumerDir = path.join(temp, "consumer")
 const run = async (
 	cmd: ReadonlyArray<string>,
 	cwd: string,
-	options: { readonly stdin?: string; readonly env?: Record<string, string | undefined> } = {},
+	options: {
+		readonly stdin?: string
+		readonly env?: Record<string, string | undefined>
+	} = {},
 ) => {
 	const process = Bun.spawn(cmd, {
 		cwd,
@@ -46,7 +49,9 @@ const smokeMcp = async (executable: string, cwd: string) => {
 	const result = await Promise.race([exited, Bun.sleep(500).then(() => null)])
 	if (result) {
 		const stderr = await new Response(process.stderr).text()
-		throw new Error(`Packed motel-mcp exited during startup (${result.exitCode})\n${stderr}`)
+		throw new Error(
+			`Packed motel-mcp exited during startup (${result.exitCode})\n${stderr}`,
+		)
 	}
 	process.kill()
 	await process.exited
@@ -72,24 +77,35 @@ try {
 		"src/mcp.ts",
 		"web/dist/index.html",
 	]) {
-		if (!included.has(required)) throw new Error(`Packed artifact is missing ${required}`)
+		if (!included.has(required))
+			throw new Error(`Packed artifact is missing ${required}`)
 	}
 
-	const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")) as {
+	const packageJson = JSON.parse(
+		await readFile(path.join(root, "package.json"), "utf8"),
+	) as {
 		readonly name: string
 		readonly version: string
 	}
 	const tarball = path.join(packDir, packed.filename)
 	await Bun.write(
 		path.join(consumerDir, "package.json"),
-		JSON.stringify({ private: true, dependencies: { [packageJson.name]: `file:${tarball}` } }, null, 2),
+		JSON.stringify(
+			{
+				private: true,
+				dependencies: { [packageJson.name]: `file:${tarball}` },
+			},
+			null,
+			2,
+		),
 	)
 	await run(["bun", "install", "--no-save"], consumerDir)
 
 	const motel = path.join(consumerDir, "node_modules", ".bin", "motel")
 	const motelMcp = path.join(consumerDir, "node_modules", ".bin", "motel-mcp")
 	const help = await run([motel, "--help"], consumerDir)
-	if (!help.includes("motel daemon")) throw new Error("Packed motel binary did not print its help output")
+	if (!help.includes("motel daemon"))
+		throw new Error("Packed motel binary did not print its help output")
 	const runtimeDir = path.join(temp, "runtime")
 	await mkdir(runtimeDir)
 	const runtimeEnv = {
@@ -97,26 +113,46 @@ try {
 		MOTEL_RUNTIME_DIR: runtimeDir,
 		MOTEL_OTEL_DB_PATH: path.join(runtimeDir, "telemetry.sqlite"),
 	}
-	const installedRoot = path.join(consumerDir, "node_modules", "@kitlangton", "motel")
-	await run([
-		"bun",
-		"-e",
-		`const { Effect } = await import("effect"); const { storeRuntime } = await import(${JSON.stringify(path.join(installedRoot, "src", "runtime.ts"))}); const { TelemetryStore } = await import(${JSON.stringify(path.join(installedRoot, "src", "services", "TelemetryStore.ts"))}); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await storeRuntime.dispose()`,
-	], consumerDir, { env: runtimeEnv })
+	const installedRoot = path.join(
+		consumerDir,
+		"node_modules",
+		"@kitlangton",
+		"motel",
+	)
+	await run(
+		[
+			"bun",
+			"-e",
+			`const { Effect } = await import("effect"); const { storeRuntime } = await import(${JSON.stringify(path.join(installedRoot, "src", "runtime.ts"))}); const { TelemetryStore } = await import(${JSON.stringify(path.join(installedRoot, "src", "services", "TelemetryStore.ts"))}); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await storeRuntime.dispose()`,
+		],
+		consumerDir,
+		{ env: runtimeEnv },
+	)
 	try {
-		const services = await run([motel, "services"], consumerDir, { env: runtimeEnv })
-		if (!services.trim().startsWith("[")) throw new Error("Packed motel binary did not query services")
+		const services = await run([motel, "services"], consumerDir, {
+			env: runtimeEnv,
+		})
+		if (!services.trim().startsWith("["))
+			throw new Error("Packed motel binary did not query services")
 	} finally {
-		await run([motel, "stop"], consumerDir, { env: runtimeEnv }).catch(() => undefined)
+		await run([motel, "stop"], consumerDir, { env: runtimeEnv }).catch(
+			() => undefined,
+		)
 	}
 	await smokeMcp(motelMcp, consumerDir)
 
 	const reportedVersion = await run(
-		["bun", "-e", `import { MOTEL_VERSION } from ${JSON.stringify(path.join(installedRoot, "src", "registry.ts"))}; console.log(MOTEL_VERSION)`],
+		[
+			"bun",
+			"-e",
+			`import { MOTEL_VERSION } from ${JSON.stringify(path.join(installedRoot, "src", "registry.ts"))}; console.log(MOTEL_VERSION)`,
+		],
 		consumerDir,
 	)
 	if (reportedVersion.trim() !== packageJson.version) {
-		throw new Error(`Runtime version ${reportedVersion.trim()} does not match package version ${packageJson.version}`)
+		throw new Error(
+			`Runtime version ${reportedVersion.trim()} does not match package version ${packageJson.version}`,
+		)
 	}
 
 	console.log(`Validated ${packed.filename} from a clean consumer`)

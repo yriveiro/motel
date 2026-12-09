@@ -4,7 +4,14 @@ import { useAtomValue } from "@effect/atom-react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import type { AsyncResult } from "effect/reactivity"
 import { MotelClient } from "../api"
-import { PageHeader, RefreshButton, LiveBadge, LoadingState, ErrorState, EmptyState } from "../components/shared"
+import {
+	PageHeader,
+	RefreshButton,
+	LiveBadge,
+	LoadingState,
+	ErrorState,
+	EmptyState,
+} from "../components/shared"
 import { formatDuration, formatRelativeTime, serviceColor } from "../format"
 
 export function TracesPage() {
@@ -12,9 +19,10 @@ export function TracesPage() {
 	const service = searchParams.get("service") || undefined
 
 	const tracesAtom = useMemo(
-		() => MotelClient.query("telemetry", "traces", {
-			query: { ...(service ? { service } : {}), limit: 500 },
-		}),
+		() =>
+			MotelClient.query("telemetry", "traces", {
+				query: { ...(service ? { service } : {}), limit: 500 },
+			}),
 		[service],
 	)
 
@@ -60,14 +68,27 @@ function TraceTable({ atom }: { atom: any }) {
 		overscan: 20,
 	})
 
-	if (result._tag === "Initial" || (result._tag !== "Success" && result._tag !== "Failure")) {
+	if (
+		result._tag === "Initial" ||
+		(result._tag !== "Success" && result._tag !== "Failure")
+	) {
 		return <LoadingState message="Loading traces..." />
 	}
 	if (result._tag === "Failure") {
-		return <ErrorState message="Failed to load traces" detail={String(result.cause)} />
+		return (
+			<ErrorState
+				message="Failed to load traces"
+				detail={String(result.cause)}
+			/>
+		)
 	}
 	if (traces.length === 0) {
-		return <EmptyState title="No traces found" description="Waiting for telemetry data..." />
+		return (
+			<EmptyState
+				title="No traces found"
+				description="Waiting for telemetry data..."
+			/>
+		)
 	}
 
 	const items = virtualizer.getVirtualItems()
@@ -79,17 +100,31 @@ function TraceTable({ atom }: { atom: any }) {
 				<table className="w-full">
 					<thead className="sticky top-0 bg-zinc-950 z-10">
 						<tr className="text-left text-sm text-zinc-500">
-							<th className="whitespace-nowrap pb-3 pl-6 pr-4 font-medium">Operation</th>
-							<th className="whitespace-nowrap pb-3 px-4 font-medium">Service</th>
-							<th className="whitespace-nowrap pb-3 px-4 font-medium text-right">Duration</th>
-							<th className="whitespace-nowrap pb-3 px-4 font-medium text-right">Spans</th>
-							<th className="whitespace-nowrap pb-3 px-4 font-medium text-right">Errors</th>
-							<th className="whitespace-nowrap pb-3 pl-4 pr-6 font-medium text-right">Time</th>
+							<th className="whitespace-nowrap pb-3 pl-6 pr-4 font-medium">
+								Operation
+							</th>
+							<th className="whitespace-nowrap pb-3 px-4 font-medium">
+								Service
+							</th>
+							<th className="whitespace-nowrap pb-3 px-4 font-medium text-right">
+								Duration
+							</th>
+							<th className="whitespace-nowrap pb-3 px-4 font-medium text-right">
+								Spans
+							</th>
+							<th className="whitespace-nowrap pb-3 px-4 font-medium text-right">
+								Errors
+							</th>
+							<th className="whitespace-nowrap pb-3 pl-4 pr-6 font-medium text-right">
+								Time
+							</th>
 						</tr>
 					</thead>
 					<tbody>
 						{items.length > 0 && items[0]!.start > 0 && (
-							<tr><td colSpan={6} style={{ height: items[0]!.start }} /></tr>
+							<tr>
+								<td colSpan={6} style={{ height: items[0]!.start }} />
+							</tr>
 						)}
 						{items.map((virtual) => {
 							const t = traces[virtual.index]!
@@ -103,15 +138,26 @@ function TraceTable({ atom }: { atom: any }) {
 								>
 									<td className="py-3 pl-6 pr-4">
 										<p className="text-sm text-zinc-200 font-medium">
-											{t.isRunning && <span className="inline-block mr-2"><LiveBadge /></span>}
+											{t.isRunning && (
+												<span className="inline-block mr-2">
+													<LiveBadge />
+												</span>
+											)}
 											{t.rootOperationName}
 										</p>
 									</td>
 									<td className="py-3 px-4">
-										<p className="text-sm" style={{ color: serviceColor(t.serviceName) }}>{t.serviceName}</p>
+										<p
+											className="text-sm"
+											style={{ color: serviceColor(t.serviceName) }}
+										>
+											{t.serviceName}
+										</p>
 									</td>
 									<td className="py-3 px-4 text-right tabular-nums">
-										<p className="text-sm text-zinc-300">{formatDuration(t.durationMs)}</p>
+										<p className="text-sm text-zinc-300">
+											{formatDuration(t.durationMs)}
+										</p>
 									</td>
 									<td className="py-3 px-4 text-right tabular-nums">
 										<p className="text-sm text-zinc-500">{t.spanCount}</p>
@@ -124,13 +170,20 @@ function TraceTable({ atom }: { atom: any }) {
 										)}
 									</td>
 									<td className="py-3 pl-4 pr-6 text-right">
-										<p className="text-sm text-zinc-500">{formatRelativeTime(t.startedAt)}</p>
+										<p className="text-sm text-zinc-500">
+											{formatRelativeTime(t.startedAt)}
+										</p>
 									</td>
 								</tr>
 							)
 						})}
 						{items.length > 0 && items[items.length - 1]!.end < totalHeight && (
-							<tr><td colSpan={6} style={{ height: totalHeight - items[items.length - 1]!.end }} /></tr>
+							<tr>
+								<td
+									colSpan={6}
+									style={{ height: totalHeight - items[items.length - 1]!.end }}
+								/>
+							</tr>
 						)}
 					</tbody>
 				</table>

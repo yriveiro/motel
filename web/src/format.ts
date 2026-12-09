@@ -33,9 +33,21 @@ export const formatRelativeTime = (date: Date | string): string => {
 
 // Deterministic color palette for service names
 const SERVICE_COLORS = [
-	"#f4a51c", "#6ec6ff", "#ff6b6b", "#51cf66", "#cc5de8",
-	"#ffa94d", "#22b8cf", "#ff8787", "#69db7c", "#da77f2",
-	"#ffd43b", "#3bc9db", "#ff9999", "#8ce99a", "#e599f7",
+	"#f4a51c",
+	"#6ec6ff",
+	"#ff6b6b",
+	"#51cf66",
+	"#cc5de8",
+	"#ffa94d",
+	"#22b8cf",
+	"#ff8787",
+	"#69db7c",
+	"#da77f2",
+	"#ffd43b",
+	"#3bc9db",
+	"#ff9999",
+	"#8ce99a",
+	"#e599f7",
 ]
 
 const colorCache = new Map<string, string>()

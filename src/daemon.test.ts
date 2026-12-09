@@ -24,8 +24,16 @@ interface Harness {
 	readonly manager: ReturnType<typeof createDaemonManager>
 }
 
-const makeHarness = (options: { readonly startTimeoutMs?: number; readonly gracefulStopTimeoutMs?: number; readonly forceStopTimeoutMs?: number } = {}): Harness => {
-	const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-daemon-test-"))
+const makeHarness = (
+	options: {
+		readonly startTimeoutMs?: number
+		readonly gracefulStopTimeoutMs?: number
+		readonly forceStopTimeoutMs?: number
+	} = {},
+): Harness => {
+	const runtimeDir = fs.mkdtempSync(
+		path.join(os.tmpdir(), "motel-daemon-test-"),
+	)
 	const port = randomPort()
 	const databasePath = path.join(runtimeDir, "telemetry.sqlite")
 	const manager = createDaemonManager({
@@ -113,14 +121,18 @@ describe("daemon manager", () => {
 		// Seed an alive registry entry whose HTTP listener cannot answer
 		// within the health deadline. PID liveness must not imply readiness.
 		const entryPath = path.join(registryInstancesDir, `${process.pid}.json`)
-		fs.writeFileSync(entryPath, JSON.stringify({
-			pid: process.pid,
-			url: `http://127.0.0.1:${harness.port}`,
-			workdir: process.cwd(),
-			startedAt: new Date().toISOString(),
-			version: "0.0.0-test",
-			databasePath: harness.databasePath,
-		}), "utf8")
+		fs.writeFileSync(
+			entryPath,
+			JSON.stringify({
+				pid: process.pid,
+				url: `http://127.0.0.1:${harness.port}`,
+				workdir: process.cwd(),
+				startedAt: new Date().toISOString(),
+				version: "0.0.0-test",
+				databasePath: harness.databasePath,
+			}),
+			"utf8",
+		)
 
 		const fake = startFakeDaemon({
 			port: harness.port,
@@ -154,7 +166,9 @@ describe("daemon manager", () => {
 			delayMs: 1_500,
 		})
 		try {
-			await expect(Effect.runPromise(harness.manager.ensure)).rejects.toThrow("not an identity-verified managed daemon")
+			await expect(Effect.runPromise(harness.manager.ensure)).rejects.toThrow(
+				"not an identity-verified managed daemon",
+			)
 		} finally {
 			fake.stop()
 		}
@@ -169,13 +183,17 @@ describe("daemon manager", () => {
 		const instancesDir = path.join(harness.runtimeDir, "instances")
 		fs.mkdirSync(instancesDir, { recursive: true })
 		const entryPath = path.join(instancesDir, `${process.pid}.json`)
-		fs.writeFileSync(entryPath, JSON.stringify({
-			pid: process.pid,
-			url: `http://127.0.0.1:${harness.port}`,
-			workdir: "/tmp/legacy-project",
-			startedAt: new Date().toISOString(),
-			version: "0.0.0-legacy",
-		}), "utf8")
+		fs.writeFileSync(
+			entryPath,
+			JSON.stringify({
+				pid: process.pid,
+				url: `http://127.0.0.1:${harness.port}`,
+				workdir: "/tmp/legacy-project",
+				startedAt: new Date().toISOString(),
+				version: "0.0.0-legacy",
+			}),
+			"utf8",
+		)
 
 		const fake = startFakeDaemon({
 			port: harness.port,
@@ -188,7 +206,9 @@ describe("daemon manager", () => {
 			expect(status.running).toBe(false)
 			expect(status.managed).toBe(false)
 			expect(status.reason).toContain("expected")
-			expect(status.databasePath).toBe(path.join(harness.runtimeDir, "legacy.sqlite"))
+			expect(status.databasePath).toBe(
+				path.join(harness.runtimeDir, "legacy.sqlite"),
+			)
 		} finally {
 			fake.stop()
 			fs.rmSync(entryPath, { force: true })
@@ -208,7 +228,9 @@ describe("daemon manager", () => {
 		expect(started.running).toBe(true)
 		expect(started.managed).toBe(true)
 		expect(typeof started.pid).toBe("number")
-		expect(started.databasePath).toBe(path.join(harness.runtimeDir, "telemetry.sqlite"))
+		expect(started.databasePath).toBe(
+			path.join(harness.runtimeDir, "telemetry.sqlite"),
+		)
 
 		const reused = await Effect.runPromise(harness.manager.ensure)
 		expect(reused.running).toBe(true)
@@ -232,15 +254,19 @@ describe("daemon manager", () => {
 		const locker = new Database(harness.databasePath)
 		locker.exec("BEGIN IMMEDIATE")
 		let settled = false
-		const restarting = Effect.runPromise(harness.manager.ensure).then((status) => {
-			settled = true
-			return status
-		})
+		const restarting = Effect.runPromise(harness.manager.ensure).then(
+			(status) => {
+				settled = true
+				return status
+			},
+		)
 		try {
 			const startedAt = performance.now()
 			let response: Response | null = null
 			while (performance.now() - startedAt < 2_000 && !response?.ok) {
-				response = await fetch(`http://127.0.0.1:${harness.port}/api/health`, { signal: AbortSignal.timeout(250) }).catch(() => null)
+				response = await fetch(`http://127.0.0.1:${harness.port}/api/health`, {
+					signal: AbortSignal.timeout(250),
+				}).catch(() => null)
 			}
 			const elapsed = performance.now() - startedAt
 			expect(response?.ok).toBe(true)
@@ -255,7 +281,10 @@ describe("daemon manager", () => {
 	}, 20_000)
 
 	test("force-kills an identity-verified daemon that ignores graceful shutdown", async () => {
-		const harness = makeHarness({ gracefulStopTimeoutMs: 250, forceStopTimeoutMs: 1_000 })
+		const harness = makeHarness({
+			gracefulStopTimeoutMs: 250,
+			forceStopTimeoutMs: 1_000,
+		})
 		activeHarnesses.push(harness)
 		const started = await Effect.runPromise(harness.manager.ensure)
 		if (started.pid === null) throw new Error("Expected managed daemon pid")
@@ -280,7 +309,10 @@ describe("daemon manager", () => {
 		}
 		await fetch(`http://127.0.0.1:${harness.port}/api/services`)
 		await Bun.sleep(100)
-		const log = fs.readFileSync(path.join(harness.runtimeDir, "daemon.log"), "utf8")
+		const log = fs.readFileSync(
+			path.join(harness.runtimeDir, "daemon.log"),
+			"utf8",
+		)
 		expect(log).not.toContain("/v1/logs")
 		expect(log).toContain("/api/services")
 	})
@@ -293,14 +325,24 @@ describe("daemon manager", () => {
 		const response = await fetch(`http://127.0.0.1:${harness.port}/v1/logs`, {
 			method: "POST",
 			headers: { "content-type": "application/x-protobuf" },
-			body: payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength),
+			body: payload.buffer.slice(
+				payload.byteOffset,
+				payload.byteOffset + payload.byteLength,
+			),
 		})
 		expect(response.status).toBe(200)
 		await Bun.sleep(100)
 		const probe = new Database(harness.databasePath, { readonly: true })
 		try {
-			const log = probe.query(`SELECT service_name, body FROM logs WHERE body = 'protobuf log'`).get() as { service_name: string; body: string } | null
-			expect(log).toEqual({ service_name: "protobuf-fixture", body: "protobuf log" })
+			const log = probe
+				.query(
+					`SELECT service_name, body FROM logs WHERE body = 'protobuf log'`,
+				)
+				.get() as { service_name: string; body: string } | null
+			expect(log).toEqual({
+				service_name: "protobuf-fixture",
+				body: "protobuf log",
+			})
 		} finally {
 			probe.close()
 		}
@@ -312,10 +354,28 @@ describe("daemon manager", () => {
 		await Effect.runPromise(harness.manager.ensure)
 		const nowNanos = String(BigInt(Date.now()) * 1_000_000n)
 		const payload = JSON.stringify({
-			resourceLogs: [{
-				resource: { attributes: [{ key: "service.name", value: { stringValue: "recursion-fixture" } }] },
-				scopeLogs: [{ logRecords: [{ timeUnixNano: nowNanos, body: { stringValue: "one source log" } }] }],
-			}],
+			resourceLogs: [
+				{
+					resource: {
+						attributes: [
+							{
+								key: "service.name",
+								value: { stringValue: "recursion-fixture" },
+							},
+						],
+					},
+					scopeLogs: [
+						{
+							logRecords: [
+								{
+									timeUnixNano: nowNanos,
+									body: { stringValue: "one source log" },
+								},
+							],
+						},
+					],
+				},
+			],
 		})
 		for (let index = 0; index < 10; index++) {
 			await fetch(`http://127.0.0.1:${harness.port}/v1/logs`, {
@@ -327,8 +387,16 @@ describe("daemon manager", () => {
 		await Bun.sleep(250)
 		const probe = new Database(harness.databasePath, { readonly: true })
 		try {
-			const total = (probe.query(`SELECT COUNT(*) AS c FROM logs`).get() as { c: number }).c
-			const motel = (probe.query(`SELECT COUNT(*) AS c FROM logs WHERE service_name = 'motel-otel-tui'`).get() as { c: number }).c
+			const total = (
+				probe.query(`SELECT COUNT(*) AS c FROM logs`).get() as { c: number }
+			).c
+			const motel = (
+				probe
+					.query(
+						`SELECT COUNT(*) AS c FROM logs WHERE service_name = 'motel-otel-tui'`,
+					)
+					.get() as { c: number }
+			).c
 			expect(total).toBe(1)
 			expect(motel).toBe(0)
 		} finally {
@@ -343,10 +411,21 @@ describe("daemon manager", () => {
 		await Effect.runPromise(harness.manager.stop)
 
 		const fixture = new Database(harness.databasePath)
-		fixture.exec(`DROP INDEX IF EXISTS idx_spans_service_time; DROP INDEX IF EXISTS idx_spans_trace_time; DROP INDEX IF EXISTS idx_spans_span_id; DROP INDEX IF EXISTS idx_spans_status_time; BEGIN`)
-		const insert = fixture.query(`INSERT INTO spans VALUES (?, ?, NULL, 'large-fixture', NULL, 'op', NULL, ?, ?, 1, 'ok', ?, '{}', '[]')`)
+		fixture.exec(
+			`DROP INDEX IF EXISTS idx_spans_service_time; DROP INDEX IF EXISTS idx_spans_trace_time; DROP INDEX IF EXISTS idx_spans_span_id; DROP INDEX IF EXISTS idx_spans_status_time; BEGIN`,
+		)
+		const insert = fixture.query(
+			`INSERT INTO spans VALUES (?, ?, NULL, 'large-fixture', NULL, 'op', NULL, ?, ?, 1, 'ok', ?, '{}', '[]')`,
+		)
 		const blob = JSON.stringify({ blob: "x".repeat(512) })
-		for (let index = 0; index < 50_000; index++) insert.run(`large-trace-${index}`, `large-span-${index}`, index, index + 1, blob)
+		for (let index = 0; index < 50_000; index++)
+			insert.run(
+				`large-trace-${index}`,
+				`large-span-${index}`,
+				index,
+				index + 1,
+				blob,
+			)
 		fixture.exec(`COMMIT; PRAGMA wal_checkpoint(TRUNCATE)`)
 		fixture.close()
 
@@ -354,7 +433,9 @@ describe("daemon manager", () => {
 		const restarting = Effect.runPromise(harness.manager.ensure)
 		let response: Response | null = null
 		while (performance.now() - startedAt < 1_500 && !response?.ok) {
-			response = await fetch(`http://127.0.0.1:${harness.port}/api/health`, { signal: AbortSignal.timeout(200) }).catch(() => null)
+			response = await fetch(`http://127.0.0.1:${harness.port}/api/health`, {
+				signal: AbortSignal.timeout(200),
+			}).catch(() => null)
 		}
 		expect(response?.ok).toBe(true)
 		expect(performance.now() - startedAt).toBeLessThan(1_500)
@@ -369,18 +450,30 @@ describe("daemon manager", () => {
 		await Effect.runPromise(harness.manager.stop)
 
 		const fixture = new Database(harness.databasePath)
-		const insert = fixture.query(`INSERT INTO trace_summaries VALUES (?, 'query-pressure', 'op', ?, ?, 0, ?, 1, 0)`)
+		const insert = fixture.query(
+			`INSERT INTO trace_summaries VALUES (?, 'query-pressure', 'op', ?, ?, 0, ?, 1, 0)`,
+		)
 		const now = Date.now()
 		fixture.exec("BEGIN")
-		for (let index = 0; index < 500_000; index++) insert.run(`query-trace-${index}`, now - index, now - index + 1, index % 1_000)
+		for (let index = 0; index < 500_000; index++)
+			insert.run(
+				`query-trace-${index}`,
+				now - index,
+				now - index + 1,
+				index % 1_000,
+			)
 		fixture.exec(`COMMIT; PRAGMA wal_checkpoint(TRUNCATE)`)
 		fixture.close()
 		await Effect.runPromise(harness.manager.ensure)
 
-		const query = fetch(`http://127.0.0.1:${harness.port}/api/traces/stats?groupBy=service&agg=p95_duration&lookback=1440`)
+		const query = fetch(
+			`http://127.0.0.1:${harness.port}/api/traces/stats?groupBy=service&agg=p95_duration&lookback=1440`,
+		)
 		await Bun.sleep(5)
 		const healthStartedAt = performance.now()
-		const health = await fetch(`http://127.0.0.1:${harness.port}/api/health`, { signal: AbortSignal.timeout(250) })
+		const health = await fetch(`http://127.0.0.1:${harness.port}/api/health`, {
+			signal: AbortSignal.timeout(250),
+		})
 		expect(health.ok).toBe(true)
 		expect(performance.now() - healthStartedAt).toBeLessThan(250)
 		expect((await query).ok).toBe(true)
@@ -400,15 +493,36 @@ describe("daemon manager", () => {
 			const baseNanos = BigInt(Date.now()) * 1_000_000n
 			for (let index = 0; index < 10; index++) {
 				const payload = JSON.stringify({
-					resourceLogs: [{
-						resource: { attributes: [{ key: "service.name", value: { stringValue: "size-retention" } }] },
-						scopeLogs: [{ logRecords: [{
-							timeUnixNano: String(baseNanos + BigInt(index)),
-							body: { stringValue: `retention-${index}-${String(index).repeat(300_000)}` },
-						}] }],
-					}],
+					resourceLogs: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "size-retention" },
+									},
+								],
+							},
+							scopeLogs: [
+								{
+									logRecords: [
+										{
+											timeUnixNano: String(baseNanos + BigInt(index)),
+											body: {
+												stringValue: `retention-${index}-${String(index).repeat(300_000)}`,
+											},
+										},
+									],
+								},
+							],
+						},
+					],
 				})
-				await fetch(`http://127.0.0.1:${harness.port}/v1/logs`, { method: "POST", headers: { "content-type": "application/json" }, body: payload })
+				await fetch(`http://127.0.0.1:${harness.port}/v1/logs`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: payload,
+				})
 			}
 
 			let bodies: string[] = []
@@ -416,7 +530,13 @@ describe("daemon manager", () => {
 			while (Date.now() < deadline) {
 				const probe = new Database(harness.databasePath, { readonly: true })
 				try {
-					bodies = (probe.query(`SELECT body FROM logs WHERE service_name = 'size-retention' ORDER BY timestamp_ms ASC, id ASC`).all() as Array<{ body: string }>).map((row) => row.body)
+					bodies = (
+						probe
+							.query(
+								`SELECT body FROM logs WHERE service_name = 'size-retention' ORDER BY timestamp_ms ASC, id ASC`,
+							)
+							.all() as Array<{ body: string }>
+					).map((row) => row.body)
 				} finally {
 					probe.close()
 				}
@@ -428,37 +548,53 @@ describe("daemon manager", () => {
 			expect(bodies.some((body) => body.startsWith("retention-9-"))).toBe(true)
 		} finally {
 			await Effect.runPromise(harness.manager.stop).catch(() => undefined)
-			if (previousMax === undefined) delete process.env.MOTEL_OTEL_MAX_DB_SIZE_MB
+			if (previousMax === undefined)
+				delete process.env.MOTEL_OTEL_MAX_DB_SIZE_MB
 			else process.env.MOTEL_OTEL_MAX_DB_SIZE_MB = previousMax
-			if (previousBatch === undefined) delete process.env.MOTEL_OTEL_RETENTION_LOG_BATCH
+			if (previousBatch === undefined)
+				delete process.env.MOTEL_OTEL_RETENTION_LOG_BATCH
 			else process.env.MOTEL_OTEL_RETENTION_LOG_BATCH = previousBatch
-			if (previousInterval === undefined) delete process.env.MOTEL_OTEL_RETENTION_INTERVAL_SECONDS
+			if (previousInterval === undefined)
+				delete process.env.MOTEL_OTEL_RETENTION_INTERVAL_SECONDS
 			else process.env.MOTEL_OTEL_RETENTION_INTERVAL_SECONDS = previousInterval
 		}
 	}, 20_000)
 
 	test("cleans a stale registry pid identity without signaling it", async () => {
-		const harness = makeHarness({ gracefulStopTimeoutMs: 100, forceStopTimeoutMs: 100 })
+		const harness = makeHarness({
+			gracefulStopTimeoutMs: 100,
+			forceStopTimeoutMs: 100,
+		})
 		activeHarnesses.push(harness)
-		const sentinel = Bun.spawn({ cmd: [process.execPath, "-e", "setInterval(() => {}, 1000)"], stdout: "ignore", stderr: "ignore" })
+		const sentinel = Bun.spawn({
+			cmd: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+			stdout: "ignore",
+			stderr: "ignore",
+		})
 		await Bun.sleep(50)
 		const instances = path.join(harness.runtimeDir, "instances")
 		fs.mkdirSync(instances, { recursive: true })
-		fs.writeFileSync(path.join(instances, `${sentinel.pid}.json`), JSON.stringify({
-			pid: sentinel.pid,
-			url: `http://127.0.0.1:${harness.port}`,
-			workdir: process.cwd(),
-			startedAt: new Date().toISOString(),
-			version: "test",
-			databasePath: harness.databasePath,
-			instanceId: "stale-instance",
-			processIdentity: "stale-process",
-		}), "utf8")
+		fs.writeFileSync(
+			path.join(instances, `${sentinel.pid}.json`),
+			JSON.stringify({
+				pid: sentinel.pid,
+				url: `http://127.0.0.1:${harness.port}`,
+				workdir: process.cwd(),
+				startedAt: new Date().toISOString(),
+				version: "test",
+				databasePath: harness.databasePath,
+				instanceId: "stale-instance",
+				processIdentity: "stale-process",
+			}),
+			"utf8",
+		)
 
 		try {
 			const stopped = await Effect.runPromise(harness.manager.stop)
 			expect(stopped.running).toBe(false)
-			expect(fs.existsSync(path.join(instances, `${sentinel.pid}.json`))).toBe(false)
+			expect(fs.existsSync(path.join(instances, `${sentinel.pid}.json`))).toBe(
+				false,
+			)
 			expect(sentinel.exitCode).toBeNull()
 		} finally {
 			sentinel.kill("SIGKILL")
@@ -467,11 +603,20 @@ describe("daemon manager", () => {
 	})
 
 	test("uses the shared global state dir regardless of caller cwd", async () => {
-		const projectDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "motel-daemon-project-")))
-		const otherProjectDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "motel-daemon-other-project-")))
-		const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), "motel-daemon-state-"))
+		const projectDir = fs.realpathSync(
+			fs.mkdtempSync(path.join(os.tmpdir(), "motel-daemon-project-")),
+		)
+		const otherProjectDir = fs.realpathSync(
+			fs.mkdtempSync(path.join(os.tmpdir(), "motel-daemon-other-project-")),
+		)
+		const stateRoot = fs.mkdtempSync(
+			path.join(os.tmpdir(), "motel-daemon-state-"),
+		)
 		const expectedRuntimeDir = path.join(stateRoot, "motel")
-		const expectedDatabasePath = path.join(expectedRuntimeDir, "telemetry.sqlite")
+		const expectedDatabasePath = path.join(
+			expectedRuntimeDir,
+			"telemetry.sqlite",
+		)
 		const originalXdg = process.env.XDG_STATE_HOME
 		process.env.XDG_STATE_HOME = stateRoot
 		let manager: ReturnType<typeof createDaemonManager> | null = null
@@ -490,7 +635,9 @@ describe("daemon manager", () => {
 				expect(started.workdir).toBe(projectDir)
 				expect(started.sameWorkdir).toBe(true)
 				expect(started.databasePath).toBe(expectedDatabasePath)
-				expect(started.logPath).toBe(path.join(expectedRuntimeDir, "daemon.log"))
+				expect(started.logPath).toBe(
+					path.join(expectedRuntimeDir, "daemon.log"),
+				)
 				expect(fs.existsSync(path.join(projectDir, ".motel-data"))).toBe(false)
 
 				const reused = await Effect.runPromise(manager.ensure)

@@ -2,7 +2,16 @@ import * as fs from "node:fs"
 import { promises as fsp } from "node:fs"
 import * as path from "node:path"
 import { Effect } from "effect"
-import { isAlive, isManagedDaemonProcess, listAliveEntries, motelStateDir, MOTEL_SERVICE_ID, processIdentity, removeRegistryEntry, type RegistryEntry } from "./registry.js"
+import {
+	isAlive,
+	isManagedDaemonProcess,
+	listAliveEntries,
+	motelStateDir,
+	MOTEL_SERVICE_ID,
+	processIdentity,
+	removeRegistryEntry,
+	type RegistryEntry,
+} from "./registry.js"
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")
 const DEFAULT_HOST = "127.0.0.1"
@@ -103,14 +112,28 @@ export class DaemonError extends Error {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const resolveConfig = (options: DaemonOptions = {}): DaemonConfig => {
-	const envBaseUrl = new URL(process.env.MOTEL_OTEL_BASE_URL?.trim() || process.env.MOTEL_OTEL_QUERY_URL?.trim() || `http://${DEFAULT_HOST}:${DEFAULT_PORT}`)
+	const envBaseUrl = new URL(
+		process.env.MOTEL_OTEL_BASE_URL?.trim() ||
+			process.env.MOTEL_OTEL_QUERY_URL?.trim() ||
+			`http://${DEFAULT_HOST}:${DEFAULT_PORT}`,
+	)
 	const repoRoot = path.resolve(options.repoRoot ?? DEFAULT_REPO_ROOT)
 	const workdir = path.resolve(options.workdir ?? process.cwd())
 	const runtimeDir = path.resolve(options.runtimeDir ?? motelStateDir())
-	const databasePath = path.resolve(options.databasePath ?? process.env.MOTEL_OTEL_DB_PATH?.trim() ?? path.join(runtimeDir, "telemetry.sqlite"))
-	const host = options.host ?? process.env.MOTEL_OTEL_HOST?.trim() ?? envBaseUrl.hostname
-	const envPort = Number.parseInt(process.env.MOTEL_OTEL_PORT?.trim() || envBaseUrl.port, 10)
-	const port = options.port ?? (Number.isFinite(envPort) && envPort > 0 ? envPort : DEFAULT_PORT)
+	const databasePath = path.resolve(
+		options.databasePath ??
+			process.env.MOTEL_OTEL_DB_PATH?.trim() ??
+			path.join(runtimeDir, "telemetry.sqlite"),
+	)
+	const host =
+		options.host ?? process.env.MOTEL_OTEL_HOST?.trim() ?? envBaseUrl.hostname
+	const envPort = Number.parseInt(
+		process.env.MOTEL_OTEL_PORT?.trim() || envBaseUrl.port,
+		10,
+	)
+	const port =
+		options.port ??
+		(Number.isFinite(envPort) && envPort > 0 ? envPort : DEFAULT_PORT)
 	return {
 		repoRoot,
 		serverEntry: path.join(repoRoot, "src/server.ts"),
@@ -126,17 +149,38 @@ const resolveConfig = (options: DaemonOptions = {}): DaemonConfig => {
 }
 
 const workdirMatches = (targetWorkdir: string, daemonWorkdir: string) => {
-	const normalizedTarget = targetWorkdir.endsWith(path.sep) ? targetWorkdir : `${targetWorkdir}${path.sep}`
-	const normalizedDaemon = daemonWorkdir.endsWith(path.sep) ? daemonWorkdir : `${daemonWorkdir}${path.sep}`
-	return normalizedTarget === normalizedDaemon || normalizedTarget.startsWith(normalizedDaemon)
+	const normalizedTarget = targetWorkdir.endsWith(path.sep)
+		? targetWorkdir
+		: `${targetWorkdir}${path.sep}`
+	const normalizedDaemon = daemonWorkdir.endsWith(path.sep)
+		? daemonWorkdir
+		: `${daemonWorkdir}${path.sep}`
+	return (
+		normalizedTarget === normalizedDaemon ||
+		normalizedTarget.startsWith(normalizedDaemon)
+	)
 }
 
-const pickByUrl = (entries: readonly RegistryEntry[], baseUrl: string, databasePath: string) => {
-	return entries
-		.filter((entry) => {
-			return entry.url === baseUrl && (entry.databasePath === undefined || entry.databasePath === databasePath)
-		})
-		.sort((a, b) => Number(b.databasePath === databasePath) - Number(a.databasePath === databasePath))[0] ?? null
+const pickByUrl = (
+	entries: readonly RegistryEntry[],
+	baseUrl: string,
+	databasePath: string,
+) => {
+	return (
+		entries
+			.filter((entry) => {
+				return (
+					entry.url === baseUrl &&
+					(entry.databasePath === undefined ||
+						entry.databasePath === databasePath)
+				)
+			})
+			.sort(
+				(a, b) =>
+					Number(b.databasePath === databasePath) -
+					Number(a.databasePath === databasePath),
+			)[0] ?? null
+	)
 }
 
 const expectedEnv = (config: DaemonConfig, instanceId?: string) => ({
@@ -151,19 +195,31 @@ const expectedEnv = (config: DaemonConfig, instanceId?: string) => ({
 	MOTEL_OTEL_LOGS_EXPORTER_URL: `${config.baseUrl}/v1/logs`,
 })
 
-export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager => {
+export const createDaemonManager = (
+	options: DaemonOptions = {},
+): DaemonManager => {
 	const config = resolveConfig(options)
 	const startTimeoutMs = options.startTimeoutMs ?? START_TIMEOUT_MS
 	const gracefulStopTimeoutMs = options.gracefulStopTimeoutMs ?? STOP_TIMEOUT_MS
 	const forceStopTimeoutMs = options.forceStopTimeoutMs ?? 2_000
-	const mapError = (error: unknown) => new DaemonError(error instanceof Error ? error.message : String(error))
-	const readRegistryEntry = () => pickByUrl(listAliveEntries(config.runtimeDir), config.baseUrl, config.databasePath)
+	const mapError = (error: unknown) =>
+		new DaemonError(error instanceof Error ? error.message : String(error))
+	const readRegistryEntry = () =>
+		pickByUrl(
+			listAliveEntries(config.runtimeDir),
+			config.baseUrl,
+			config.databasePath,
+		)
 
-	const fetchHealth = async (timeoutMs: number = HEALTH_FAST_TIMEOUT_MS): Promise<HealthShape | null> => {
+	const fetchHealth = async (
+		timeoutMs: number = HEALTH_FAST_TIMEOUT_MS,
+	): Promise<HealthShape | null> => {
 		try {
-			const response = await fetch(`${config.baseUrl}/api/health`, { signal: AbortSignal.timeout(timeoutMs) })
+			const response = await fetch(`${config.baseUrl}/api/health`, {
+				signal: AbortSignal.timeout(timeoutMs),
+			})
 			if (!response.ok) return null
-			const health = await response.json() as HealthShape
+			const health = (await response.json()) as HealthShape
 			return health.ok ? health : null
 		} catch {
 			return null
@@ -172,13 +228,17 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 
 	const fetchIngestProbe = async () => {
 		try {
-			const postEmpty = (path: string) => fetch(`${config.baseUrl}${path}`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: "{}",
-				signal: AbortSignal.timeout(INGEST_PROBE_TIMEOUT_MS),
-			})
-			const [traces, logs] = await Promise.all([postEmpty("/v1/traces"), postEmpty("/v1/logs")])
+			const postEmpty = (path: string) =>
+				fetch(`${config.baseUrl}${path}`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: "{}",
+					signal: AbortSignal.timeout(INGEST_PROBE_TIMEOUT_MS),
+				})
+			const [traces, logs] = await Promise.all([
+				postEmpty("/v1/traces"),
+				postEmpty("/v1/logs"),
+			])
 			return traces.ok && logs.ok
 		} catch {
 			return false
@@ -210,7 +270,12 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 			await fsp.rm(config.lockPath, { force: true })
 			return true
 		}
-		if (current.processIdentity ? processIdentity(current.pid) === current.processIdentity : isAlive(current.pid)) return false
+		if (
+			current.processIdentity
+				? processIdentity(current.pid) === current.processIdentity
+				: isAlive(current.pid)
+		)
+			return false
 		await fsp.rm(config.lockPath, { force: true })
 		return true
 	}
@@ -222,12 +287,18 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 		while (Date.now() < deadline) {
 			try {
 				const handle = await fsp.open(config.lockPath, "wx")
-				const contents = JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString(), processIdentity: processIdentity(process.pid) ?? undefined } satisfies LockShape)
+				const contents = JSON.stringify({
+					pid: process.pid,
+					createdAt: new Date().toISOString(),
+					processIdentity: processIdentity(process.pid) ?? undefined,
+				} satisfies LockShape)
 				await handle.writeFile(contents, "utf8")
 				return {
 					release: async () => {
 						await handle.close().catch(() => undefined)
-						await fsp.rm(config.lockPath, { force: true }).catch(() => undefined)
+						await fsp
+							.rm(config.lockPath, { force: true })
+							.catch(() => undefined)
 					},
 				}
 			} catch (error) {
@@ -238,7 +309,9 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 			}
 		}
 
-		throw new Error(`Timed out waiting for daemon startup lock at ${config.lockPath}`)
+		throw new Error(
+			`Timed out waiting for daemon startup lock at ${config.lockPath}`,
+		)
 	}
 
 	const openLogFile = async () => {
@@ -253,15 +326,28 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 			if (health) {
 				const mismatch = describeManagedMismatch(health)
 				const registry = readRegistryEntry()
-				if (!mismatch && health.pid === pid && health.instanceId === instanceId && registry?.pid === pid && registry.instanceId === instanceId && isManagedDaemonProcess(registry) && await fetchIngestProbe()) return health
+				if (
+					!mismatch &&
+					health.pid === pid &&
+					health.instanceId === instanceId &&
+					registry?.pid === pid &&
+					registry.instanceId === instanceId &&
+					isManagedDaemonProcess(registry) &&
+					(await fetchIngestProbe())
+				)
+					return health
 				if (mismatch) throw new Error(mismatch)
 			}
 			if (!isAlive(pid)) {
-				throw new Error(`Daemon process ${pid} exited before becoming healthy. See ${config.logPath}.`)
+				throw new Error(
+					`Daemon process ${pid} exited before becoming healthy. See ${config.logPath}.`,
+				)
 			}
 			await sleep(START_POLL_INTERVAL_MS)
 		}
-		throw new Error(`Timed out waiting for daemon health at ${config.baseUrl}/api/health. See ${config.logPath}.`)
+		throw new Error(
+			`Timed out waiting for daemon health at ${config.baseUrl}/api/health. See ${config.logPath}.`,
+		)
 	}
 
 	const waitUntilNotOwned = async (entry: RegistryEntry, timeoutMs: number) => {
@@ -275,7 +361,9 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 
 	const stopPid = async (entry: RegistryEntry) => {
 		if (!isManagedDaemonProcess(entry)) {
-			throw new Error(`Refusing to stop pid ${entry.pid}: registry identity does not match the running managed daemon.`)
+			throw new Error(
+				`Refusing to stop pid ${entry.pid}: registry identity does not match the running managed daemon.`,
+			)
 		}
 		try {
 			process.kill(entry.pid, "SIGTERM")
@@ -284,21 +372,24 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 			if (errno.code !== "ESRCH") throw error
 		}
 
-		if (!await waitUntilNotOwned(entry, gracefulStopTimeoutMs)) {
+		if (!(await waitUntilNotOwned(entry, gracefulStopTimeoutMs))) {
 			try {
 				process.kill(entry.pid, "SIGKILL")
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
 			}
-			if (!await waitUntilNotOwned(entry, forceStopTimeoutMs)) {
+			if (!(await waitUntilNotOwned(entry, forceStopTimeoutMs))) {
 				throw new Error(`Timed out force-killing daemon ${entry.pid}.`)
 			}
 		}
 		const current = readRegistryEntry()
-		if (current?.pid === entry.pid && current.instanceId === entry.instanceId) removeRegistryEntry(entry.pid, config.runtimeDir)
+		if (current?.pid === entry.pid && current.instanceId === entry.instanceId)
+			removeRegistryEntry(entry.pid, config.runtimeDir)
 	}
 
-	const getStatus = async (timeoutMs: number = HEALTH_FAST_TIMEOUT_MS): Promise<DaemonStatus> => {
+	const getStatus = async (
+		timeoutMs: number = HEALTH_FAST_TIMEOUT_MS,
+	): Promise<DaemonStatus> => {
 		const registry = readRegistryEntry()
 		const health = await fetchHealth(timeoutMs)
 		if (!health) {
@@ -312,8 +403,12 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 				workdir: registry?.workdir ?? null,
 				startedAt: registry?.startedAt ?? null,
 				version: registry?.version ?? null,
-				sameWorkdir: registry ? workdirMatches(config.workdir, registry.workdir) : false,
-				reason: registry ? "Registry entry exists but daemon is not healthy." : null,
+				sameWorkdir: registry
+					? workdirMatches(config.workdir, registry.workdir)
+					: false,
+				reason: registry
+					? "Registry entry exists but daemon is not healthy."
+					: null,
 				logPath: config.logPath,
 				lockPath: config.lockPath,
 				registryPid: registry?.pid ?? null,
@@ -321,7 +416,11 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 		}
 
 		const mismatch = describeManagedMismatch(health)
-		const managed = mismatch === null && registry?.pid === health.pid && registry.instanceId === health.instanceId && isManagedDaemonProcess(registry)
+		const managed =
+			mismatch === null &&
+			registry?.pid === health.pid &&
+			registry.instanceId === health.instanceId &&
+			isManagedDaemonProcess(registry)
 		return {
 			running: mismatch === null,
 			managed,
@@ -333,7 +432,11 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 			startedAt: health.startedAt,
 			version: health.version,
 			sameWorkdir: workdirMatches(config.workdir, health.workdir),
-			reason: mismatch ?? (managed ? null : "Responsive motel server is not an identity-verified managed daemon."),
+			reason:
+				mismatch ??
+				(managed
+					? null
+					: "Responsive motel server is not an identity-verified managed daemon."),
 			logPath: config.logPath,
 			lockPath: config.lockPath,
 			registryPid: registry?.pid ?? null,
@@ -351,10 +454,16 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 			// /api/health can stay healthy after the lazy ingest worker/RPC path
 			// has been poisoned by an interrupted request. Empty OTLP posts are
 			// side-effect free and exercise the same path real exporters need.
-			if (existing.pid === process.pid || await fetchIngestProbe()) return existing
+			if (existing.pid === process.pid || (await fetchIngestProbe()))
+				return existing
 			if (existingEntry) await stopPid(existingEntry)
 		}
-		if (!existing.running && existingEntry && isManagedDaemonProcess(existingEntry)) await stopPid(existingEntry)
+		if (
+			!existing.running &&
+			existingEntry &&
+			isManagedDaemonProcess(existingEntry)
+		)
+			await stopPid(existingEntry)
 		if (existing.service !== null && existing.reason) {
 			throw new Error(existing.reason)
 		}
@@ -369,7 +478,8 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 			// while the runtime warms up.
 			const rechecked = await getStatus(HEALTH_PATIENT_TIMEOUT_MS)
 			if (rechecked.managed && rechecked.running) {
-				if (rechecked.pid === process.pid || await fetchIngestProbe()) return rechecked
+				if (rechecked.pid === process.pid || (await fetchIngestProbe()))
+					return rechecked
 				const recheckedEntry = readRegistryEntry()
 				if (recheckedEntry) await stopPid(recheckedEntry)
 			}
@@ -423,12 +533,27 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 				const entry = readRegistryEntry()
 				if (entry?.pid === spawnedPid) {
 					await stopPid(entry).catch(() => undefined)
-				} else if (spawnedIdentity && processIdentity(spawnedPid) === spawnedIdentity) {
-					try { process.kill(spawnedPid, "SIGTERM") } catch { /* already exited */ }
+				} else if (
+					spawnedIdentity &&
+					processIdentity(spawnedPid) === spawnedIdentity
+				) {
+					try {
+						process.kill(spawnedPid, "SIGTERM")
+					} catch {
+						/* already exited */
+					}
 					const deadline = Date.now() + gracefulStopTimeoutMs
-					while (Date.now() < deadline && processIdentity(spawnedPid) === spawnedIdentity) await sleep(POLL_INTERVAL_MS)
+					while (
+						Date.now() < deadline &&
+						processIdentity(spawnedPid) === spawnedIdentity
+					)
+						await sleep(POLL_INTERVAL_MS)
 					if (processIdentity(spawnedPid) === spawnedIdentity) {
-						try { process.kill(spawnedPid, "SIGKILL") } catch { /* already exited */ }
+						try {
+							process.kill(spawnedPid, "SIGKILL")
+						} catch {
+							/* already exited */
+						}
 					}
 				}
 			}
@@ -442,10 +567,15 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 		const status = await getStatus()
 		if (status.pid === null) return status
 		if (status.service !== null && status.service !== MOTEL_SERVICE_ID) {
-			throw new Error(`Refusing to stop non-motel service ${status.service} on ${status.url}.`)
+			throw new Error(
+				`Refusing to stop non-motel service ${status.service} on ${status.url}.`,
+			)
 		}
 		const entry = readRegistryEntry()
-		if (!entry || entry.pid !== status.pid) throw new Error(`Refusing to stop pid ${status.pid}: no matching managed registry entry.`)
+		if (!entry || entry.pid !== status.pid)
+			throw new Error(
+				`Refusing to stop pid ${status.pid}: no matching managed registry entry.`,
+			)
 		await stopPid(entry)
 		return await getStatus()
 	}
@@ -480,7 +610,15 @@ export const createDaemonManager = (options: DaemonOptions = {}): DaemonManager 
 	}
 }
 
-export const applyManagedDaemonEnv = Effect.suspend(() => createDaemonManager().applyEnv)
-export const getManagedDaemonStatus = Effect.suspend(() => createDaemonManager().getStatus)
-export const ensureManagedDaemon = Effect.suspend(() => createDaemonManager().ensure)
-export const stopManagedDaemon = Effect.suspend(() => createDaemonManager().stop)
+export const applyManagedDaemonEnv = Effect.suspend(
+	() => createDaemonManager().applyEnv,
+)
+export const getManagedDaemonStatus = Effect.suspend(
+	() => createDaemonManager().getStatus,
+)
+export const ensureManagedDaemon = Effect.suspend(
+	() => createDaemonManager().ensure,
+)
+export const stopManagedDaemon = Effect.suspend(
+	() => createDaemonManager().stop,
+)

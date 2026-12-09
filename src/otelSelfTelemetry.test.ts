@@ -8,7 +8,10 @@ const tempDirs: Array<string> = []
 
 const randomPort = () => 32000 + Math.floor(Math.random() * 2000)
 
-const waitFor = async <A>(read: () => Promise<A | null>, timeoutMs = 8_000): Promise<A> => {
+const waitFor = async <A>(
+	read: () => Promise<A | null>,
+	timeoutMs = 8_000,
+): Promise<A> => {
 	const deadline = Date.now() + timeoutMs
 	while (Date.now() < deadline) {
 		const value = await read()
@@ -19,7 +22,8 @@ const waitFor = async <A>(read: () => Promise<A | null>, timeoutMs = 8_000): Pro
 }
 
 afterEach(() => {
-	for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+	for (const dir of tempDirs.splice(0))
+		fs.rmSync(dir, { recursive: true, force: true })
 })
 
 describe("OTel self-telemetry", () => {
@@ -79,21 +83,35 @@ describe("OTel self-telemetry", () => {
 			})
 			const exitCode = await probe.exited
 			if (exitCode !== 0) {
-				throw new Error(`OTel probe failed: ${await new Response(probe.stderr).text()}`)
+				throw new Error(
+					`OTel probe failed: ${await new Response(probe.stderr).text()}`,
+				)
 			}
 
 			const trace = await waitFor(async () => {
-				const response = await fetch(`${baseUrl}/api/traces?service=otel-probe&lookback=1440`)
-				const body = await response.json() as {
-					data: ReadonlyArray<{ traceId: string; rootOperationName: string; spanCount: number }>
+				const response = await fetch(
+					`${baseUrl}/api/traces?service=otel-probe&lookback=1440`,
+				)
+				const body = (await response.json()) as {
+					data: ReadonlyArray<{
+						traceId: string
+						rootOperationName: string
+						spanCount: number
+					}>
 				}
-				return body.data.find((item) => item.rootOperationName === "otel-probe-span") ?? null
+				return (
+					body.data.find(
+						(item) => item.rootOperationName === "otel-probe-span",
+					) ?? null
+				)
 			})
 			expect(trace.spanCount).toBe(1)
 
 			const log = await waitFor(async () => {
-				const response = await fetch(`${baseUrl}/api/logs?service=otel-probe&lookback=1440`)
-				const body = await response.json() as {
+				const response = await fetch(
+					`${baseUrl}/api/logs?service=otel-probe&lookback=1440`,
+				)
+				const body = (await response.json()) as {
 					data: ReadonlyArray<{ body: string; traceId: string | null }>
 				}
 				return body.data.find((item) => item.body === "otel-probe-log") ?? null

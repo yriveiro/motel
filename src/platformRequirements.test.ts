@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 
 const root = path.resolve(import.meta.dir, "..")
-const read = (relative: string) => readFileSync(path.join(root, relative), "utf8")
+const read = (relative: string) =>
+	readFileSync(path.join(root, relative), "utf8")
 
 type Manifest = {
 	readonly packageManager?: string
@@ -25,7 +26,10 @@ describe("platform requirements", () => {
 	})
 
 	test("CI and publish workflows read the Bun version from package.json", () => {
-		for (const workflow of [".github/workflows/ci.yml", ".github/workflows/publish.yml"]) {
+		for (const workflow of [
+			".github/workflows/ci.yml",
+			".github/workflows/publish.yml",
+		]) {
 			const source = read(workflow)
 			expect(source).toContain("bun-version-file: package.json")
 			expect(source).not.toMatch(/bun-version:\s*(latest|\d)/)
@@ -37,7 +41,9 @@ describe("platform requirements", () => {
 		expect(minimum).toBe("1.4.5")
 		const readme = read("README.md")
 		expect(readme).toContain(`bash -s "bun-v${minimum}"`)
-		expect(readme).toContain(`matching \`package.json\` \`engines.bun\` (\`>=${minimum}\`)`)
+		expect(readme).toContain(
+			`matching \`package.json\` \`engines.bun\` (\`>=${minimum}\`)`,
+		)
 	})
 
 	test("audited dependency set stays aligned with the Bun 1.4.5 platform", () => {

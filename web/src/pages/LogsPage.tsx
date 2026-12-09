@@ -24,14 +24,15 @@ export function LogsPage() {
 	const [bodySearch, setBodySearch] = useState(searchParams.get("body") || "")
 
 	const logsAtom = useMemo(
-		() => MotelClient.query("telemetry", "logs", {
-			query: {
-				...(service ? { service } : {}),
-				...(severity ? { severity } : {}),
-				...(bodySearch ? { body: bodySearch } : {}),
-				limit: 200,
-			},
-		}),
+		() =>
+			MotelClient.query("telemetry", "logs", {
+				query: {
+					...(service ? { service } : {}),
+					...(severity ? { severity } : {}),
+					...(bodySearch ? { body: bodySearch } : {}),
+					limit: 200,
+				},
+			}),
 		[service, severity, bodySearch],
 	)
 
@@ -54,11 +55,19 @@ export function LogsPage() {
 			<div className="border-b border-white/5 shrink-0">
 				<PageContainer className="flex items-center gap-3 py-3">
 					<form onSubmit={handleSearch} className="contents">
-						<SearchInput value={bodySearch} onChange={setBodySearch} placeholder="Search log body..." />
+						<SearchInput
+							value={bodySearch}
+							onChange={setBodySearch}
+							placeholder="Search log body..."
+						/>
 					</form>
 					<div className="flex gap-1">
 						{SEVERITIES.map((sev) => (
-							<FilterPill key={sev} active={severity === sev} onClick={() => toggleSeverity(sev)}>
+							<FilterPill
+								key={sev}
+								active={severity === sev}
+								onClick={() => toggleSeverity(sev)}
+							>
 								{sev}
 							</FilterPill>
 						))}
@@ -85,11 +94,19 @@ export function LogsPage() {
 
 function LogTable({ atom }: { atom: any }) {
 	const result = useAtomValue(atom) as AsyncResult.AsyncResult<{
-		data: Array<{ id: string; timestamp: Date; serviceName: string; severityText: string; body: string; traceId: string | null }>
+		data: Array<{
+			id: string
+			timestamp: Date
+			serviceName: string
+			severityText: string
+			body: string
+			traceId: string | null
+		}>
 	}>
 
 	if (result._tag !== "Success") {
-		if (result._tag === "Failure") return <ErrorState message="Failed to load logs" />
+		if (result._tag === "Failure")
+			return <ErrorState message="Failed to load logs" />
 		return <LoadingState message="Loading logs..." />
 	}
 
@@ -100,22 +117,49 @@ function LogTable({ atom }: { atom: any }) {
 		<table className="w-full">
 			<thead>
 				<tr className="text-left text-sm text-zinc-500 sticky top-0 bg-zinc-950">
-					<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">Time</th>
-					<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">Level</th>
-					<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-28">Service</th>
-					<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">Body</th>
+					<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">
+						Time
+					</th>
+					<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">
+						Level
+					</th>
+					<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-28">
+						Service
+					</th>
+					<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">
+						Body
+					</th>
 				</tr>
 			</thead>
 			<tbody>
 				{logs.map((log) => (
-					<tr key={log.id} className="border-t border-white/5 hover:bg-white/[0.03]">
-						<td className="py-2 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top whitespace-nowrap">{formatTimestamp(log.timestamp)}</td>
-						<td className="py-2 px-4 align-top"><SeverityBadge severity={log.severityText} /></td>
-						<td className="py-2 px-4 text-sm align-top whitespace-nowrap" style={{ color: serviceColor(log.serviceName) }}>{log.serviceName}</td>
+					<tr
+						key={log.id}
+						className="border-t border-white/5 hover:bg-white/[0.03]"
+					>
+						<td className="py-2 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top whitespace-nowrap">
+							{formatTimestamp(log.timestamp)}
+						</td>
+						<td className="py-2 px-4 align-top">
+							<SeverityBadge severity={log.severityText} />
+						</td>
+						<td
+							className="py-2 px-4 text-sm align-top whitespace-nowrap"
+							style={{ color: serviceColor(log.serviceName) }}
+						>
+							{log.serviceName}
+						</td>
 						<td className="py-2 pl-4 pr-6 text-sm text-zinc-300 whitespace-pre-wrap break-words align-top">
 							{log.traceId ? (
-								<Link to={`/trace/${log.traceId}`} className="text-inherit no-underline hover:text-accent">{log.body}</Link>
-							) : log.body}
+								<Link
+									to={`/trace/${log.traceId}`}
+									className="text-inherit no-underline hover:text-accent"
+								>
+									{log.body}
+								</Link>
+							) : (
+								log.body
+							)}
 						</td>
 					</tr>
 				))}

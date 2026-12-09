@@ -33,7 +33,14 @@ function formatAxisTime(ms: number, totalMs: number): string {
 
 type View = { start: number; end: number }
 
-export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId, onSelectSpan, logs }: WaterfallProps) {
+export function Waterfall({
+	spans,
+	traceStartMs,
+	traceDurationMs,
+	selectedSpanId,
+	onSelectSpan,
+	logs,
+}: WaterfallProps) {
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const timelineRef = useRef<HTMLDivElement>(null)
 
@@ -57,7 +64,8 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 	const childCounts = useMemo(() => {
 		const counts = new Map<string, number>()
 		for (const s of spans) {
-			if (s.parentSpanId) counts.set(s.parentSpanId, (counts.get(s.parentSpanId) ?? 0) + 1)
+			if (s.parentSpanId)
+				counts.set(s.parentSpanId, (counts.get(s.parentSpanId) ?? 0) + 1)
 		}
 		return counts
 	}, [spans])
@@ -141,19 +149,45 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 		if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "auto" })
 	}, [selectedSpanId, visibleSpans, virtualizer])
 
-	const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-		// Zoom keyboard controls
-		if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomAt(0.5, 1 / 1.5); return }
-		if (e.key === "-") { e.preventDefault(); zoomAt(0.5, 1.5); return }
-		if (e.key === "0") { e.preventDefault(); setView({ start: 0, end: 1 }); return }
+	const handleKeyDown = useCallback(
+		(e: React.KeyboardEvent) => {
+			// Zoom keyboard controls
+			if (e.key === "+" || e.key === "=") {
+				e.preventDefault()
+				zoomAt(0.5, 1 / 1.5)
+				return
+			}
+			if (e.key === "-") {
+				e.preventDefault()
+				zoomAt(0.5, 1.5)
+				return
+			}
+			if (e.key === "0") {
+				e.preventDefault()
+				setView({ start: 0, end: 1 })
+				return
+			}
 
-		if (!visibleSpans.length) return
-		const idx = selectedSpanId ? visibleSpans.findIndex((s) => s.spanId === selectedSpanId) : -1
-		if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); onSelectSpan(visibleSpans[Math.min(idx + 1, visibleSpans.length - 1)]!.spanId) }
-		else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); onSelectSpan(visibleSpans[Math.max(idx - 1, 0)]!.spanId) }
-		else if (e.key === "Escape") { e.preventDefault(); onSelectSpan(null) }
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [spans, selectedSpanId, onSelectSpan])
+			if (!visibleSpans.length) return
+			const idx = selectedSpanId
+				? visibleSpans.findIndex((s) => s.spanId === selectedSpanId)
+				: -1
+			if (e.key === "ArrowDown" || e.key === "j") {
+				e.preventDefault()
+				onSelectSpan(
+					visibleSpans[Math.min(idx + 1, visibleSpans.length - 1)]!.spanId,
+				)
+			} else if (e.key === "ArrowUp" || e.key === "k") {
+				e.preventDefault()
+				onSelectSpan(visibleSpans[Math.max(idx - 1, 0)]!.spanId)
+			} else if (e.key === "Escape") {
+				e.preventDefault()
+				onSelectSpan(null)
+			}
+			// eslint-disable-next-line react-hooks/exhaustive-deps
+		},
+		[spans, selectedSpanId, onSelectSpan],
+	)
 
 	/** Zoom at a fractional anchor (0..1 within the current view) by a factor (<1 zooms in, >1 zooms out) */
 	const zoomAt = useCallback((anchorInView: number, factor: number) => {
@@ -163,8 +197,14 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 			let newSpan = Math.max(MIN_VIEW_SPAN, Math.min(1, span * factor))
 			let newStart = anchorAbs - anchorInView * newSpan
 			let newEnd = newStart + newSpan
-			if (newStart < 0) { newStart = 0; newEnd = newSpan }
-			if (newEnd > 1) { newEnd = 1; newStart = 1 - newSpan }
+			if (newStart < 0) {
+				newStart = 0
+				newEnd = newSpan
+			}
+			if (newEnd > 1) {
+				newEnd = 1
+				newStart = 1 - newSpan
+			}
 			return { start: newStart, end: newEnd }
 		})
 	}, [])
@@ -180,31 +220,38 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 	}, [])
 
 	// Wheel: zoom with meta/ctrl/alt or pinch, pan on horizontal scroll
-	const handleWheel = useCallback((e: React.WheelEvent) => {
-		const rect = timelineRef.current?.getBoundingClientRect()
-		if (!rect) return
-		const barColumnLeft = rect.left + LABEL_WIDTH
-		const barColumnWidth = rect.width - LABEL_WIDTH
-		if (barColumnWidth <= 0) return
-		// Horizontal scroll → pan
-		if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-			e.preventDefault()
-			const span = view.end - view.start
-			panBy((e.deltaX / barColumnWidth) * span)
-			return
-		}
-		// Zoom: ctrlKey is set by browsers for trackpad pinch; meta/alt as explicit modifiers
-		if (e.ctrlKey || e.metaKey || e.altKey) {
-			e.preventDefault()
-			const anchor = (e.clientX - barColumnLeft) / barColumnWidth
-			const factor = e.deltaY > 0 ? 1.15 : 1 / 1.15
-			zoomAt(Math.max(0, Math.min(1, anchor)), factor)
-		}
-		// Plain vertical scroll falls through to scroll the row list
-	}, [view, panBy, zoomAt])
+	const handleWheel = useCallback(
+		(e: React.WheelEvent) => {
+			const rect = timelineRef.current?.getBoundingClientRect()
+			if (!rect) return
+			const barColumnLeft = rect.left + LABEL_WIDTH
+			const barColumnWidth = rect.width - LABEL_WIDTH
+			if (barColumnWidth <= 0) return
+			// Horizontal scroll → pan
+			if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+				e.preventDefault()
+				const span = view.end - view.start
+				panBy((e.deltaX / barColumnWidth) * span)
+				return
+			}
+			// Zoom: ctrlKey is set by browsers for trackpad pinch; meta/alt as explicit modifiers
+			if (e.ctrlKey || e.metaKey || e.altKey) {
+				e.preventDefault()
+				const anchor = (e.clientX - barColumnLeft) / barColumnWidth
+				const factor = e.deltaY > 0 ? 1.15 : 1 / 1.15
+				zoomAt(Math.max(0, Math.min(1, anchor)), factor)
+			}
+			// Plain vertical scroll falls through to scroll the row list
+		},
+		[view, panBy, zoomAt],
+	)
 
 	// Drag to pan on empty timeline area (middle-click or click in gaps)
-	const dragStart = useRef<{ x: number; viewStart: number; moved: boolean } | null>(null)
+	const dragStart = useRef<{
+		x: number
+		viewStart: number
+		moved: boolean
+	} | null>(null)
 	const handleTimelineMouseDown = (e: React.MouseEvent) => {
 		if (e.button !== 0 && e.button !== 1) return
 		dragStart.current = { x: e.clientX, viewStart: view.start, moved: false }
@@ -227,7 +274,9 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 				return { start: newStart, end: newStart + currentSpan }
 			})
 		}
-		const onUp = () => { dragStart.current = null }
+		const onUp = () => {
+			dragStart.current = null
+		}
 		window.addEventListener("mousemove", onMove)
 		window.addEventListener("mouseup", onUp)
 		return () => {
@@ -257,7 +306,8 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 	})
 
 	/** Convert absolute trace-fraction to visible percent within the timeline column */
-	const toViewPct = (absFraction: number) => ((absFraction - view.start) / viewSpan) * 100
+	const toViewPct = (absFraction: number) =>
+		((absFraction - view.start) / viewSpan) * 100
 
 	return (
 		<div
@@ -298,11 +348,21 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 					{ticks.map((t, i) => {
 						const last = i === ticks.length - 1
 						return (
-							<div key={t.ms} className="absolute top-0 bottom-0" style={{ left: `${t.pct}%` }}>
+							<div
+								key={t.ms}
+								className="absolute top-0 bottom-0"
+								style={{ left: `${t.pct}%` }}
+							>
 								<div className="absolute top-0 bottom-0 border-l border-white/5" />
 								<span
 									className="absolute bottom-1 text-sm tabular-nums text-zinc-600 whitespace-nowrap"
-									style={i === 0 ? { left: 6 } : last ? { right: 6, left: "auto" } : { left: "50%", transform: "translateX(-50%)" }}
+									style={
+										i === 0
+											? { left: 6 }
+											: last
+												? { right: 6, left: "auto" }
+												: { left: "50%", transform: "translateX(-50%)" }
+									}
 								>
 									{formatAxisTime(t.ms, dur)}
 								</span>
@@ -315,7 +375,10 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 			{/* Rows */}
 			<div className="relative w-full" style={{ height: totalHeight }}>
 				{/* Full-height gridlines aligned with view ticks */}
-				<div className="absolute pointer-events-none" style={{ left: LABEL_WIDTH, right: 0, top: 0, bottom: 0 }}>
+				<div
+					className="absolute pointer-events-none"
+					style={{ left: LABEL_WIDTH, right: 0, top: 0, bottom: 0 }}
+				>
 					{ticks.slice(1, -1).map((t) => (
 						<div
 							key={t.ms}
@@ -332,8 +395,14 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 
 					// Clip to visible window
 					const isVisible = spanEndFrac > view.start && spanStartFrac < view.end
-					const barLeftPct = Math.max(0, toViewPct(Math.max(spanStartFrac, view.start)))
-					const barRightPct = Math.min(100, toViewPct(Math.min(spanEndFrac, view.end)))
+					const barLeftPct = Math.max(
+						0,
+						toViewPct(Math.max(spanStartFrac, view.start)),
+					)
+					const barRightPct = Math.min(
+						100,
+						toViewPct(Math.min(spanEndFrac, view.end)),
+					)
 					const barWPct = Math.max(0, barRightPct - barLeftPct)
 					const clippedLeft = spanStartFrac < view.start
 					const clippedRight = spanEndFrac > view.end
@@ -391,22 +460,27 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 									/>
 								)}
 
-							{cc > 0 ? (
-								<button
-									type="button"
-									className="shrink-0 text-sm tabular-nums rounded px-1 border border-white/10 text-zinc-400 bg-zinc-900 relative z-10 leading-none py-0.5 cursor-pointer hover:text-zinc-200 hover:border-white/20 flex items-center gap-0.5"
-									title={`${isCollapsed ? "Expand" : "Collapse"} ${dc} descendant${dc === 1 ? "" : "s"}`}
-									onClick={(e) => { e.stopPropagation(); toggleCollapse(span.spanId) }}
-								>
-									<span>{isCollapsed ? dc : cc}</span>
-									<span className="text-zinc-500" aria-hidden>{isCollapsed ? "›" : "⌄"}</span>
-								</button>
-							) : (
-								<span
-									className="shrink-0 size-1.5 rounded-full relative z-10"
-									style={{ backgroundColor: barColor }}
-								/>
-							)}
+								{cc > 0 ? (
+									<button
+										type="button"
+										className="shrink-0 text-sm tabular-nums rounded px-1 border border-white/10 text-zinc-400 bg-zinc-900 relative z-10 leading-none py-0.5 cursor-pointer hover:text-zinc-200 hover:border-white/20 flex items-center gap-0.5"
+										title={`${isCollapsed ? "Expand" : "Collapse"} ${dc} descendant${dc === 1 ? "" : "s"}`}
+										onClick={(e) => {
+											e.stopPropagation()
+											toggleCollapse(span.spanId)
+										}}
+									>
+										<span>{isCollapsed ? dc : cc}</span>
+										<span className="text-zinc-500" aria-hidden>
+											{isCollapsed ? "›" : "⌄"}
+										</span>
+									</button>
+								) : (
+									<span
+										className="shrink-0 size-1.5 rounded-full relative z-10"
+										style={{ backgroundColor: barColor }}
+									/>
+								)}
 
 								<p
 									className={`whitespace-nowrap overflow-hidden text-ellipsis text-sm min-w-0 relative z-10 ${
@@ -418,19 +492,30 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 								</p>
 
 								{(() => {
-									const parent = span.parentSpanId ? spans.find((s) => s.spanId === span.parentSpanId) : null
-									const differsFromParent = !parent || parent.serviceName !== span.serviceName
+									const parent = span.parentSpanId
+										? spans.find((s) => s.spanId === span.parentSpanId)
+										: null
+									const differsFromParent =
+										!parent || parent.serviceName !== span.serviceName
 									return differsFromParent && span.depth > 0 ? (
-										<span className="text-sm text-zinc-600 shrink-0 truncate max-w-28 relative z-10" title={span.serviceName}>
+										<span
+											className="text-sm text-zinc-600 shrink-0 truncate max-w-28 relative z-10"
+											title={span.serviceName}
+										>
 											{span.serviceName}
 										</span>
 									) : null
 								})()}
 
 								<div className="ml-auto shrink-0 flex items-center gap-1.5 relative z-10">
-									{isErr && <span className="text-sm text-red-400 font-medium">!</span>}
+									{isErr && (
+										<span className="text-sm text-red-400 font-medium">!</span>
+									)}
 									{lc > 0 && (
-										<span className="text-sm text-zinc-600 tabular-nums" title={`${lc} log${lc === 1 ? "" : "s"}`}>
+										<span
+											className="text-sm text-zinc-600 tabular-nums"
+											title={`${lc} log${lc === 1 ? "" : "s"}`}
+										>
 											{lc}L
 										</span>
 									)}
@@ -456,58 +541,65 @@ export function Waterfall({ spans, traceStartMs, traceDurationMs, selectedSpanId
 												borderBottomRightRadius: clippedRight ? 0 : undefined,
 											}}
 										/>
-										{showDuration && (() => {
-											// Placement strategy:
-											// - If bar is wide enough, render the label INSIDE the bar, right-aligned, white.
-											// - Else if the bar is in the right portion of the screen, render LEFT of the bar.
-											// - Otherwise, render RIGHT of the bar.
-											const barRightPct = barLeftPct + barWPct
-											const insideBar = barWPct >= 12
-											const placeLeft = !insideBar && barRightPct > 70
-											const label = formatDuration(span.durationMs)
-											if (insideBar) {
+										{showDuration &&
+											(() => {
+												// Placement strategy:
+												// - If bar is wide enough, render the label INSIDE the bar, right-aligned, white.
+												// - Else if the bar is in the right portion of the screen, render LEFT of the bar.
+												// - Otherwise, render RIGHT of the bar.
+												const barRightPct = barLeftPct + barWPct
+												const insideBar = barWPct >= 12
+												const placeLeft = !insideBar && barRightPct > 70
+												const label = formatDuration(span.durationMs)
+												if (insideBar) {
+													return (
+														<span
+															className="absolute top-1/2 -translate-y-1/2 text-sm tabular-nums text-white/90 whitespace-nowrap pointer-events-none pr-1.5 text-right"
+															style={{
+																left: `${barLeftPct}%`,
+																width: `${barWPct}%`,
+															}}
+														>
+															{label}
+														</span>
+													)
+												}
+												if (placeLeft) {
+													return (
+														<span
+															className="absolute top-1/2 -translate-y-1/2 text-sm tabular-nums text-zinc-500 whitespace-nowrap pointer-events-none pr-1.5 text-right"
+															style={{ right: `${100 - barLeftPct}%` }}
+														>
+															{label}
+														</span>
+													)
+												}
 												return (
 													<span
-														className="absolute top-1/2 -translate-y-1/2 text-sm tabular-nums text-white/90 whitespace-nowrap pointer-events-none pr-1.5 text-right"
-														style={{ left: `${barLeftPct}%`, width: `${barWPct}%` }}
+														className="absolute top-1/2 -translate-y-1/2 text-sm tabular-nums text-zinc-500 whitespace-nowrap pointer-events-none pl-1.5"
+														style={{ left: `${barRightPct}%` }}
 													>
 														{label}
 													</span>
 												)
-											}
-											if (placeLeft) {
-												return (
-													<span
-														className="absolute top-1/2 -translate-y-1/2 text-sm tabular-nums text-zinc-500 whitespace-nowrap pointer-events-none pr-1.5 text-right"
-														style={{ right: `${100 - barLeftPct}%` }}
-													>
-														{label}
-													</span>
-												)
-											}
-											return (
-												<span
-													className="absolute top-1/2 -translate-y-1/2 text-sm tabular-nums text-zinc-500 whitespace-nowrap pointer-events-none pl-1.5"
-													style={{ left: `${barRightPct}%` }}
-												>
-													{label}
-												</span>
-											)
-										})()}
+											})()}
 									</>
 								)}
 								{/* Off-screen indicator arrows */}
 								{!isVisible && spanEndFrac <= view.start && (
-									<span className="absolute top-1/2 -translate-y-1/2 left-1 text-sm text-zinc-700">‹</span>
+									<span className="absolute top-1/2 -translate-y-1/2 left-1 text-sm text-zinc-700">
+										‹
+									</span>
 								)}
 								{!isVisible && spanStartFrac >= view.end && (
-									<span className="absolute top-1/2 -translate-y-1/2 right-1 text-sm text-zinc-700">›</span>
+									<span className="absolute top-1/2 -translate-y-1/2 right-1 text-sm text-zinc-700">
+										›
+									</span>
 								)}
 							</div>
 						</div>
 					)
 				})}
-
 			</div>
 		</div>
 	)

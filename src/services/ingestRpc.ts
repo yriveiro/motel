@@ -22,9 +22,12 @@ import * as Rpc from "effect/rpc/Rpc"
 import * as RpcGroup from "effect/rpc/RpcGroup"
 import { StructuredCloneable } from "./workerSchema.ts"
 
-export class IngestError extends Schema.TaggedError<IngestError>()("IngestError", {
-	message: Schema.String,
-}) {}
+export class IngestError extends Schema.TaggedError<IngestError>()(
+	"IngestError",
+	{
+		message: Schema.String,
+	},
+) {}
 
 export const IngestRpcs = RpcGroup.make(
 	Rpc.make("ingestTraces", {

@@ -4,7 +4,12 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, References } from "effect"
-import { attributeFiltersFromArgs, attributeContainsFiltersFromArgs, isAttributeFilterToken, isAttributeContainsToken } from "./queryFilters.js"
+import {
+	attributeFiltersFromArgs,
+	attributeContainsFiltersFromArgs,
+	isAttributeFilterToken,
+	isAttributeContainsToken,
+} from "./queryFilters.js"
 
 describe("motel telemetry store", () => {
 	const tempDir = mkdtempSync(join(tmpdir(), "motel-test-"))
@@ -12,29 +17,38 @@ describe("motel telemetry store", () => {
 	const previousDatabasePath = process.env.MOTEL_OTEL_DB_PATH
 	const previousRetentionHours = process.env.MOTEL_OTEL_RETENTION_HOURS
 	let storeRuntime: Awaited<typeof import("./runtime.ts")>["storeRuntime"]
-	let TelemetryStore: Awaited<typeof import("./services/TelemetryStore.ts")>["TelemetryStore"]
-	let motelOpenApiSpec: Awaited<typeof import("./httpApi.ts")>["motelOpenApiSpec"]
+	let TelemetryStore: Awaited<
+		typeof import("./services/TelemetryStore.ts")
+	>["TelemetryStore"]
+	let motelOpenApiSpec: Awaited<
+		typeof import("./httpApi.ts")
+	>["motelOpenApiSpec"]
 
 	beforeAll(async () => {
 		process.env.MOTEL_OTEL_DB_PATH = dbPath
 		process.env.MOTEL_OTEL_RETENTION_HOURS = "24"
 		const suffix = `?test=${Date.now()}`
 		;({ storeRuntime } = await import(`./runtime.ts${suffix}`))
-		;({ TelemetryStore } = await import(`./services/TelemetryStore.ts${suffix}`))
+		;({ TelemetryStore } = await import(
+			`./services/TelemetryStore.ts${suffix}`
+		))
 		;({ motelOpenApiSpec } = await import(`./httpApi.ts${suffix}`))
 
 		const nowNanos = BigInt(Date.now()) * 1_000_000n
 		const oneSecond = 1_000_000_000n
 
 		const ingest = Effect.flatMap(TelemetryStore, (store) =>
-				Effect.flatMap(
-					store.ingestTraces({
+			Effect.flatMap(
+				store.ingestTraces({
 					resourceSpans: [
 						{
 							resource: {
 								attributes: [
 									{ key: "service.name", value: { stringValue: "test-api" } },
-									{ key: "deployment.environment.name", value: { stringValue: "local" } },
+									{
+										key: "deployment.environment.name",
+										value: { stringValue: "local" },
+									},
 								],
 							},
 							scopeSpans: [
@@ -49,7 +63,10 @@ describe("motel telemetry store", () => {
 											startTimeUnixNano: String(nowNanos),
 											endTimeUnixNano: String(nowNanos + 4n * oneSecond),
 											attributes: [
-												{ key: "sessionID", value: { stringValue: "session-1" } },
+												{
+													key: "sessionID",
+													value: { stringValue: "session-1" },
+												},
 												{ key: "modelID", value: { stringValue: "gpt-5.4" } },
 											],
 										},
@@ -73,7 +90,10 @@ describe("motel telemetry store", () => {
 							resource: {
 								attributes: [
 									{ key: "service.name", value: { stringValue: "test-api" } },
-									{ key: "deployment.environment.name", value: { stringValue: "local" } },
+									{
+										key: "deployment.environment.name",
+										value: { stringValue: "local" },
+									},
 								],
 							},
 							scopeSpans: [
@@ -89,7 +109,10 @@ describe("motel telemetry store", () => {
 											endTimeUnixNano: String(nowNanos + 12n * oneSecond),
 											status: { code: 2 },
 											attributes: [
-												{ key: "sessionID", value: { stringValue: "session-2" } },
+												{
+													key: "sessionID",
+													value: { stringValue: "session-2" },
+												},
 												{ key: "modelID", value: { stringValue: "gpt-5.4" } },
 											],
 										},
@@ -98,136 +121,275 @@ describe("motel telemetry store", () => {
 							],
 						},
 					],
+				}),
+				() =>
+					store.ingestLogs({
+						resourceLogs: [
+							{
+								resource: {
+									attributes: [
+										{ key: "service.name", value: { stringValue: "test-api" } },
+									],
+								},
+								scopeLogs: [
+									{
+										scope: { name: "app" },
+										logRecords: [
+											{
+												timeUnixNano: String(nowNanos + 500_000_000n),
+												severityText: "INFO",
+												traceId: "trace-1",
+												spanId: "child-1",
+												body: { stringValue: "tool call started" },
+												attributes: [
+													{ key: "tool", value: { stringValue: "search" } },
+												],
+											},
+											{
+												timeUnixNano: String(nowNanos + 11n * oneSecond),
+												severityText: "ERROR",
+												traceId: "trace-2",
+												spanId: "root-2",
+												body: { stringValue: "stream failed" },
+												attributes: [
+													{ key: "tool", value: { stringValue: "none" } },
+												],
+											},
+										],
+									},
+								],
+							},
+						],
 					}),
-					() => store.ingestLogs({
-					resourceLogs: [
-						{
-							resource: { attributes: [{ key: "service.name", value: { stringValue: "test-api" } }] },
-							scopeLogs: [
+			).pipe(
+				Effect.flatMap(() =>
+					Effect.flatMap(TelemetryStore, (store) =>
+						store.ingestTraces({
+							resourceSpans: [
 								{
-									scope: { name: "app" },
-									logRecords: [
+									resource: {
+										attributes: [
+											{
+												key: "service.name",
+												value: { stringValue: "test-api" },
+											},
+										],
+									},
+									scopeSpans: [
 										{
-											timeUnixNano: String(nowNanos + 500_000_000n),
-											severityText: "INFO",
-											traceId: "trace-1",
-											spanId: "child-1",
-											body: { stringValue: "tool call started" },
-											attributes: [{ key: "tool", value: { stringValue: "search" } }],
-										},
-										{
-											timeUnixNano: String(nowNanos + 11n * oneSecond),
-											severityText: "ERROR",
-											traceId: "trace-2",
-											spanId: "root-2",
-											body: { stringValue: "stream failed" },
-											attributes: [{ key: "tool", value: { stringValue: "none" } }],
+											scope: { name: "ai" },
+											spans: [
+												{
+													traceId: "trace-ai",
+													spanId: "ai-stream-1",
+													name: "ai.streamText",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 20n * oneSecond),
+													endTimeUnixNano: String(nowNanos + 40n * oneSecond),
+													attributes: [
+														{
+															key: "ai.operationId",
+															value: { stringValue: "ai.streamText" },
+														},
+														{
+															key: "ai.telemetry.functionId",
+															value: { stringValue: "session.llm" },
+														},
+														{
+															key: "ai.model.provider",
+															value: { stringValue: "openai.responses" },
+														},
+														{
+															key: "ai.model.id",
+															value: { stringValue: "gpt-5.4" },
+														},
+														{
+															key: "ai.telemetry.metadata.sessionId",
+															value: { stringValue: "ses_test123" },
+														},
+														{
+															key: "ai.telemetry.metadata.userId",
+															value: { stringValue: "kit" },
+														},
+														{
+															key: "ai.prompt.messages",
+															value: {
+																stringValue:
+																	'[{"role":"user","content":"Tell me a joke about programming"}]',
+															},
+														},
+														{
+															key: "ai.response.text",
+															value: {
+																stringValue:
+																	"Why do programmers prefer dark mode? Because light attracts bugs!",
+															},
+														},
+														{
+															key: "ai.response.finishReason",
+															value: { stringValue: "stop" },
+														},
+														{
+															key: "ai.usage.inputTokens",
+															value: { stringValue: "150" },
+														},
+														{
+															key: "ai.usage.outputTokens",
+															value: { stringValue: "42" },
+														},
+														{
+															key: "ai.usage.totalTokens",
+															value: { stringValue: "192" },
+														},
+														{
+															key: "ai.usage.cachedInputTokens",
+															value: { stringValue: "100" },
+														},
+														{
+															key: "ai.response.msToFirstChunk",
+															value: { stringValue: "500.5" },
+														},
+														{
+															key: "ai.response.msToFinish",
+															value: { stringValue: "20000" },
+														},
+													],
+												},
+												{
+													traceId: "trace-ai",
+													spanId: "ai-stream-1-do",
+													parentSpanId: "ai-stream-1",
+													name: "ai.streamText.doStream",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 21n * oneSecond),
+													endTimeUnixNano: String(nowNanos + 39n * oneSecond),
+													attributes: [
+														{
+															key: "ai.operationId",
+															value: { stringValue: "ai.streamText.doStream" },
+														},
+														{
+															key: "ai.telemetry.functionId",
+															value: { stringValue: "session.llm" },
+														},
+														{
+															key: "ai.model.provider",
+															value: { stringValue: "openai.responses" },
+														},
+														{
+															key: "ai.model.id",
+															value: { stringValue: "gpt-5.4" },
+														},
+														{
+															key: "ai.telemetry.metadata.sessionId",
+															value: { stringValue: "ses_test123" },
+														},
+														{
+															key: "ai.prompt.messages",
+															value: {
+																stringValue:
+																	'[{"role":"user","content":"Tell me a joke about programming"}]',
+															},
+														},
+													],
+												},
+												{
+													traceId: "trace-ai",
+													spanId: "ai-tool-1",
+													parentSpanId: "ai-stream-1",
+													name: "ai.toolCall",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 25n * oneSecond),
+													endTimeUnixNano: String(nowNanos + 26n * oneSecond),
+													attributes: [
+														{
+															key: "ai.toolCall.name",
+															value: { stringValue: "bash" },
+														},
+													],
+												},
+												{
+													traceId: "trace-ai",
+													spanId: "ai-stream-2",
+													name: "ai.generateText",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 50n * oneSecond),
+													endTimeUnixNano: String(nowNanos + 55n * oneSecond),
+													status: { code: 2 },
+													attributes: [
+														{
+															key: "ai.operationId",
+															value: { stringValue: "ai.generateText" },
+														},
+														{
+															key: "ai.telemetry.functionId",
+															value: { stringValue: "session.llm" },
+														},
+														{
+															key: "ai.model.provider",
+															value: { stringValue: "anthropic" },
+														},
+														{
+															key: "ai.model.id",
+															value: { stringValue: "claude-opus-4" },
+														},
+														{
+															key: "ai.telemetry.metadata.sessionId",
+															value: { stringValue: "ses_test456" },
+														},
+														{
+															key: "ai.prompt.messages",
+															value: {
+																stringValue:
+																	'[{"role":"user","content":"Summarize this"}]',
+															},
+														},
+														{
+															key: "ai.response.text",
+															value: { stringValue: "Error: rate limited" },
+														},
+														{
+															key: "ai.response.finishReason",
+															value: { stringValue: "error" },
+														},
+														{
+															key: "ai.usage.inputTokens",
+															value: { stringValue: "80" },
+														},
+														{
+															key: "ai.usage.outputTokens",
+															value: { stringValue: "10" },
+														},
+														{
+															key: "ai.usage.totalTokens",
+															value: { stringValue: "90" },
+														},
+													],
+												},
+											],
 										},
 									],
 								},
 							],
-						},
-					],
-				}),
-			).pipe(Effect.flatMap(() => Effect.flatMap(TelemetryStore, (store) =>
-				store.ingestTraces({
-					resourceSpans: [{
-						resource: { attributes: [{ key: "service.name", value: { stringValue: "test-api" } }] },
-						scopeSpans: [{
-							scope: { name: "ai" },
-							spans: [
-								{
-									traceId: "trace-ai",
-									spanId: "ai-stream-1",
-									name: "ai.streamText",
-									kind: 1,
-									startTimeUnixNano: String(nowNanos + 20n * oneSecond),
-									endTimeUnixNano: String(nowNanos + 40n * oneSecond),
-									attributes: [
-										{ key: "ai.operationId", value: { stringValue: "ai.streamText" } },
-										{ key: "ai.telemetry.functionId", value: { stringValue: "session.llm" } },
-										{ key: "ai.model.provider", value: { stringValue: "openai.responses" } },
-										{ key: "ai.model.id", value: { stringValue: "gpt-5.4" } },
-										{ key: "ai.telemetry.metadata.sessionId", value: { stringValue: "ses_test123" } },
-										{ key: "ai.telemetry.metadata.userId", value: { stringValue: "kit" } },
-										{ key: "ai.prompt.messages", value: { stringValue: '[{"role":"user","content":"Tell me a joke about programming"}]' } },
-										{ key: "ai.response.text", value: { stringValue: "Why do programmers prefer dark mode? Because light attracts bugs!" } },
-										{ key: "ai.response.finishReason", value: { stringValue: "stop" } },
-										{ key: "ai.usage.inputTokens", value: { stringValue: "150" } },
-										{ key: "ai.usage.outputTokens", value: { stringValue: "42" } },
-										{ key: "ai.usage.totalTokens", value: { stringValue: "192" } },
-										{ key: "ai.usage.cachedInputTokens", value: { stringValue: "100" } },
-										{ key: "ai.response.msToFirstChunk", value: { stringValue: "500.5" } },
-										{ key: "ai.response.msToFinish", value: { stringValue: "20000" } },
-									],
-								},
-								{
-									traceId: "trace-ai",
-									spanId: "ai-stream-1-do",
-									parentSpanId: "ai-stream-1",
-									name: "ai.streamText.doStream",
-									kind: 1,
-									startTimeUnixNano: String(nowNanos + 21n * oneSecond),
-									endTimeUnixNano: String(nowNanos + 39n * oneSecond),
-									attributes: [
-										{ key: "ai.operationId", value: { stringValue: "ai.streamText.doStream" } },
-										{ key: "ai.telemetry.functionId", value: { stringValue: "session.llm" } },
-										{ key: "ai.model.provider", value: { stringValue: "openai.responses" } },
-										{ key: "ai.model.id", value: { stringValue: "gpt-5.4" } },
-										{ key: "ai.telemetry.metadata.sessionId", value: { stringValue: "ses_test123" } },
-										{ key: "ai.prompt.messages", value: { stringValue: '[{"role":"user","content":"Tell me a joke about programming"}]' } },
-									],
-								},
-								{
-									traceId: "trace-ai",
-									spanId: "ai-tool-1",
-									parentSpanId: "ai-stream-1",
-									name: "ai.toolCall",
-									kind: 1,
-									startTimeUnixNano: String(nowNanos + 25n * oneSecond),
-									endTimeUnixNano: String(nowNanos + 26n * oneSecond),
-									attributes: [
-										{ key: "ai.toolCall.name", value: { stringValue: "bash" } },
-									],
-								},
-								{
-									traceId: "trace-ai",
-									spanId: "ai-stream-2",
-									name: "ai.generateText",
-									kind: 1,
-									startTimeUnixNano: String(nowNanos + 50n * oneSecond),
-									endTimeUnixNano: String(nowNanos + 55n * oneSecond),
-									status: { code: 2 },
-									attributes: [
-										{ key: "ai.operationId", value: { stringValue: "ai.generateText" } },
-										{ key: "ai.telemetry.functionId", value: { stringValue: "session.llm" } },
-										{ key: "ai.model.provider", value: { stringValue: "anthropic" } },
-										{ key: "ai.model.id", value: { stringValue: "claude-opus-4" } },
-										{ key: "ai.telemetry.metadata.sessionId", value: { stringValue: "ses_test456" } },
-										{ key: "ai.prompt.messages", value: { stringValue: '[{"role":"user","content":"Summarize this"}]' } },
-										{ key: "ai.response.text", value: { stringValue: "Error: rate limited" } },
-										{ key: "ai.response.finishReason", value: { stringValue: "error" } },
-										{ key: "ai.usage.inputTokens", value: { stringValue: "80" } },
-										{ key: "ai.usage.outputTokens", value: { stringValue: "10" } },
-										{ key: "ai.usage.totalTokens", value: { stringValue: "90" } },
-									],
-								},
-							],
-						}],
-					}],
-				}),
-			))),
+						}),
+					),
+				),
+			),
 		)
 
-		await storeRuntime.runPromise(ingest.pipe(Effect.provideService(References.MinimumLogLevel, "None")))
+		await storeRuntime.runPromise(
+			ingest.pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
 	})
 
 	afterAll(async () => {
 		await storeRuntime.dispose()
 		rmSync(tempDir, { recursive: true, force: true })
-		if (previousDatabasePath === undefined) delete process.env.MOTEL_OTEL_DB_PATH
+		if (previousDatabasePath === undefined)
+			delete process.env.MOTEL_OTEL_DB_PATH
 		else process.env.MOTEL_OTEL_DB_PATH = previousDatabasePath
-		if (previousRetentionHours === undefined) delete process.env.MOTEL_OTEL_RETENTION_HOURS
+		if (previousRetentionHours === undefined)
+			delete process.env.MOTEL_OTEL_RETENTION_HOURS
 		else process.env.MOTEL_OTEL_RETENTION_HOURS = previousRetentionHours
 	})
 
@@ -241,7 +403,9 @@ describe("motel telemetry store", () => {
 		// prevent.
 		const probe = new Database(dbPath, { readonly: true })
 		try {
-			const mode = (probe.query(`PRAGMA auto_vacuum`).get() as { auto_vacuum: number }).auto_vacuum
+			const mode = (
+				probe.query(`PRAGMA auto_vacuum`).get() as { auto_vacuum: number }
+			).auto_vacuum
 			expect(mode).toBe(2) // 2 = INCREMENTAL
 		} finally {
 			probe.close()
@@ -256,7 +420,11 @@ describe("motel telemetry store", () => {
 		// Operate on a copy of the seed DB so we don't destroy state that
 		// later tests rely on. Checkpoint first so the copy is consistent.
 		const sourceProbe = new Database(dbPath)
-		try { sourceProbe.exec(`PRAGMA wal_checkpoint(TRUNCATE);`) } finally { sourceProbe.close() }
+		try {
+			sourceProbe.exec(`PRAGMA wal_checkpoint(TRUNCATE);`)
+		} finally {
+			sourceProbe.close()
+		}
 		const clonePath = join(tempDir, "telemetry-vacuum-clone.sqlite")
 		copyFileSync(dbPath, clonePath)
 		const probe = new Database(clonePath)
@@ -273,24 +441,35 @@ describe("motel telemetry store", () => {
 			probe.exec(`BEGIN IMMEDIATE;`)
 			const filler = "x".repeat(512)
 			for (let i = 0; i < 1000; i++) {
-				stmt.run(`v${i.toString().padStart(8, "0")}-${filler.slice(0, 40)}`, `s${i.toString(16).padStart(15, "0")}`)
+				stmt.run(
+					`v${i.toString().padStart(8, "0")}-${filler.slice(0, 40)}`,
+					`s${i.toString(16).padStart(15, "0")}`,
+				)
 			}
 			probe.exec(`COMMIT;`)
 
-			const pageCountBefore = (probe.query(`PRAGMA page_count`).get() as { page_count: number }).page_count
+			const pageCountBefore = (
+				probe.query(`PRAGMA page_count`).get() as { page_count: number }
+			).page_count
 			expect(pageCountBefore).toBeGreaterThan(50)
 
 			probe.exec(`DELETE FROM spans WHERE service_name = 'vac';`)
 
-			const freelistAfterDelete = (probe.query(`PRAGMA freelist_count`).get() as { freelist_count: number }).freelist_count
+			const freelistAfterDelete = (
+				probe.query(`PRAGMA freelist_count`).get() as { freelist_count: number }
+			).freelist_count
 			expect(freelistAfterDelete).toBeGreaterThan(0)
 
 			probe.exec(`PRAGMA wal_checkpoint(RESTART);`)
 			probe.exec(`PRAGMA incremental_vacuum;`)
 			probe.exec(`PRAGMA wal_checkpoint(TRUNCATE);`)
 
-			const pageCountAfter = (probe.query(`PRAGMA page_count`).get() as { page_count: number }).page_count
-			const freelistAfter = (probe.query(`PRAGMA freelist_count`).get() as { freelist_count: number }).freelist_count
+			const pageCountAfter = (
+				probe.query(`PRAGMA page_count`).get() as { page_count: number }
+			).page_count
+			const freelistAfter = (
+				probe.query(`PRAGMA freelist_count`).get() as { freelist_count: number }
+			).freelist_count
 			expect(pageCountAfter).toBeLessThan(pageCountBefore)
 			expect(freelistAfter).toBeLessThan(freelistAfterDelete)
 		} finally {
@@ -305,10 +484,34 @@ describe("motel telemetry store", () => {
 			Effect.flatMap(TelemetryStore, (store) =>
 				Effect.andThen(
 					store.ingestLogs({
-						resourceLogs: [{
-							resource: { attributes: [{ key: "service.name", value: { stringValue: "retention-test" } }] },
-							scopeLogs: [{ logRecords: [{ traceId: "missing-old-trace", timeUnixNano: String(oldNanos), body: { stringValue: "expired-correlated-log" } }, { traceId: "missing-recent-trace", timeUnixNano: String(recentNanos), body: { stringValue: "recent-correlated-log" } }] }],
-						}],
+						resourceLogs: [
+							{
+								resource: {
+									attributes: [
+										{
+											key: "service.name",
+											value: { stringValue: "retention-test" },
+										},
+									],
+								},
+								scopeLogs: [
+									{
+										logRecords: [
+											{
+												traceId: "missing-old-trace",
+												timeUnixNano: String(oldNanos),
+												body: { stringValue: "expired-correlated-log" },
+											},
+											{
+												traceId: "missing-recent-trace",
+												timeUnixNano: String(recentNanos),
+												body: { stringValue: "recent-correlated-log" },
+											},
+										],
+									},
+								],
+							},
+						],
 					}),
 					store.runRetentionNow,
 				),
@@ -317,8 +520,20 @@ describe("motel telemetry store", () => {
 
 		const probe = new Database(dbPath, { readonly: true })
 		try {
-			const oldCount = (probe.query(`SELECT COUNT(*) AS c FROM logs WHERE body = 'expired-correlated-log'`).get() as { c: number }).c
-			const recentCount = (probe.query(`SELECT COUNT(*) AS c FROM logs WHERE body = 'recent-correlated-log'`).get() as { c: number }).c
+			const oldCount = (
+				probe
+					.query(
+						`SELECT COUNT(*) AS c FROM logs WHERE body = 'expired-correlated-log'`,
+					)
+					.get() as { c: number }
+			).c
+			const recentCount = (
+				probe
+					.query(
+						`SELECT COUNT(*) AS c FROM logs WHERE body = 'recent-correlated-log'`,
+					)
+					.get() as { c: number }
+			).c
 			expect(oldCount).toBe(0)
 			expect(recentCount).toBe(1)
 		} finally {
@@ -329,8 +544,16 @@ describe("motel telemetry store", () => {
 	it("retention cleans orphan log indexes even when no logs are deleted", async () => {
 		const probe = new Database(dbPath)
 		try {
-			probe.query(`INSERT INTO log_attributes(log_id, key, value) VALUES (?, 'orphan', 'value')`).run(9_999_999)
-			probe.query(`INSERT INTO log_body_fts(log_id, body) VALUES (?, 'orphan body')`).run("9999999")
+			probe
+				.query(
+					`INSERT INTO log_attributes(log_id, key, value) VALUES (?, 'orphan', 'value')`,
+				)
+				.run(9_999_999)
+			probe
+				.query(
+					`INSERT INTO log_body_fts(log_id, body) VALUES (?, 'orphan body')`,
+				)
+				.run("9999999")
 		} finally {
 			probe.close()
 		}
@@ -343,8 +566,24 @@ describe("motel telemetry store", () => {
 
 		const check = new Database(dbPath, { readonly: true })
 		try {
-			expect((check.query(`SELECT COUNT(*) AS c FROM log_attributes WHERE log_id = 9999999`).get() as { c: number }).c).toBe(0)
-			expect((check.query(`SELECT COUNT(*) AS c FROM log_body_fts WHERE log_id = '9999999'`).get() as { c: number }).c).toBe(0)
+			expect(
+				(
+					check
+						.query(
+							`SELECT COUNT(*) AS c FROM log_attributes WHERE log_id = 9999999`,
+						)
+						.get() as { c: number }
+				).c,
+			).toBe(0)
+			expect(
+				(
+					check
+						.query(
+							`SELECT COUNT(*) AS c FROM log_body_fts WHERE log_id = '9999999'`,
+						)
+						.get() as { c: number }
+				).c,
+			).toBe(0)
 		} finally {
 			check.close()
 		}
@@ -353,11 +592,17 @@ describe("motel telemetry store", () => {
 	it("does not rewrite legacy auto_vacuum databases on startup", async () => {
 		const legacyPath = join(tempDir, "legacy-no-vacuum.sqlite")
 		const legacy = new Database(legacyPath)
-		legacy.exec(`PRAGMA auto_vacuum = NONE; CREATE TABLE legacy(value TEXT); INSERT INTO legacy VALUES ('kept');`)
+		legacy.exec(
+			`PRAGMA auto_vacuum = NONE; CREATE TABLE legacy(value TEXT); INSERT INTO legacy VALUES ('kept');`,
+		)
 		legacy.close()
 
 		const open = Bun.spawn({
-			cmd: [process.execPath, "-e", `const { Effect } = await import('effect'); const { storeRuntime } = await import('./src/runtime.ts'); const { TelemetryStore } = await import('./src/services/TelemetryStore.ts'); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await storeRuntime.dispose()`],
+			cmd: [
+				process.execPath,
+				"-e",
+				`const { Effect } = await import('effect'); const { storeRuntime } = await import('./src/runtime.ts'); const { TelemetryStore } = await import('./src/services/TelemetryStore.ts'); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await storeRuntime.dispose()`,
+			],
 			cwd: process.cwd(),
 			env: { ...process.env, MOTEL_OTEL_DB_PATH: legacyPath },
 			stdout: "ignore",
@@ -367,8 +612,14 @@ describe("motel telemetry store", () => {
 
 		const probe = new Database(legacyPath, { readonly: true })
 		try {
-			expect((probe.query(`PRAGMA auto_vacuum`).get() as { auto_vacuum: number }).auto_vacuum).toBe(0)
-			expect((probe.query(`SELECT value FROM legacy`).get() as { value: string }).value).toBe("kept")
+			expect(
+				(probe.query(`PRAGMA auto_vacuum`).get() as { auto_vacuum: number })
+					.auto_vacuum,
+			).toBe(0)
+			expect(
+				(probe.query(`SELECT value FROM legacy`).get() as { value: string })
+					.value,
+			).toBe("kept")
 		} finally {
 			probe.close()
 		}
@@ -383,21 +634,53 @@ describe("motel telemetry store", () => {
 			await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.ingestTraces({ resourceSpans: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: 'historical-fts' } }] }, scopeSpans: [{ spans: [{ traceId: 'historical-trace', spanId: 'historical-span', name: 'ai.generateText', startTimeUnixNano: '1', endTimeUnixNano: '2', attributes: [{ key: 'ai.response.text', value: { stringValue: 'historical-backfill-token' } }] }] }] }] })))
 			await storeRuntime.dispose()
 		`
-		const seed = Bun.spawn({ cmd: [process.execPath, "-e", seedScript], cwd: process.cwd(), env: { ...process.env, MOTEL_OTEL_DB_PATH: historicalPath }, stdout: "ignore", stderr: "pipe" })
+		const seed = Bun.spawn({
+			cmd: [process.execPath, "-e", seedScript],
+			cwd: process.cwd(),
+			env: { ...process.env, MOTEL_OTEL_DB_PATH: historicalPath },
+			stdout: "ignore",
+			stderr: "pipe",
+		})
 		expect(await seed.exited).toBe(0)
 
 		const damage = new Database(historicalPath)
-		damage.query(`INSERT INTO span_attr_fts(span_attr_fts) VALUES ('delete-all')`).run()
-		damage.query(`DELETE FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`).run()
+		damage
+			.query(`INSERT INTO span_attr_fts(span_attr_fts) VALUES ('delete-all')`)
+			.run()
+		damage
+			.query(`DELETE FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`)
+			.run()
 		damage.close()
 
-		const repair = Bun.spawn({ cmd: [process.execPath, "-e", `const { Effect } = await import('effect'); const { storeRuntime } = await import('./src/runtime.ts'); const { TelemetryStore } = await import('./src/services/TelemetryStore.ts'); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await Bun.sleep(500); await storeRuntime.dispose()`], cwd: process.cwd(), env: { ...process.env, MOTEL_OTEL_DB_PATH: historicalPath }, stdout: "ignore", stderr: "pipe" })
+		const repair = Bun.spawn({
+			cmd: [
+				process.execPath,
+				"-e",
+				`const { Effect } = await import('effect'); const { storeRuntime } = await import('./src/runtime.ts'); const { TelemetryStore } = await import('./src/services/TelemetryStore.ts'); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await Bun.sleep(500); await storeRuntime.dispose()`,
+			],
+			cwd: process.cwd(),
+			env: { ...process.env, MOTEL_OTEL_DB_PATH: historicalPath },
+			stdout: "ignore",
+			stderr: "pipe",
+		})
 		expect(await repair.exited).toBe(0)
 
 		const probe = new Database(historicalPath, { readonly: true })
 		try {
-			const match = (probe.query(`SELECT COUNT(*) AS c FROM span_attr_fts WHERE span_attr_fts MATCH 'historical'`).get() as { c: number }).c
-			const marker = (probe.query(`SELECT value FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`).get() as { value: string }).value
+			const match = (
+				probe
+					.query(
+						`SELECT COUNT(*) AS c FROM span_attr_fts WHERE span_attr_fts MATCH 'historical'`,
+					)
+					.get() as { c: number }
+			).c
+			const marker = (
+				probe
+					.query(
+						`SELECT value FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`,
+					)
+					.get() as { value: string }
+			).value
 			expect(match).toBe(1)
 			expect(marker).toBe("complete")
 		} finally {
@@ -467,15 +750,18 @@ describe("motel telemetry store", () => {
 			stdout: "ignore",
 			stderr: "pipe",
 		})
-		const [exitCode, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()])
+		const [exitCode, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stderr).text(),
+		])
 		expect(exitCode, stderr).toBe(0)
 	})
 
 	it("uses the canonical earliest root when directly looking up a later root span", async () => {
 		const result = await storeRuntime.runPromise(
-			Effect.flatMap(TelemetryStore, (store) => store.getSpan("ai-stream-2")).pipe(
-				Effect.provideService(References.MinimumLogLevel, "None"),
-			),
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getSpan("ai-stream-2"),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
 		expect(result?.traceId).toBe("trace-ai")
@@ -518,9 +804,9 @@ describe("motel telemetry store", () => {
 
 	it("lists spans for a trace", async () => {
 		const result = await storeRuntime.runPromise(
-			Effect.flatMap(TelemetryStore, (store) => store.listTraceSpans("trace-1")).pipe(
-				Effect.provideService(References.MinimumLogLevel, "None"),
-			),
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.listTraceSpans("trace-1"),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
 		expect(result).toHaveLength(2)
@@ -673,34 +959,64 @@ describe("motel telemetry store", () => {
 		const severities = ["Info", "INFO", "info", "Error"]
 
 		beforeAll(async () => {
-			await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) =>
-				store.ingestLogs({
-					resourceLogs: [{
-						resource: { attributes: [{ key: "service.name", value: { stringValue: serviceName } }] },
-						scopeLogs: [{ logRecords: severities.map((severityText, index) => ({
-							timeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
-							severityText,
-							body: { stringValue: `severity-case-${index}` },
-							attributes: [{ key: "batch", value: { stringValue: index < 2 ? "included" : "excluded" } }],
-						})) }],
-					}],
-				}),
-			).pipe(Effect.provideService(References.MinimumLogLevel, "None")))
+			await storeRuntime.runPromise(
+				Effect.flatMap(TelemetryStore, (store) =>
+					store.ingestLogs({
+						resourceLogs: [
+							{
+								resource: {
+									attributes: [
+										{
+											key: "service.name",
+											value: { stringValue: serviceName },
+										},
+									],
+								},
+								scopeLogs: [
+									{
+										logRecords: severities.map((severityText, index) => ({
+											timeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
+											severityText,
+											body: { stringValue: `severity-case-${index}` },
+											attributes: [
+												{
+													key: "batch",
+													value: {
+														stringValue: index < 2 ? "included" : "excluded",
+													},
+												},
+											],
+										})),
+									},
+								],
+							},
+						],
+					}),
+				).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+			)
 		})
 
 		for (const severity of ["INFO", "Info", "info"]) {
 			it(`filters ${severity} without changing returned severity text`, async () => {
-				const logs = await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) =>
-					store.searchLogs({ serviceName, severity }),
-				))
-				expect(logs.map((log) => log.severityText).sort()).toEqual(["INFO", "Info", "info"])
+				const logs = await storeRuntime.runPromise(
+					Effect.flatMap(TelemetryStore, (store) =>
+						store.searchLogs({ serviceName, severity }),
+					),
+				)
+				expect(logs.map((log) => log.severityText).sort()).toEqual([
+					"INFO",
+					"Info",
+					"info",
+				])
 			})
 		}
 
 		it("groups severity variants in SQL stats", async () => {
-			const stats = await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) =>
-				store.logStats({ serviceName, groupBy: "severity", agg: "count" }),
-			))
+			const stats = await storeRuntime.runPromise(
+				Effect.flatMap(TelemetryStore, (store) =>
+					store.logStats({ serviceName, groupBy: "severity", agg: "count" }),
+				),
+			)
 			expect(stats).toEqual([
 				{ group: "INFO", value: 3, count: 3 },
 				{ group: "ERROR", value: 1, count: 1 },
@@ -708,35 +1024,60 @@ describe("motel telemetry store", () => {
 		})
 
 		it("groups severity variants in attribute-filtered stats", async () => {
-			const stats = await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) =>
-				store.logStats({ serviceName, groupBy: "severity", agg: "count", attributeFilters: { batch: "included" } }),
-			))
+			const stats = await storeRuntime.runPromise(
+				Effect.flatMap(TelemetryStore, (store) =>
+					store.logStats({
+						serviceName,
+						groupBy: "severity",
+						agg: "count",
+						attributeFilters: { batch: "included" },
+					}),
+				),
+			)
 			expect(stats).toEqual([{ group: "INFO", value: 2, count: 2 }])
 		})
 
 		it("indexes case-insensitive severity searches", () => {
 			const probe = new Database(dbPath, { readonly: true })
 			try {
-				const plan = probe.query<{ detail: string }, [string, number, number]>(`
+				const plan = probe
+					.query<{ detail: string }, [string, number, number]>(`
 					EXPLAIN QUERY PLAN SELECT * FROM logs
 					WHERE severity_text = ? COLLATE NOCASE AND timestamp_ms >= ?
 					ORDER BY timestamp_ms DESC, id DESC LIMIT ?
-				`).all("INFO", 0, 80)
-				expect(plan.some((row) => row.detail.includes("idx_logs_severity_nocase_time (severity_text=?"))).toBe(true)
+				`)
+					.all("INFO", 0, 80)
+				expect(
+					plan.some((row) =>
+						row.detail.includes(
+							"idx_logs_severity_nocase_time (severity_text=?",
+						),
+					),
+				).toBe(true)
 			} finally {
 				probe.close()
 			}
 		})
 
 		it("groups severity facets without changing persisted text", async () => {
-			const facets = await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) =>
-				store.listFacets({ serviceName, type: "logs", field: "severity" }),
-			))
-			expect(facets).toEqual([{ value: "INFO", count: 3 }, { value: "ERROR", count: 1 }])
+			const facets = await storeRuntime.runPromise(
+				Effect.flatMap(TelemetryStore, (store) =>
+					store.listFacets({ serviceName, type: "logs", field: "severity" }),
+				),
+			)
+			expect(facets).toEqual([
+				{ value: "INFO", count: 3 },
+				{ value: "ERROR", count: 1 },
+			])
 			const probe = new Database(dbPath, { readonly: true })
 			try {
-				expect(probe.query("SELECT severity_text FROM logs WHERE service_name = ? ORDER BY id").all(serviceName))
-					.toEqual(severities.map((severity_text) => ({ severity_text })))
+				expect(
+					probe
+						.query(
+							"SELECT severity_text FROM logs WHERE service_name = ? ORDER BY id",
+						)
+						.all(serviceName),
+				).toEqual(severities.map((severity_text) => ({ severity_text })))
 			} finally {
 				probe.close()
 			}
@@ -810,7 +1151,11 @@ describe("motel telemetry store", () => {
 	it("combines severity and body filters", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.searchLogs({ serviceName: "test-api", severity: "INFO", body: "tool" }),
+				store.searchLogs({
+					serviceName: "test-api",
+					severity: "INFO",
+					body: "tool",
+				}),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
@@ -894,16 +1239,25 @@ describe("motel telemetry store", () => {
 	it("parses attr filters consistently for CLI-style args", () => {
 		expect(isAttributeFilterToken("attr.sessionID=sess_123")).toBe(true)
 		expect(isAttributeFilterToken("sessionID=sess_123")).toBe(false)
-		expect(attributeFiltersFromArgs(["attr.sessionID=sess_123", "attr.tool=search"])).toEqual({
+		expect(
+			attributeFiltersFromArgs(["attr.sessionID=sess_123", "attr.tool=search"]),
+		).toEqual({
 			sessionID: "sess_123",
 			tool: "search",
 		})
 	})
 
 	it("parses attrContains filters for CLI-style args", () => {
-		expect(isAttributeContainsToken("attrContains.ai.prompt=hello world")).toBe(true)
+		expect(isAttributeContainsToken("attrContains.ai.prompt=hello world")).toBe(
+			true,
+		)
 		expect(isAttributeContainsToken("attr.key=exact")).toBe(false)
-		expect(attributeContainsFiltersFromArgs(["attrContains.ai.prompt=hello", "attr.exact=match"])).toEqual({
+		expect(
+			attributeContainsFiltersFromArgs([
+				"attrContains.ai.prompt=hello",
+				"attr.exact=match",
+			]),
+		).toEqual({
 			"ai.prompt": "hello",
 		})
 	})
@@ -911,16 +1265,18 @@ describe("motel telemetry store", () => {
 	it("attr filters exclude attrContains tokens", () => {
 		const mixed = ["attr.key=exact", "attrContains.key=substring"]
 		expect(attributeFiltersFromArgs(mixed)).toEqual({ key: "exact" })
-		expect(attributeContainsFiltersFromArgs(mixed)).toEqual({ key: "substring" })
+		expect(attributeContainsFiltersFromArgs(mixed)).toEqual({
+			key: "substring",
+		})
 	})
 
 	// AI Call tests
 
 	it("searches AI calls and returns compact summaries", async () => {
 		const result = await storeRuntime.runPromise(
-			Effect.flatMap(TelemetryStore, (store) =>
-				store.searchAiCalls({}),
-			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+			Effect.flatMap(TelemetryStore, (store) => store.searchAiCalls({})).pipe(
+				Effect.provideService(References.MinimumLogLevel, "None"),
+			),
 		)
 
 		expect(result).toHaveLength(3) // ai.streamText, ai.toolCall, ai.generateText
@@ -1048,9 +1404,9 @@ describe("motel telemetry store", () => {
 
 	it("returns null for non-AI span in getAiCall", async () => {
 		const result = await storeRuntime.runPromise(
-			Effect.flatMap(TelemetryStore, (store) =>
-				store.getAiCall("root-1"),
-			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+			Effect.flatMap(TelemetryStore, (store) => store.getAiCall("root-1")).pipe(
+				Effect.provideService(References.MinimumLogLevel, "None"),
+			),
 		)
 
 		expect(result).toBeNull()
@@ -1094,27 +1450,43 @@ describe("motel telemetry store", () => {
 		const nowNanos = BigInt(Date.now()) * 1_000_000n
 		const oldRootNanos = nowNanos - 2n * 24n * 60n * 60n * 1_000_000_000n
 		await storeRuntime.runPromise(
-			Effect.flatMap(TelemetryStore, (store) => store.ingestTraces({
-				resourceSpans: [{
-					resource: { attributes: [{ key: "service.name", value: { stringValue: "active-child-only" } }] },
-					scopeSpans: [{
-						spans: [{
-							traceId: "trace-active-child",
-							spanId: "old-root",
-							name: "old.root",
-							startTimeUnixNano: String(oldRootNanos),
-							endTimeUnixNano: String(oldRootNanos + 1_000_000n),
-						}, {
-							traceId: "trace-active-child",
-							spanId: "recent-child",
-							parentSpanId: "old-root",
-							name: "recent.child",
-							startTimeUnixNano: String(nowNanos),
-							endTimeUnixNano: String(nowNanos + 1_000_000n),
-						}],
-					}],
-				}],
-			})).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.ingestTraces({
+					resourceSpans: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "active-child-only" },
+									},
+								],
+							},
+							scopeSpans: [
+								{
+									spans: [
+										{
+											traceId: "trace-active-child",
+											spanId: "old-root",
+											name: "old.root",
+											startTimeUnixNano: String(oldRootNanos),
+											endTimeUnixNano: String(oldRootNanos + 1_000_000n),
+										},
+										{
+											traceId: "trace-active-child",
+											spanId: "recent-child",
+											parentSpanId: "old-root",
+											name: "recent.child",
+											startTimeUnixNano: String(nowNanos),
+											endTimeUnixNano: String(nowNanos + 1_000_000n),
+										},
+									],
+								},
+							],
+						},
+					],
+				}),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
 		const services = await storeRuntime.runPromise(
