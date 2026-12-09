@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 import { BunRuntime, BunStdio } from "@effect/platform-bun"
 import { Effect, Layer, Logger, Schema } from "effect"
-import { MOTEL_VERSION } from "./registry.js"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 import { TraceSpanStatus } from "./domain.js"
-import { MotelClient, MotelClientLive } from "./motelClient.js"
 import { Locator, LocatorLive } from "./locator.js"
+import { MotelClient, MotelClientLive } from "./motelClient.js"
+import { MOTEL_VERSION } from "./registry.js"
 
 const Attributes = Schema.optional(
 	Schema.Record(Schema.String, Schema.String).annotate({

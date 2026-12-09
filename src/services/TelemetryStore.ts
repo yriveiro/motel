@@ -1,14 +1,14 @@
 import { Database } from "bun:sqlite"
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
 import { dirname } from "node:path"
+import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
 import {
 	Cause,
 	Clock,
+	Context,
 	Effect,
 	FileSystem,
 	Layer,
 	Schedule,
-	Context,
 } from "effect"
 import { config } from "../config.js"
 import type {
@@ -19,9 +19,9 @@ import type {
 	SpanItem,
 	StatsItem,
 	TraceItem,
-	TraceSummaryItem,
 	TraceSpanEvent,
 	TraceSpanItem,
+	TraceSummaryItem,
 } from "../domain.js"
 import {
 	AI_ATTR_MAP,
@@ -33,12 +33,12 @@ import {
 	attributeMap,
 	nanosToMilliseconds,
 	normalizeOtlpBinaryId,
+	type OtlpLogExportRequest,
+	type OtlpTraceExportRequest,
 	parseAnyValue,
 	spanKindLabel,
 	spanStatusLabel,
 	stringifyValue,
-	type OtlpLogExportRequest,
-	type OtlpTraceExportRequest,
 } from "../otlp.js"
 
 const isSqliteLockError = (error: unknown) =>

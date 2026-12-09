@@ -6,11 +6,11 @@ import {
 	isAlive,
 	isManagedDaemonProcess,
 	listAliveEntries,
-	motelStateDir,
 	MOTEL_SERVICE_ID,
+	motelStateDir,
 	processIdentity,
-	removeRegistryEntry,
 	type RegistryEntry,
+	removeRegistryEntry,
 } from "./registry.js"
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")

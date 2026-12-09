@@ -1,8 +1,8 @@
 import { RegistryProvider } from "@effect/atom-react"
 import { createCliRenderer } from "@opentui/core"
 import { createRoot } from "@opentui/react"
-import { startupBenchMark } from "./startupBench.js"
 import { StartupGate } from "./StartupGate.js"
+import { startupBenchMark } from "./startupBench.js"
 
 startupBenchMark("index_module_loaded")
 

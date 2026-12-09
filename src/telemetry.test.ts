@@ -5,10 +5,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, References } from "effect"
 import {
-	attributeFiltersFromArgs,
 	attributeContainsFiltersFromArgs,
-	isAttributeFilterToken,
+	attributeFiltersFromArgs,
 	isAttributeContainsToken,
+	isAttributeFilterToken,
 } from "./queryFilters.js"
 
 describe("motel telemetry store", () => {

@@ -1,7 +1,7 @@
+import type { TraceSpanItem } from "@motel/domain"
 import { Fragment } from "react"
 import { formatDuration, formatTimestamp, serviceColor } from "../format"
-import { Section, SeverityBadge, StatusBadge, ServiceBadge } from "./shared"
-import type { TraceSpanItem } from "@motel/domain"
+import { Section, ServiceBadge, SeverityBadge, StatusBadge } from "./shared"
 
 interface Props {
 	span: TraceSpanItem
@@ -28,6 +28,7 @@ export function SpanDetailPanel({ span, logs, onClose }: Props) {
 					{span.operationName}
 				</p>
 				<button
+					type="button"
 					className="bg-transparent border-none text-zinc-500 cursor-pointer text-sm px-2 py-1 rounded hover:text-zinc-300 hover:bg-white/5 shrink-0"
 					onClick={onClose}
 				>

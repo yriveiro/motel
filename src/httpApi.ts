@@ -7,15 +7,15 @@ import {
 	OpenApi,
 } from "effect/http-api"
 import {
-	AiCallSummary,
 	AiCallDetail,
+	AiCallSummary,
 	FacetItem,
-	StatsItem,
-	TraceSpanStatus,
-	TraceItem,
-	TraceSummaryItem,
-	SpanItem,
 	LogItem,
+	SpanItem,
+	StatsItem,
+	TraceItem,
+	TraceSpanStatus,
+	TraceSummaryItem,
 } from "./domain.js"
 
 const ErrorResponse = Schema.Struct({ error: Schema.String })

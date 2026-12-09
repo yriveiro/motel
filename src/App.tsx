@@ -1,8 +1,31 @@
-import { RGBA, TextAttributes } from "@opentui/core"
 import { useAtom } from "@effect/atom-react"
+import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/react"
 import { useCallback, useEffect, useMemo, useRef } from "react"
+import { startupBenchMark } from "./startupBench.js"
+import { AttrFilterModal } from "./ui/AttrFilterModal.tsx"
+import {
+	chatDetailChunkIdAtom,
+	chatDetailScrollOffsetAtom,
+	selectedChatChunkIdAtom,
+} from "./ui/aiState.ts"
+import { TraceWorkspace } from "./ui/app/TraceWorkspace.tsx"
+import { useAppLayout } from "./ui/app/useAppLayout.ts"
+import { useTraceScreenData } from "./ui/app/useTraceScreenData.ts"
+import {
+	type AttrFacetState,
+	attrFacetStateAtom,
+	attrPickerIndexAtom,
+	attrPickerInputAtom,
+	attrPickerModeAtom,
+	noticeAtom,
+	selectedAttrIndexAtom,
+	selectedThemeAtom,
+	waterfallFilterModeAtom,
+	waterfallFilterTextAtom,
+} from "./ui/atoms.ts"
 import { formatTimestamp } from "./ui/format.ts"
+import { persistSelectedTheme } from "./ui/persistence.ts"
 import {
 	Divider,
 	FooterHints,
@@ -11,33 +34,10 @@ import {
 	SplitDivider,
 	TextLine,
 } from "./ui/primitives.tsx"
-import { useAppLayout } from "./ui/app/useAppLayout.ts"
-import { useTraceScreenData } from "./ui/app/useTraceScreenData.ts"
-import { TraceWorkspace } from "./ui/app/TraceWorkspace.tsx"
-import { startupBenchMark } from "./startupBench.js"
-import {
-	type AttrFacetState,
-	attrPickerIndexAtom,
-	attrPickerInputAtom,
-	attrPickerModeAtom,
-	attrFacetStateAtom,
-	noticeAtom,
-	selectedAttrIndexAtom,
-	selectedThemeAtom,
-	waterfallFilterModeAtom,
-	waterfallFilterTextAtom,
-} from "./ui/atoms.ts"
-import {
-	chatDetailChunkIdAtom,
-	chatDetailScrollOffsetAtom,
-	selectedChatChunkIdAtom,
-} from "./ui/aiState.ts"
-import { persistSelectedTheme } from "./ui/persistence.ts"
 import type { ThemeName } from "./ui/theme.ts"
 import { applyTheme, colors, SEPARATOR, themeLabel } from "./ui/theme.ts"
-import { useKeyboardNav } from "./ui/useKeyboardNav.ts"
-import { AttrFilterModal } from "./ui/AttrFilterModal.tsx"
 import { useAttrFilterPicker } from "./ui/useAttrFilterPicker.ts"
+import { useKeyboardNav } from "./ui/useKeyboardNav.ts"
 import { getVisibleSpans } from "./ui/waterfallModel.ts"
 
 const NOTICE_TIMEOUT_MS = 2500
@@ -321,7 +321,7 @@ export const App = () => {
 				clearTimeout(noticeTimeoutRef.current)
 			}
 		},
-		[setNotice],
+		[],
 	)
 
 	useEffect(() => {

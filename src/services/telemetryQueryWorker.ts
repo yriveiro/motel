@@ -2,12 +2,12 @@ import { BunRuntime } from "@effect/platform-bun"
 import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
 import { Effect, Layer } from "effect"
 import * as RpcServer from "effect/rpc/RpcServer"
+import { QueryError, QueryRpcs } from "./queryRpc.js"
 import {
 	TelemetryStoreQueryWorkerLive,
-	TelemetryStoreReadonly,
 	type TelemetryStoreReader,
+	TelemetryStoreReadonly,
 } from "./TelemetryStore.js"
-import { QueryError, QueryRpcs } from "./queryRpc.js"
 
 type QueryMethod = keyof TelemetryStoreReader
 

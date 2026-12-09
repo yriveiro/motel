@@ -3,8 +3,13 @@ import { useKeyboard, useRenderer } from "@opentui/react"
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { isAiSpan, type TraceItem, type TraceSummaryItem } from "../domain.ts"
 import { otelServerInstructions } from "../instructions.ts"
-import { renderChunkDetailLines, type Chunk } from "./aiChatModel.ts"
-import { copyToClipboard, traceUiUrl, webUiUrl } from "./format.ts"
+import { filterFacets } from "./AttrFilterModal.tsx"
+import { type Chunk, renderChunkDetailLines } from "./aiChatModel.ts"
+import {
+	chatDetailChunkIdAtom,
+	chatDetailScrollOffsetAtom,
+	selectedChatChunkIdAtom,
+} from "./aiState.ts"
 import {
 	activeAttrKeyAtom,
 	activeAttrValueAtom,
@@ -20,28 +25,22 @@ import {
 	initialAttrFacetState,
 	refreshNonceAtom,
 	selectedAttrIndexAtom,
-	selectedThemeAtom,
 	selectedServiceLogIndexAtom,
 	selectedSpanIndexAtom,
+	selectedThemeAtom,
 	selectedTraceIndexAtom,
 	selectedTraceServiceAtom,
 	serviceLogStateAtom,
 	showHelpAtom,
-	traceSortAtom,
 	type TraceSortMode,
+	traceSortAtom,
 	traceStateAtom,
 	waterfallFilterModeAtom,
 	waterfallFilterTextAtom,
 } from "./atoms.ts"
-import {
-	chatDetailChunkIdAtom,
-	chatDetailScrollOffsetAtom,
-	selectedChatChunkIdAtom,
-} from "./aiState.ts"
+import { copyToClipboard, traceUiUrl, webUiUrl } from "./format.ts"
 import { getCachedFacetKeys, getCachedFacetValues } from "./loaders.ts"
-import { filterFacets } from "./AttrFilterModal.tsx"
-import { G_PREFIX_TIMEOUT_MS } from "./theme.ts"
-import { cycleThemeName, themeLabel } from "./theme.ts"
+import { cycleThemeName, G_PREFIX_TIMEOUT_MS, themeLabel } from "./theme.ts"
 import { computeMatchingSpanIds, findAdjacentMatch } from "./waterfallFilter.ts"
 import { getVisibleSpans } from "./waterfallModel.ts"
 import { resolveCollapseStep } from "./waterfallNav.ts"

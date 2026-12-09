@@ -1,4 +1,4 @@
-import { Effect, Layer, Context } from "effect"
+import { Context, Effect, Layer } from "effect"
 import type { LogItem } from "../domain.js"
 import { TelemetryStore } from "./TelemetryStore.js"
 

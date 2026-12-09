@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test"
 import {
 	buildChatListRows,
 	buildChunks,
-	chunkDetailTitle,
 	type Chunk,
+	chunkDetailTitle,
 	isChunkExpanded,
 	renderChunkDetailLines,
 	renderChunks,

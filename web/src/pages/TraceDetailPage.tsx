@@ -1,21 +1,21 @@
-import { useMemo, useState } from "react"
-import { useParams, Link } from "react-router-dom"
 import { useAtomValue } from "@effect/atom-react"
+import { useMemo, useState } from "react"
+import { Link, useParams } from "react-router-dom"
 
 import { MotelClient } from "../api"
+import { SpanDetailPanel } from "../components/SpanDetail"
 import {
+	EmptyState,
+	ErrorState,
+	LiveBadge,
+	LoadingState,
 	PageContainer,
 	RefreshButton,
 	SeverityBadge,
-	LiveBadge,
 	TabButton,
-	LoadingState,
-	ErrorState,
-	EmptyState,
 } from "../components/shared"
-import { formatDuration, formatTimestamp, serviceColor } from "../format"
 import { Waterfall } from "../components/Waterfall"
-import { SpanDetailPanel } from "../components/SpanDetail"
+import { formatDuration, formatTimestamp, serviceColor } from "../format"
 
 export function TraceDetailPage() {
 	const { traceId = "" } = useParams<{ traceId: string }>()

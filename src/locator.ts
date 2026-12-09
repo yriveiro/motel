@@ -1,4 +1,4 @@
-import { Effect, Layer, Ref, Context } from "effect"
+import { Context, Effect, Layer, Ref } from "effect"
 import {
 	listAliveEntries,
 	MOTEL_SERVICE_ID,

@@ -1,32 +1,35 @@
 import path from "node:path"
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
 import { Effect, FileSystem, Layer } from "effect"
-import { config } from "./config.js"
-import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import * as HttpMiddleware from "effect/http/HttpMiddleware"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as HttpStaticServer from "effect/http/HttpStaticServer"
-import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
+import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
+import { config } from "./config.js"
+import type { LogItem, TraceItem } from "./domain.js"
 import { MotelHttpApi } from "./httpApi.js"
 import {
 	AI_LIST,
+	parseListParams as decodeListParams,
+	requestUrl as decodeRequestUrl,
+	type ListBounds,
+	type ListParams,
 	LOG_LIST,
 	LOG_STATS,
-	SPAN_LIST,
-	TRACE_LIST,
-	TRACE_STATS,
 	listMeta,
 	logCursorArgs,
 	paginateLogs,
 	paginateSummaries,
 	parseLimit,
-	parseListParams as decodeListParams,
 	parseLookbackMinutes,
-	requestUrl as decodeRequestUrl,
+	SPAN_LIST,
+	TRACE_LIST,
+	TRACE_STATS,
 	traceCursorArgs,
-	type ListBounds,
-	type ListParams,
 } from "./httpListPolicy.js"
+import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
+import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
 import {
 	MOTEL_SERVICE_ID,
 	MOTEL_VERSION,
@@ -35,12 +38,9 @@ import {
 	writeRegistryEntry,
 } from "./registry.js"
 import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
-import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
 import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
-import type { LogItem, TraceItem } from "./domain.js"
+import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
 import { lifecycleLabel } from "./ui/format.js"
-import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
-import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
 
 // Set by the RegistryLayer acquisition once the Bun socket has bound.
 // Both /api/health and the registry entry read from here so they agree

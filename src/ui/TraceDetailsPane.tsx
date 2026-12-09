@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 import type { TraceItem, TraceSummaryItem } from "../domain.ts"
+import type { LoadStatus } from "./atoms.ts"
 import { formatDuration, formatShortDate, formatTimestamp } from "./format.ts"
 import {
 	AlignedHeaderLine,
@@ -8,11 +9,10 @@ import {
 	PlainLine,
 	TextLine,
 } from "./primitives.tsx"
+import { colors, SEPARATOR } from "./theme.ts"
 import { WaterfallTimeline } from "./Waterfall.tsx"
 import { computeMatchingSpanIds } from "./waterfallFilter.ts"
 import { getVisibleSpans } from "./waterfallModel.ts"
-import type { LoadStatus } from "./atoms.ts"
-import { colors, SEPARATOR } from "./theme.ts"
 
 /**
  * Level-1 view: trace header + waterfall timeline body.

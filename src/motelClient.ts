@@ -1,4 +1,4 @@
-import { Effect, Layer, Context } from "effect"
+import { Context, Effect, Layer } from "effect"
 import { Locator } from "./locator.js"
 
 export class MotelHttpError extends Error {

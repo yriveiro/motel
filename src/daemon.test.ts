@@ -1,9 +1,9 @@
 import { Database } from "bun:sqlite"
 import { afterEach, describe, expect, test } from "bun:test"
-import { Effect } from "effect"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+import { Effect } from "effect"
 import { createDaemonManager } from "./daemon.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
 

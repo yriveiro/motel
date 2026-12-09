@@ -1,12 +1,12 @@
+import { useAtomMount, useAtomValue } from "@effect/atom-react"
 import { Suspense, useMemo } from "react"
-import { NavLink, Route, Routes, Navigate } from "react-router-dom"
-import { useAtomValue, useAtomMount } from "@effect/atom-react"
+import { Navigate, NavLink, Route, Routes } from "react-router-dom"
 import { MotelClient } from "./api"
 import { PageContainer } from "./components/shared"
-import { TracesPage } from "./pages/TracesPage"
-import { TraceDetailPage } from "./pages/TraceDetailPage"
-import { LogsPage } from "./pages/LogsPage"
 import { AiCallsPage } from "./pages/AiCallsPage"
+import { LogsPage } from "./pages/LogsPage"
+import { TraceDetailPage } from "./pages/TraceDetailPage"
+import { TracesPage } from "./pages/TracesPage"
 
 function RuntimeMount() {
 	useAtomMount(MotelClient.runtime)
@@ -32,7 +32,7 @@ export function App() {
 					>
 						motel
 					</NavLink>
-					<nav className="flex gap-1" role="list">
+					<nav className="flex gap-1">
 						<NavLink to="/traces" className={navLinkCls}>
 							Traces
 						</NavLink>
