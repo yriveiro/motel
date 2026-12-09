@@ -16,7 +16,8 @@ const parseNumberArg = (name: string, fallback: number) => {
 	return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
 }
 
-const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+const mean = (values: readonly number[]) =>
+	values.reduce((sum, value) => sum + value, 0) / values.length
 
 const median = (values: readonly number[]) => {
 	const sorted = [...values].sort((a, b) => a - b)
@@ -48,7 +49,10 @@ const makePayload = (seed: number): OtlpLogExportRequest => {
 				resource: {
 					attributes: [
 						{ key: "service.name", value: { stringValue: "bench-api" } },
-						{ key: "deployment.environment.name", value: { stringValue: "bench" } },
+						{
+							key: "deployment.environment.name",
+							value: { stringValue: "bench" },
+						},
 						{ key: "host.name", value: { stringValue: "bench-host" } },
 					],
 				},
@@ -59,19 +63,31 @@ const makePayload = (seed: number): OtlpLogExportRequest => {
 							const traceId = `bench-trace-${seed}-${Math.floor(index / 8)}`
 							const spanId = `${traceId}-span-${index % 8}`
 							return {
-								timeUnixNano: String(startedAtNanos + BigInt(index) * oneMillisecondNanos),
+								timeUnixNano: String(
+									startedAtNanos + BigInt(index) * oneMillisecondNanos,
+								),
 								severityText: index % 11 === 0 ? "ERROR" : "INFO",
 								traceId,
 								spanId,
 								body: {
-									stringValue: index % 9 === 0
-										? `log ${index} search target with payload text`
-										: `log ${index} regular payload body`,
+									stringValue:
+										index % 9 === 0
+											? `log ${index} search target with payload text`
+											: `log ${index} regular payload body`,
 								},
 								attributes: [
-									{ key: "tenant", value: { stringValue: `tenant-${index % 10}` } },
-									{ key: "tool", value: { stringValue: index % 9 === 0 ? "search" : "none" } },
-									{ key: "sessionID", value: { stringValue: `session-${Math.floor(index / 8)}` } },
+									{
+										key: "tenant",
+										value: { stringValue: `tenant-${index % 10}` },
+									},
+									{
+										key: "tool",
+										value: { stringValue: index % 9 === 0 ? "search" : "none" },
+									},
+									{
+										key: "sessionID",
+										value: { stringValue: `session-${Math.floor(index / 8)}` },
+									},
 								],
 							}
 						}),
@@ -94,7 +110,9 @@ const loadRuntime = async (dbPath: string) => {
 }
 
 const runOne = async (seed: number): Promise<Sample> => {
-	const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-bench-ingest-logs-"))
+	const runtimeDir = fs.mkdtempSync(
+		path.join(os.tmpdir(), "motel-bench-ingest-logs-"),
+	)
 	const dbPath = path.join(runtimeDir, "telemetry.sqlite")
 
 	try {
@@ -103,9 +121,9 @@ const runOne = async (seed: number): Promise<Sample> => {
 			const payload = makePayload(seed)
 			const startedAt = performance.now()
 			const result = await loaded.storeRuntime.runPromise(
-				Effect.flatMap(loaded.TelemetryStore, (store) => store.ingestLogs(payload)).pipe(
-					Effect.provideService(References.MinimumLogLevel, "None"),
-				),
+				Effect.flatMap(loaded.TelemetryStore, (store) =>
+					store.ingestLogs(payload),
+				).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 			)
 			return {
 				elapsedMs: performance.now() - startedAt,
@@ -163,12 +181,16 @@ const runChild = async (seed: number): Promise<Sample> => {
 	])
 
 	if (exitCode !== 0) {
-		throw new Error(`Ingest logs child run failed (${exitCode})\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+		throw new Error(
+			`Ingest logs child run failed (${exitCode})\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+		)
 	}
 
 	const match = stdout.match(childMetricPattern)
 	if (!match) {
-		throw new Error(`Could not parse child ingest log metrics.\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+		throw new Error(
+			`Could not parse child ingest log metrics.\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+		)
 	}
 
 	return {
@@ -187,16 +209,23 @@ const main = async () => {
 	const totalRuns = warmups + iterations
 	const samples: Sample[] = []
 
-	console.log(`Benchmarking ingestLogs (${logs} logs, ${warmups} warmup, ${iterations} measured)`)
+	console.log(
+		`Benchmarking ingestLogs (${logs} logs, ${warmups} warmup, ${iterations} measured)`,
+	)
 	for (let index = 0; index < totalRuns; index++) {
 		const sample = await runChild(index)
 		samples.push(sample)
 		const phase = index < warmups ? "warmup" : `run ${index - warmups + 1}`
-		console.log(`${phase}: ${sample.elapsedMs.toFixed(1)}ms (${sample.insertedLogs} logs)`)
+		console.log(
+			`${phase}: ${sample.elapsedMs.toFixed(1)}ms (${sample.insertedLogs} logs)`,
+		)
 	}
 
 	const measured = samples.slice(warmups)
-	const elapsed = summarize("ingestLogs", measured.map((sample) => sample.elapsedMs))
+	const elapsed = summarize(
+		"ingestLogs",
+		measured.map((sample) => sample.elapsedMs),
+	)
 	const insertedLogs = measured[0]?.insertedLogs ?? 0
 
 	console.log("")

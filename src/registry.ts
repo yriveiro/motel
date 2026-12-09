@@ -7,7 +7,8 @@ export const MOTEL_VERSION = packageJson.version
 export const MOTEL_SERVICE_ID = "motel-local-server"
 
 const stateHome = () =>
-	process.env.XDG_STATE_HOME?.trim() || path.join(os.homedir(), ".local", "state")
+	process.env.XDG_STATE_HOME?.trim() ||
+	path.join(os.homedir(), ".local", "state")
 
 /**
  * The shared, machine-global motel state directory. Holds the SQLite
@@ -15,9 +16,11 @@ const stateHome = () =>
  * One motel daemon serves every project on this machine — there is no
  * per-cwd state.
  */
-export const motelStateDir = () => process.env.MOTEL_RUNTIME_DIR?.trim() || path.join(stateHome(), "motel")
+export const motelStateDir = () =>
+	process.env.MOTEL_RUNTIME_DIR?.trim() || path.join(stateHome(), "motel")
 
-export const registryDir = (runtimeDir = motelStateDir()) => path.join(runtimeDir, "instances")
+export const registryDir = (runtimeDir = motelStateDir()) =>
+	path.join(runtimeDir, "instances")
 
 export type RegistryEntry = {
 	readonly pid: number
@@ -37,7 +40,8 @@ export type RegistryEntry = {
 	readonly databasePath?: string
 }
 
-const entryPath = (pid: number, runtimeDir = motelStateDir()) => path.join(registryDir(runtimeDir), `${pid}.json`)
+const entryPath = (pid: number, runtimeDir = motelStateDir()) =>
+	path.join(registryDir(runtimeDir), `${pid}.json`)
 
 export const isAlive = (pid: number): boolean => {
 	try {
@@ -50,7 +54,9 @@ export const isAlive = (pid: number): boolean => {
 
 export const processIdentity = (pid: number): string | null => {
 	try {
-		const result = Bun.spawnSync({ cmd: ["ps", "-p", String(pid), "-o", "lstart="] })
+		const result = Bun.spawnSync({
+			cmd: ["ps", "-p", String(pid), "-o", "lstart="],
+		})
 		if (result.exitCode !== 0) return null
 		const identity = result.stdout.toString().trim()
 		return identity.length > 0 ? identity : null
@@ -60,10 +66,16 @@ export const processIdentity = (pid: number): string | null => {
 }
 
 export const isManagedDaemonProcess = (entry: RegistryEntry): boolean => {
-	return Boolean(entry.instanceId && entry.processIdentity && processIdentity(entry.pid) === entry.processIdentity)
+	return Boolean(
+		entry.instanceId &&
+			entry.processIdentity &&
+			processIdentity(entry.pid) === entry.processIdentity,
+	)
 }
 
-export const listAliveEntries = (runtimeDir = motelStateDir()): RegistryEntry[] => {
+export const listAliveEntries = (
+	runtimeDir = motelStateDir(),
+): RegistryEntry[] => {
 	const dir = registryDir(runtimeDir)
 	let files: string[]
 	try {
@@ -77,19 +89,30 @@ export const listAliveEntries = (runtimeDir = motelStateDir()): RegistryEntry[] 
 		const full = path.join(dir, f)
 		try {
 			const entry = JSON.parse(fs.readFileSync(full, "utf8")) as RegistryEntry
-			if (entry.instanceId && entry.processIdentity ? isManagedDaemonProcess(entry) : isAlive(entry.pid)) {
+			if (
+				entry.instanceId && entry.processIdentity
+					? isManagedDaemonProcess(entry)
+					: isAlive(entry.pid)
+			) {
 				alive.push(entry)
 			} else {
-				try { fs.unlinkSync(full) } catch {}
+				try {
+					fs.unlinkSync(full)
+				} catch {}
 			}
 		} catch {
-			try { fs.unlinkSync(full) } catch {}
+			try {
+				fs.unlinkSync(full)
+			} catch {}
 		}
 	}
 	return alive
 }
 
-export const writeRegistryEntry = (entry: RegistryEntry, runtimeDir = motelStateDir()) => {
+export const writeRegistryEntry = (
+	entry: RegistryEntry,
+	runtimeDir = motelStateDir(),
+) => {
 	fs.mkdirSync(registryDir(runtimeDir), { recursive: true })
 	const file = entryPath(entry.pid, runtimeDir)
 	fs.writeFileSync(file, JSON.stringify(entry, null, 2), "utf8")
@@ -105,7 +128,10 @@ export const writeRegistryEntry = (entry: RegistryEntry, runtimeDir = motelState
  * server (via BunRuntime.runMain) now owns signal handling; registry
  * cleanup rides along on scope release.
  */
-export const removeRegistryEntry = (pid: number, runtimeDir = motelStateDir()) => {
+export const removeRegistryEntry = (
+	pid: number,
+	runtimeDir = motelStateDir(),
+) => {
 	try {
 		fs.unlinkSync(entryPath(pid, runtimeDir))
 	} catch {

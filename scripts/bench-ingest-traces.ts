@@ -16,7 +16,8 @@ const parseNumberArg = (name: string, fallback: number) => {
 	return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
 }
 
-const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+const mean = (values: readonly number[]) =>
+	values.reduce((sum, value) => sum + value, 0) / values.length
 
 const median = (values: readonly number[]) => {
 	const sorted = [...values].sort((a, b) => a - b)
@@ -42,14 +43,18 @@ const childSeed = parseNumberArg("--seed", 0)
 const oneSecondNanos = 1_000_000_000n
 
 const makePayload = (seed: number): OtlpTraceExportRequest => {
-	const startedAtNanos = BigInt(Date.now() + seed * traces * spansPerTrace * 10) * 1_000_000n
+	const startedAtNanos =
+		BigInt(Date.now() + seed * traces * spansPerTrace * 10) * 1_000_000n
 	return {
 		resourceSpans: [
 			{
 				resource: {
 					attributes: [
 						{ key: "service.name", value: { stringValue: "bench-api" } },
-						{ key: "deployment.environment.name", value: { stringValue: "bench" } },
+						{
+							key: "deployment.environment.name",
+							value: { stringValue: "bench" },
+						},
 						{ key: "host.name", value: { stringValue: "bench-host" } },
 					],
 				},
@@ -59,7 +64,9 @@ const makePayload = (seed: number): OtlpTraceExportRequest => {
 						spans: Array.from({ length: traces }, (_, traceOffset) => {
 							const traceIndex = seed * traces + traceOffset
 							const traceId = `bench-trace-${traceIndex}`
-							const traceStart = startedAtNanos + BigInt(traceOffset * spansPerTrace) * oneSecondNanos
+							const traceStart =
+								startedAtNanos +
+								BigInt(traceOffset * spansPerTrace) * oneSecondNanos
 							const spans = [
 								{
 									traceId,
@@ -67,35 +74,65 @@ const makePayload = (seed: number): OtlpTraceExportRequest => {
 									name: "request.root",
 									kind: 2,
 									startTimeUnixNano: String(traceStart),
-									endTimeUnixNano: String(traceStart + BigInt(spansPerTrace) * oneSecondNanos),
+									endTimeUnixNano: String(
+										traceStart + BigInt(spansPerTrace) * oneSecondNanos,
+									),
 									attributes: [
-										{ key: "sessionID", value: { stringValue: `session-${traceIndex}` } },
-										{ key: "workflow", value: { stringValue: `workflow-${traceIndex % 4}` } },
+										{
+											key: "sessionID",
+											value: { stringValue: `session-${traceIndex}` },
+										},
+										{
+											key: "workflow",
+											value: { stringValue: `workflow-${traceIndex % 4}` },
+										},
 									],
 								},
 							]
 
 							for (let spanIndex = 1; spanIndex < spansPerTrace; spanIndex++) {
 								const spanId = `${traceId}-span-${spanIndex}`
-								const parentSpanId = spanIndex <= 12 ? `${traceId}-${spanIndex === 1 ? "root" : `span-${spanIndex - 1}`}` : `${traceId}-root`
+								const parentSpanId =
+									spanIndex <= 12
+										? `${traceId}-${spanIndex === 1 ? "root" : `span-${spanIndex - 1}`}`
+										: `${traceId}-root`
 								spans.push({
 									traceId,
 									spanId,
 									parentSpanId,
 									name: `worker.step.${spanIndex % 7}`,
 									kind: 1,
-									startTimeUnixNano: String(traceStart + BigInt(spanIndex) * oneSecondNanos),
-									endTimeUnixNano: String(traceStart + BigInt(spanIndex + 1) * oneSecondNanos),
+									startTimeUnixNano: String(
+										traceStart + BigInt(spanIndex) * oneSecondNanos,
+									),
+									endTimeUnixNano: String(
+										traceStart + BigInt(spanIndex + 1) * oneSecondNanos,
+									),
 									attributes: [
-										{ key: "tenant", value: { stringValue: `tenant-${traceIndex % 10}` } },
+										{
+											key: "tenant",
+											value: { stringValue: `tenant-${traceIndex % 10}` },
+										},
 										{ key: "modelID", value: { stringValue: "gpt-5.4" } },
-										{ key: "tool", value: { stringValue: spanIndex % 9 === 0 ? "search" : "none" } },
+										{
+											key: "tool",
+											value: {
+												stringValue: spanIndex % 9 === 0 ? "search" : "none",
+											},
+										},
 									],
 									events: [
 										{
 											name: "step.done",
-											timeUnixNano: String(traceStart + BigInt(spanIndex + 1) * oneSecondNanos),
-											attributes: [{ key: "iteration", value: { stringValue: String(spanIndex) } }],
+											timeUnixNano: String(
+												traceStart + BigInt(spanIndex + 1) * oneSecondNanos,
+											),
+											attributes: [
+												{
+													key: "iteration",
+													value: { stringValue: String(spanIndex) },
+												},
+											],
 										},
 									],
 								})
@@ -122,7 +159,9 @@ const loadRuntime = async (dbPath: string) => {
 }
 
 const runOne = async (seed: number): Promise<Sample> => {
-	const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-bench-ingest-traces-"))
+	const runtimeDir = fs.mkdtempSync(
+		path.join(os.tmpdir(), "motel-bench-ingest-traces-"),
+	)
 	const dbPath = path.join(runtimeDir, "telemetry.sqlite")
 
 	try {
@@ -131,9 +170,9 @@ const runOne = async (seed: number): Promise<Sample> => {
 			const payload = makePayload(seed)
 			const startedAt = performance.now()
 			const result = await loaded.storeRuntime.runPromise(
-				Effect.flatMap(loaded.TelemetryStore, (store) => store.ingestTraces(payload)).pipe(
-					Effect.provideService(References.MinimumLogLevel, "None"),
-				),
+				Effect.flatMap(loaded.TelemetryStore, (store) =>
+					store.ingestTraces(payload),
+				).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 			)
 			return {
 				elapsedMs: performance.now() - startedAt,
@@ -194,12 +233,16 @@ const runChild = async (seed: number): Promise<Sample> => {
 	])
 
 	if (exitCode !== 0) {
-		throw new Error(`Ingest child run failed (${exitCode})\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+		throw new Error(
+			`Ingest child run failed (${exitCode})\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+		)
 	}
 
 	const match = stdout.match(childMetricPattern)
 	if (!match) {
-		throw new Error(`Could not parse child ingest metrics.\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+		throw new Error(
+			`Could not parse child ingest metrics.\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+		)
 	}
 
 	return {
@@ -218,16 +261,23 @@ const main = async () => {
 	const totalRuns = warmups + iterations
 	const samples: Sample[] = []
 
-	console.log(`Benchmarking ingestTraces (${traces} traces, ${spansPerTrace} spans/trace, ${warmups} warmup, ${iterations} measured)`)
+	console.log(
+		`Benchmarking ingestTraces (${traces} traces, ${spansPerTrace} spans/trace, ${warmups} warmup, ${iterations} measured)`,
+	)
 	for (let index = 0; index < totalRuns; index++) {
 		const sample = await runChild(index)
 		samples.push(sample)
 		const phase = index < warmups ? "warmup" : `run ${index - warmups + 1}`
-		console.log(`${phase}: ${sample.elapsedMs.toFixed(1)}ms (${sample.insertedSpans} spans)`)
+		console.log(
+			`${phase}: ${sample.elapsedMs.toFixed(1)}ms (${sample.insertedSpans} spans)`,
+		)
 	}
 
 	const measured = samples.slice(warmups)
-	const elapsed = summarize("ingestTraces", measured.map((sample) => sample.elapsedMs))
+	const elapsed = summarize(
+		"ingestTraces",
+		measured.map((sample) => sample.elapsedMs),
+	)
 	const insertedSpans = measured[0]?.insertedSpans ?? 0
 
 	console.log("")

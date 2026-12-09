@@ -14,9 +14,23 @@ const logsFixture =
 
 describe("normalizeOtlpBinaryId", () => {
 	test("normalizes hex and canonical base64 IDs", () => {
-		expect(normalizeOtlpBinaryId("0123456789ABCDEF", 8)).toBe("0123456789abcdef")
-		expect(normalizeOtlpBinaryId(Buffer.from("0123456789abcdef", "hex").toString("base64"), 8)).toBe("0123456789abcdef")
-		expect(normalizeOtlpBinaryId(Buffer.from("0123456789abcdef0123456789abcdef", "hex").toString("base64"), 16)).toBe("0123456789abcdef0123456789abcdef")
+		expect(normalizeOtlpBinaryId("0123456789ABCDEF", 8)).toBe(
+			"0123456789abcdef",
+		)
+		expect(
+			normalizeOtlpBinaryId(
+				Buffer.from("0123456789abcdef", "hex").toString("base64"),
+				8,
+			),
+		).toBe("0123456789abcdef")
+		expect(
+			normalizeOtlpBinaryId(
+				Buffer.from("0123456789abcdef0123456789abcdef", "hex").toString(
+					"base64",
+				),
+				16,
+			),
+		).toBe("0123456789abcdef0123456789abcdef")
 	})
 
 	test("preserves non-standard human-readable IDs", () => {
@@ -34,7 +48,9 @@ describe("normalizeOtlpBinaryId", () => {
 
 describe("protobuf OTLP decoders", () => {
 	test("decodes traces into the JSON ingest shape", () => {
-		const resourceSpans = decodeProtobufTraces(Buffer.from(traceFixture, "base64")).resourceSpans?.[0]
+		const resourceSpans = decodeProtobufTraces(
+			Buffer.from(traceFixture, "base64"),
+		).resourceSpans?.[0]
 		expect(resourceSpans?.resource?.attributes).toEqual([
 			{ key: "service.name", value: { stringValue: "proto-svc" } },
 		])
@@ -47,12 +63,20 @@ describe("protobuf OTLP decoders", () => {
 		expect(span?.kind).toBe(2)
 		expect(span?.startTimeUnixNano).toBe("1700000000000000000")
 		expect(span?.endTimeUnixNano).toBe("1700000001500000000")
-		expect(normalizeOtlpBinaryId(span?.traceId, 16)).toBe("0123456789abcdef0123456789abcdef")
+		expect(normalizeOtlpBinaryId(span?.traceId, 16)).toBe(
+			"0123456789abcdef0123456789abcdef",
+		)
 		expect(normalizeOtlpBinaryId(span?.spanId, 8)).toBe("0123456789abcdef")
-		expect(normalizeOtlpBinaryId(span?.parentSpanId, 8)).toBe("fedcba9876543210")
+		expect(normalizeOtlpBinaryId(span?.parentSpanId, 8)).toBe(
+			"fedcba9876543210",
+		)
 		expect(span?.status).toEqual({ code: 2, message: "boom" })
 		expect(span?.events).toEqual([
-			{ timeUnixNano: "1700000000250000000", name: "event", attributes: [{ key: "e", value: { stringValue: "v" } }] },
+			{
+				timeUnixNano: "1700000000250000000",
+				name: "event",
+				attributes: [{ key: "e", value: { stringValue: "v" } }],
+			},
 		])
 		expect(attributeMap(span?.attributes)).toEqual({
 			"http.method": "GET",
@@ -66,7 +90,8 @@ describe("protobuf OTLP decoders", () => {
 	})
 
 	test("decodes logs into the JSON ingest shape", () => {
-		const resourceLogs = decodeProtobufLogs(Buffer.from(logsFixture, "base64")).resourceLogs?.[0]
+		const resourceLogs = decodeProtobufLogs(Buffer.from(logsFixture, "base64"))
+			.resourceLogs?.[0]
 		expect(resourceLogs?.resource?.attributes).toEqual([
 			{ key: "service.name", value: { stringValue: "proto-svc" } },
 		])
@@ -79,8 +104,12 @@ describe("protobuf OTLP decoders", () => {
 		expect(record?.observedTimeUnixNano).toBe("1700000000100000000")
 		expect(record?.severityText).toBe("INFO")
 		expect(record?.body?.stringValue).toBe("hello")
-		expect(record?.attributes).toEqual([{ key: "k", value: { stringValue: "v" } }])
-		expect(normalizeOtlpBinaryId(record?.traceId, 16)).toBe("0123456789abcdef0123456789abcdef")
+		expect(record?.attributes).toEqual([
+			{ key: "k", value: { stringValue: "v" } },
+		])
+		expect(normalizeOtlpBinaryId(record?.traceId, 16)).toBe(
+			"0123456789abcdef0123456789abcdef",
+		)
 		expect(normalizeOtlpBinaryId(record?.spanId, 8)).toBe("0123456789abcdef")
 	})
 

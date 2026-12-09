@@ -4,7 +4,9 @@ import { makeCachedLoader } from "./cachedLoader.ts"
 describe("makeCachedLoader", () => {
 	it("ensures cached values without loading twice", async () => {
 		let loads = 0
-		const loader = makeCachedLoader<string, number>({ load: async () => ++loads })
+		const loader = makeCachedLoader<string, number>({
+			load: async () => ++loads,
+		})
 
 		expect(await loader.ensure("key")).toBe(1)
 		expect(await loader.ensure("key")).toBe(1)

@@ -26,13 +26,22 @@ export function App() {
 			<RuntimeMount />
 			<header className="border-b border-white/5 shrink-0">
 				<PageContainer className="flex items-center gap-6 py-3">
-					<NavLink to="/" className="text-accent font-semibold text-sm no-underline tracking-tight">
+					<NavLink
+						to="/"
+						className="text-accent font-semibold text-sm no-underline tracking-tight"
+					>
 						motel
 					</NavLink>
 					<nav className="flex gap-1" role="list">
-						<NavLink to="/traces" className={navLinkCls}>Traces</NavLink>
-						<NavLink to="/logs" className={navLinkCls}>Logs</NavLink>
-						<NavLink to="/ai" className={navLinkCls}>AI Calls</NavLink>
+						<NavLink to="/traces" className={navLinkCls}>
+							Traces
+						</NavLink>
+						<NavLink to="/logs" className={navLinkCls}>
+							Logs
+						</NavLink>
+						<NavLink to="/ai" className={navLinkCls}>
+							AI Calls
+						</NavLink>
 					</nav>
 					<Suspense fallback={null}>
 						<ServicePills />
@@ -40,7 +49,13 @@ export function App() {
 				</PageContainer>
 			</header>
 			<div className="flex-1 overflow-auto">
-				<Suspense fallback={<div className="flex items-center justify-center p-16 text-zinc-500 text-sm">Loading...</div>}>
+				<Suspense
+					fallback={
+						<div className="flex items-center justify-center p-16 text-zinc-500 text-sm">
+							Loading...
+						</div>
+					}
+				>
 					<Routes>
 						<Route path="/" element={<Navigate to="/traces" replace />} />
 						<Route path="/traces" element={<TracesPage />} />
@@ -55,7 +70,10 @@ export function App() {
 }
 
 function ServicePills() {
-	const servicesAtom = useMemo(() => MotelClient.query("telemetry", "services", {}), [])
+	const servicesAtom = useMemo(
+		() => MotelClient.query("telemetry", "services", {}),
+		[],
+	)
 	const result = useAtomValue(servicesAtom)
 	if (result._tag !== "Success") return null
 	const services = result.value.data

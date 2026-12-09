@@ -27,6 +27,8 @@
 - Print Effect setup instructions: `bun run instructions`
 - Build the web UI: `bun run web:build`
 - Dev the web UI (with hot reload): `bun run web:dev`
+- Format: `bun run format` (Biome; tabs, no semicolons)
+- Check formatting: `bun run format:check`
 - Typecheck: `bun run typecheck`
 - Effect LSP diagnostics over the whole project: `bunx effect-language-service diagnostics --project tsconfig.json --format text`
 - Effect LSP interactive setup wizard: `bunx effect-language-service setup`

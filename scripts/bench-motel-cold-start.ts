@@ -25,7 +25,8 @@ const randomPort = () => 32000 + Math.floor(Math.random() * 10000)
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+const mean = (values: readonly number[]) =>
+	values.reduce((sum, value) => sum + value, 0) / values.length
 
 const median = (values: readonly number[]) => {
 	const sorted = [...values].sort((a, b) => a - b)
@@ -70,23 +71,34 @@ const parseStartupPhases = (text: string) => {
 	return phases
 }
 
-const waitForPaint = async (logPath: string, pid: number, timeoutMs: number) => {
+const waitForPaint = async (
+	logPath: string,
+	pid: number,
+	timeoutMs: number,
+) => {
 	const deadline = Date.now() + timeoutMs
 	while (Date.now() < deadline) {
 		const content = readText(logPath)
 		if (paintMarkers.every((marker) => content.includes(marker))) return
 		if (!isAlive(pid)) {
-			throw new Error(`TUI process ${pid} exited before first paint.\n${content}`)
+			throw new Error(
+				`TUI process ${pid} exited before first paint.\n${content}`,
+			)
 		}
 		await sleep(25)
 	}
-	throw new Error(`Timed out waiting for motel TUI first paint.\n${readText(logPath)}`)
+	throw new Error(
+		`Timed out waiting for motel TUI first paint.\n${readText(logPath)}`,
+	)
 }
 
 const stopProcess = async (proc: Bun.Subprocess) => {
 	if (proc.killed || !isAlive(proc.pid)) return
 	proc.kill("SIGTERM")
-	const exited = await Promise.race([proc.exited.then(() => true), sleep(1000).then(() => false)])
+	const exited = await Promise.race([
+		proc.exited.then(() => true),
+		sleep(1000).then(() => false),
+	])
 	if (!exited && isAlive(proc.pid)) {
 		proc.kill("SIGKILL")
 		await proc.exited.catch(() => undefined)
@@ -94,7 +106,9 @@ const stopProcess = async (proc: Bun.Subprocess) => {
 }
 
 const runOne = async (): Promise<Sample> => {
-	const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-bench-cold-start-"))
+	const runtimeDir = fs.mkdtempSync(
+		path.join(os.tmpdir(), "motel-bench-cold-start-"),
+	)
 	const databasePath = path.join(runtimeDir, "telemetry.sqlite")
 	const port = randomPort()
 	const logPath = path.join(runtimeDir, "tui.log")
@@ -173,7 +187,9 @@ const summarize = (label: string, values: readonly number[]) => {
 }
 
 const summarizePhase = (label: string, samples: readonly Sample[]) => {
-	const values = samples.map((sample) => sample.phases[label]).filter((value): value is number => Number.isFinite(value))
+	const values = samples
+		.map((sample) => sample.phases[label])
+		.filter((value): value is number => Number.isFinite(value))
 	if (values.length === 0) return null
 	return summarize(label, values)
 }
@@ -182,18 +198,31 @@ const main = async () => {
 	const totalRuns = warmups + iterations
 	const samples: Sample[] = []
 
-	console.log(`Benchmarking motel cold start (${warmups} warmup, ${iterations} measured)`)
+	console.log(
+		`Benchmarking motel cold start (${warmups} warmup, ${iterations} measured)`,
+	)
 	for (let index = 0; index < totalRuns; index++) {
 		const sample = await runOne()
 		samples.push(sample)
 		const phase = index < warmups ? "warmup" : `run ${index - warmups + 1}`
-		console.log(`${phase}: total ${sample.totalMs.toFixed(1)}ms | daemon ${sample.daemonMs.toFixed(1)}ms | tui ${sample.tuiMs.toFixed(1)}ms`)
+		console.log(
+			`${phase}: total ${sample.totalMs.toFixed(1)}ms | daemon ${sample.daemonMs.toFixed(1)}ms | tui ${sample.tuiMs.toFixed(1)}ms`,
+		)
 	}
 
 	const measured = samples.slice(warmups)
-	const total = summarize("total", measured.map((sample) => sample.totalMs))
-	const daemon = summarize("daemon", measured.map((sample) => sample.daemonMs))
-	const tui = summarize("tui", measured.map((sample) => sample.tuiMs))
+	const total = summarize(
+		"total",
+		measured.map((sample) => sample.totalMs),
+	)
+	const daemon = summarize(
+		"daemon",
+		measured.map((sample) => sample.daemonMs),
+	)
+	const tui = summarize(
+		"tui",
+		measured.map((sample) => sample.tuiMs),
+	)
 	const renderer = summarizePhase("renderer_ready", measured)
 	const renderCalled = summarizePhase("root_render_called", measured)
 	const appRendered = summarizePhase("app_render_started", measured)
@@ -204,10 +233,22 @@ const main = async () => {
 	console.log(`METRIC motel_cold_start_mad_ms=${total.madMs.toFixed(3)}`)
 	console.log(`METRIC motel_daemon_phase_ms=${daemon.medianMs.toFixed(3)}`)
 	console.log(`METRIC motel_tui_phase_ms=${tui.medianMs.toFixed(3)}`)
-	if (renderer) console.log(`METRIC motel_renderer_ready_ms=${renderer.medianMs.toFixed(3)}`)
-	if (renderCalled) console.log(`METRIC motel_root_render_called_ms=${renderCalled.medianMs.toFixed(3)}`)
-	if (appRendered) console.log(`METRIC motel_app_render_started_ms=${appRendered.medianMs.toFixed(3)}`)
-	if (appReady) console.log(`METRIC motel_app_render_ready_ms=${appReady.medianMs.toFixed(3)}`)
+	if (renderer)
+		console.log(
+			`METRIC motel_renderer_ready_ms=${renderer.medianMs.toFixed(3)}`,
+		)
+	if (renderCalled)
+		console.log(
+			`METRIC motel_root_render_called_ms=${renderCalled.medianMs.toFixed(3)}`,
+		)
+	if (appRendered)
+		console.log(
+			`METRIC motel_app_render_started_ms=${appRendered.medianMs.toFixed(3)}`,
+		)
+	if (appReady)
+		console.log(
+			`METRIC motel_app_render_ready_ms=${appReady.medianMs.toFixed(3)}`,
+		)
 }
 
 await main()

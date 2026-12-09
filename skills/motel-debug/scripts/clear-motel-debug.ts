@@ -18,7 +18,9 @@ const DEFAULT_IGNORES = new Set([
 const FILE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mts", ".cts"])
 
 const usage = () => {
-	console.log(`Usage: bun clear-motel-debug.ts [path]\n\nRemoves blocks wrapped in '${START_MARKER}' and '${END_MARKER}' from JS/TS files under the given path. Defaults to the current directory.`)
+	console.log(
+		`Usage: bun clear-motel-debug.ts [path]\n\nRemoves blocks wrapped in '${START_MARKER}' and '${END_MARKER}' from JS/TS files under the given path. Defaults to the current directory.`,
+	)
 }
 
 const isHelp = process.argv.includes("--help") || process.argv.includes("-h")

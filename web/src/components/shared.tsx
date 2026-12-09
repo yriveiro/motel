@@ -6,22 +6,46 @@ import { useAtomRefresh } from "@effect/atom-react"
 // ---------------------------------------------------------------------------
 
 /** Page-level constrained container. Accepts className for overrides. */
-export function PageContainer({ children, className = "" }: { children: ReactNode; className?: string }) {
-	return <div className={`mx-auto max-w-7xl w-full px-6 ${className}`}>{children}</div>
+export function PageContainer({
+	children,
+	className = "",
+}: {
+	children: ReactNode
+	className?: string
+}) {
+	return (
+		<div className={`mx-auto max-w-7xl w-full px-6 ${className}`}>
+			{children}
+		</div>
+	)
 }
 
 /** Standard page header row — title on left, actions on right. */
-export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+export function PageHeader({
+	title,
+	children,
+}: {
+	title: string
+	children?: ReactNode
+}) {
 	return (
 		<PageContainer className="flex items-center gap-4 py-4 shrink-0">
 			<h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
-			{children && <div className="flex items-center gap-3 ml-auto">{children}</div>}
+			{children && (
+				<div className="flex items-center gap-3 ml-auto">{children}</div>
+			)}
 		</PageContainer>
 	)
 }
 
 /** Collapsible section with a label — used in detail panels. */
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({
+	title,
+	children,
+}: {
+	title: string
+	children: ReactNode
+}) {
 	return (
 		<div className="px-4 py-3 border-b border-white/5">
 			<p className="text-sm text-zinc-500 font-medium mb-2">{title}</p>
@@ -42,7 +66,13 @@ export function LoadingState({ message = "Loading..." }: { message?: string }) {
 	)
 }
 
-export function EmptyState({ title, description }: { title: string; description?: string }) {
+export function EmptyState({
+	title,
+	description,
+}: {
+	title: string
+	description?: string
+}) {
 	return (
 		<div className="flex flex-col items-center justify-center py-20 text-zinc-500 gap-2">
 			<p className="text-sm font-medium">{title}</p>
@@ -51,7 +81,13 @@ export function EmptyState({ title, description }: { title: string; description?
 	)
 }
 
-export function ErrorState({ message = "Something went wrong", detail }: { message?: string; detail?: string }) {
+export function ErrorState({
+	message = "Something went wrong",
+	detail,
+}: {
+	message?: string
+	detail?: string
+}) {
 	return (
 		<div className="flex flex-col items-center justify-center py-20 text-zinc-500 gap-3">
 			<p className="text-sm font-medium">{message}</p>
@@ -80,7 +116,15 @@ export function RefreshButton({ atom }: { atom: any }) {
 	)
 }
 
-export function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+export function TabButton({
+	active,
+	onClick,
+	children,
+}: {
+	active: boolean
+	onClick: () => void
+	children: ReactNode
+}) {
 	return (
 		<button
 			className={`text-sm px-3 py-1.5 border-none rounded-md cursor-pointer ${
@@ -95,7 +139,15 @@ export function TabButton({ active, onClick, children }: { active: boolean; onCl
 	)
 }
 
-export function FilterPill({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+export function FilterPill({
+	active,
+	onClick,
+	children,
+}: {
+	active: boolean
+	onClick: () => void
+	children: ReactNode
+}) {
 	return (
 		<button
 			className={`text-sm px-2.5 py-1 border rounded-md cursor-pointer ${
@@ -110,7 +162,15 @@ export function FilterPill({ active, onClick, children }: { active: boolean; onC
 	)
 }
 
-export function SearchInput({ value, onChange, placeholder = "Search..." }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+export function SearchInput({
+	value,
+	onChange,
+	placeholder = "Search...",
+}: {
+	value: string
+	onChange: (v: string) => void
+	placeholder?: string
+}) {
 	return (
 		<input
 			className="text-sm px-3 py-1.5 border border-white/10 rounded-md bg-transparent text-zinc-200 outline-none w-72 focus:border-accent-dim placeholder:text-zinc-600"
@@ -136,15 +196,29 @@ const SEVERITY_STYLES: Record<string, string> = {
 
 export function SeverityBadge({ severity }: { severity: string }) {
 	const cls = SEVERITY_STYLES[severity] ?? "text-zinc-500 bg-zinc-500/10"
-	return <span className={`inline-block px-1.5 py-0.5 rounded text-sm font-medium ${cls}`}>{severity}</span>
+	return (
+		<span
+			className={`inline-block px-1.5 py-0.5 rounded text-sm font-medium ${cls}`}
+		>
+			{severity}
+		</span>
+	)
 }
 
-export function StatusBadge({ status, isRunning }: { status: string; isRunning?: boolean }) {
+export function StatusBadge({
+	status,
+	isRunning,
+}: {
+	status: string
+	isRunning?: boolean
+}) {
 	return (
 		<div className="flex items-center gap-1.5">
 			<span
 				className={`inline-block px-1.5 py-0.5 rounded text-sm font-medium ${
-					status === "error" ? "bg-red-400/10 text-red-400" : "bg-emerald-400/10 text-emerald-400"
+					status === "error"
+						? "bg-red-400/10 text-red-400"
+						: "bg-emerald-400/10 text-emerald-400"
 				}`}
 			>
 				{status}
@@ -155,7 +229,11 @@ export function StatusBadge({ status, isRunning }: { status: string; isRunning?:
 }
 
 export function LiveBadge() {
-	return <span className="px-1.5 py-0.5 rounded text-sm font-semibold bg-accent/15 text-accent">LIVE</span>
+	return (
+		<span className="px-1.5 py-0.5 rounded text-sm font-semibold bg-accent/15 text-accent">
+			LIVE
+		</span>
+	)
 }
 
 /** Inline service name pill with deterministic color. */

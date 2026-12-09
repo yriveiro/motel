@@ -28,7 +28,11 @@ export function TraceDetailPage() {
 		[traceId],
 	)
 	const logsAtom = useMemo(
-		() => MotelClient.query("telemetry", "traceLogs", { params: { traceId }, query: { limit: 200 } }),
+		() =>
+			MotelClient.query("telemetry", "traceLogs", {
+				params: { traceId },
+				query: { limit: 200 },
+			}),
 		[traceId],
 	)
 
@@ -37,50 +41,72 @@ export function TraceDetailPage() {
 
 	if (!traceId) return <EmptyState title="No trace ID" />
 	if (traceResult._tag !== "Success") {
-		if (traceResult._tag === "Failure") return <ErrorState message="Trace not found" />
+		if (traceResult._tag === "Failure")
+			return <ErrorState message="Trace not found" />
 		return <LoadingState message="Loading trace..." />
 	}
 
 	const trace = traceResult.value.data
 	const logs = logsResult?._tag === "Success" ? logsResult.value.data : []
-	const selectedSpan = selectedSpanId ? trace.spans.find((s: any) => s.spanId === selectedSpanId) ?? null : null
-	const selectedSpanLogs = selectedSpanId ? logs.filter((l: any) => l.spanId === selectedSpanId) : []
+	const selectedSpan = selectedSpanId
+		? (trace.spans.find((s: any) => s.spanId === selectedSpanId) ?? null)
+		: null
+	const selectedSpanLogs = selectedSpanId
+		? logs.filter((l: any) => l.spanId === selectedSpanId)
+		: []
 
 	return (
 		<div className="flex flex-col h-full">
 			{/* Header */}
 			<PageContainer className="pt-4 pb-3 border-b border-white/5">
-				<Link to="/traces" className="text-sm text-zinc-500 no-underline hover:text-zinc-300">
+				<Link
+					to="/traces"
+					className="text-sm text-zinc-500 no-underline hover:text-zinc-300"
+				>
 					&larr; Traces
 				</Link>
 				<div className="flex items-start gap-4 mt-1.5">
 					<div className="min-w-0 flex-1">
-						<h1 className="text-base font-semibold text-zinc-100 text-balance truncate" title={trace.rootOperationName}>
+						<h1
+							className="text-base font-semibold text-zinc-100 text-balance truncate"
+							title={trace.rootOperationName}
+						>
 							{trace.rootOperationName}
 						</h1>
 						<dl className="flex gap-x-5 gap-y-1 text-sm mt-1 items-center flex-wrap">
 							<div className="flex items-center gap-1.5">
-								<span className="size-1.5 rounded-full" style={{ backgroundColor: serviceColor(trace.serviceName) }} />
+								<span
+									className="size-1.5 rounded-full"
+									style={{ backgroundColor: serviceColor(trace.serviceName) }}
+								/>
 								<dt className="sr-only">Service</dt>
 								<dd className="text-zinc-300">{trace.serviceName}</dd>
 							</div>
 							<div className="flex items-center gap-1.5">
 								<dt className="text-zinc-600">Duration</dt>
-								<dd className="text-zinc-300 tabular-nums">{formatDuration(trace.durationMs)}</dd>
+								<dd className="text-zinc-300 tabular-nums">
+									{formatDuration(trace.durationMs)}
+								</dd>
 							</div>
 							<div className="flex items-center gap-1.5">
 								<dt className="text-zinc-600">Spans</dt>
-								<dd className="text-zinc-300 tabular-nums">{trace.spanCount.toLocaleString()}</dd>
+								<dd className="text-zinc-300 tabular-nums">
+									{trace.spanCount.toLocaleString()}
+								</dd>
 							</div>
 							{trace.errorCount > 0 && (
 								<div className="flex items-center gap-1.5">
 									<dt className="text-zinc-600">Errors</dt>
-									<dd className="text-red-400 tabular-nums">{trace.errorCount}</dd>
+									<dd className="text-red-400 tabular-nums">
+										{trace.errorCount}
+									</dd>
 								</div>
 							)}
 							<div className="flex items-center gap-1.5">
 								<dt className="text-zinc-600">Started</dt>
-								<dd className="text-zinc-300 tabular-nums">{formatTimestamp(trace.startedAt)}</dd>
+								<dd className="text-zinc-300 tabular-nums">
+									{formatTimestamp(trace.startedAt)}
+								</dd>
 							</div>
 							{trace.isRunning && <LiveBadge />}
 						</dl>
@@ -91,8 +117,18 @@ export function TraceDetailPage() {
 
 			{/* Tabs */}
 			<PageContainer className="flex gap-1 py-2 border-b border-white/5">
-				<TabButton active={activeTab === "waterfall"} onClick={() => setActiveTab("waterfall")}>Waterfall</TabButton>
-				<TabButton active={activeTab === "logs"} onClick={() => setActiveTab("logs")}>Logs ({logs.length})</TabButton>
+				<TabButton
+					active={activeTab === "waterfall"}
+					onClick={() => setActiveTab("waterfall")}
+				>
+					Waterfall
+				</TabButton>
+				<TabButton
+					active={activeTab === "logs"}
+					onClick={() => setActiveTab("logs")}
+				>
+					Logs ({logs.length})
+				</TabButton>
 			</PageContainer>
 
 			{/* Body — full page width for the waterfall */}
@@ -123,7 +159,13 @@ export function TraceDetailPage() {
 	)
 }
 
-function TraceLogsView({ logs, onSelectSpan }: { logs: any[]; onSelectSpan: (id: string | null) => void }) {
+function TraceLogsView({
+	logs,
+	onSelectSpan,
+}: {
+	logs: any[]
+	onSelectSpan: (id: string | null) => void
+}) {
 	if (logs.length === 0) {
 		return (
 			<div className="flex-1">
@@ -137,9 +179,15 @@ function TraceLogsView({ logs, onSelectSpan }: { logs: any[]; onSelectSpan: (id:
 			<table className="w-full">
 				<thead>
 					<tr className="text-left text-sm text-zinc-500 sticky top-0 bg-zinc-950">
-						<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">Time</th>
-						<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">Level</th>
-						<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">Body</th>
+						<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">
+							Time
+						</th>
+						<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">
+							Level
+						</th>
+						<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">
+							Body
+						</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -149,9 +197,15 @@ function TraceLogsView({ logs, onSelectSpan }: { logs: any[]; onSelectSpan: (id:
 							className={`border-t border-white/5 ${log.spanId ? "cursor-pointer hover:bg-white/[0.03]" : ""}`}
 							onClick={() => log.spanId && onSelectSpan(log.spanId)}
 						>
-							<td className="py-1.5 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top">{formatTimestamp(log.timestamp)}</td>
-							<td className="py-1.5 px-4 align-top"><SeverityBadge severity={log.severityText} /></td>
-							<td className="py-1.5 pl-4 pr-6 text-sm whitespace-pre-wrap break-words text-zinc-300">{log.body}</td>
+							<td className="py-1.5 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top">
+								{formatTimestamp(log.timestamp)}
+							</td>
+							<td className="py-1.5 px-4 align-top">
+								<SeverityBadge severity={log.severityText} />
+							</td>
+							<td className="py-1.5 pl-4 pr-6 text-sm whitespace-pre-wrap break-words text-zinc-300">
+								{log.body}
+							</td>
 						</tr>
 					))}
 				</tbody>

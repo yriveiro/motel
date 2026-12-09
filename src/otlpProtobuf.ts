@@ -122,7 +122,17 @@ const root = Root.fromJSON({
 		},
 		AnyValue: {
 			oneofs: {
-				value: { oneof: ["stringValue", "boolValue", "intValue", "doubleValue", "arrayValue", "kvlistValue", "bytesValue"] },
+				value: {
+					oneof: [
+						"stringValue",
+						"boolValue",
+						"intValue",
+						"doubleValue",
+						"arrayValue",
+						"kvlistValue",
+						"bytesValue",
+					],
+				},
 			},
 			fields: {
 				stringValue: { type: "string", id: 1 },
@@ -159,8 +169,16 @@ const decodeOptions = {
 	objects: true,
 }
 
-export const decodeProtobufTraces = (bytes: Uint8Array): OtlpTraceExportRequest =>
-	traceRequest.toObject(traceRequest.decode(bytes), decodeOptions) as OtlpTraceExportRequest
+export const decodeProtobufTraces = (
+	bytes: Uint8Array,
+): OtlpTraceExportRequest =>
+	traceRequest.toObject(
+		traceRequest.decode(bytes),
+		decodeOptions,
+	) as OtlpTraceExportRequest
 
 export const decodeProtobufLogs = (bytes: Uint8Array): OtlpLogExportRequest =>
-	logsRequest.toObject(logsRequest.decode(bytes), decodeOptions) as OtlpLogExportRequest
+	logsRequest.toObject(
+		logsRequest.decode(bytes),
+		decodeOptions,
+	) as OtlpLogExportRequest

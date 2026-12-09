@@ -15,9 +15,13 @@ import { makeCachedLoader } from "./cachedLoader.ts"
 // expansion experiment.
 // ---------------------------------------------------------------------
 /** Chunk id currently selected in the list (null = first chunk). */
-export const selectedChatChunkIdAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
+export const selectedChatChunkIdAtom = Atom.make<string | null>(null).pipe(
+	Atom.keepAlive,
+)
 /** Chunk id whose detail modal is currently open. */
-export const chatDetailChunkIdAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive)
+export const chatDetailChunkIdAtom = Atom.make<string | null>(null).pipe(
+	Atom.keepAlive,
+)
 /** Line scroll offset inside the open detail modal. */
 export const chatDetailScrollOffsetAtom = Atom.make(0).pipe(Atom.keepAlive)
 
@@ -35,10 +39,16 @@ export const initialAiCallDetailState: AiCallDetailState = {
 	error: null,
 }
 
-export const aiCallDetailStateAtom = Atom.make(initialAiCallDetailState).pipe(Atom.keepAlive)
+export const aiCallDetailStateAtom = Atom.make(initialAiCallDetailState).pipe(
+	Atom.keepAlive,
+)
 
 export const loadAiCallDetail = (spanId: string) =>
-	queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (service) => service.getAiCall(spanId)))
+	queryRuntime.runPromise(
+		Effect.flatMap(TelemetryStoreReadonly, (service) =>
+			service.getAiCall(spanId),
+		),
+	)
 
 // AI call detail cache: the `ai.prompt` payload can easily be 50KB+ and
 // we don't want to re-hit SQLite every time j/k moves the selection
@@ -48,11 +58,13 @@ const aiCallDetailLoader = makeCachedLoader<string, AiCallDetail | null>({
 	load: loadAiCallDetail,
 })
 
-export const getCachedAiCallDetail = (spanId: string): AiCallDetail | null | undefined =>
-	aiCallDetailLoader.get(spanId)
+export const getCachedAiCallDetail = (
+	spanId: string,
+): AiCallDetail | null | undefined => aiCallDetailLoader.get(spanId)
 
-export const ensureAiCallDetail = (spanId: string): Promise<AiCallDetail | null> =>
-	aiCallDetailLoader.ensure(spanId)
+export const ensureAiCallDetail = (
+	spanId: string,
+): Promise<AiCallDetail | null> => aiCallDetailLoader.ensure(spanId)
 
 export const invalidateAiCallDetailCache = () => {
 	aiCallDetailLoader.invalidate()

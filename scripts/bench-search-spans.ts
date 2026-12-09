@@ -18,7 +18,8 @@ const parseNumberArg = (name: string, fallback: number) => {
 	return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
 }
 
-const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+const mean = (values: readonly number[]) =>
+	values.reduce((sum, value) => sum + value, 0) / values.length
 
 const median = (values: readonly number[]) => {
 	const sorted = [...values].sort((a, b) => a - b)
@@ -42,13 +43,20 @@ const batchSize = parseNumberArg("--batch-size", 25)
 
 const oneSecondNanos = 1_000_000_000n
 
-const makeTraceBatch = (startTrace: number, traceCount: number, startedAtNanos: bigint): OtlpTraceExportRequest => ({
+const makeTraceBatch = (
+	startTrace: number,
+	traceCount: number,
+	startedAtNanos: bigint,
+): OtlpTraceExportRequest => ({
 	resourceSpans: [
 		{
 			resource: {
 				attributes: [
 					{ key: "service.name", value: { stringValue: "bench-api" } },
-					{ key: "deployment.environment.name", value: { stringValue: "bench" } },
+					{
+						key: "deployment.environment.name",
+						value: { stringValue: "bench" },
+					},
 				],
 			},
 			scopeSpans: [
@@ -57,7 +65,9 @@ const makeTraceBatch = (startTrace: number, traceCount: number, startedAtNanos: 
 					spans: Array.from({ length: traceCount }, (_, traceOffset) => {
 						const traceIndex = startTrace + traceOffset
 						const traceId = `bench-trace-${traceIndex}`
-						const traceStart = startedAtNanos + BigInt(traceIndex * spansPerTrace) * oneSecondNanos
+						const traceStart =
+							startedAtNanos +
+							BigInt(traceIndex * spansPerTrace) * oneSecondNanos
 
 						const spans = [
 							{
@@ -66,7 +76,9 @@ const makeTraceBatch = (startTrace: number, traceCount: number, startedAtNanos: 
 								name: "request.root",
 								kind: 2,
 								startTimeUnixNano: String(traceStart),
-								endTimeUnixNano: String(traceStart + BigInt(spansPerTrace) * oneSecondNanos),
+								endTimeUnixNano: String(
+									traceStart + BigInt(spansPerTrace) * oneSecondNanos,
+								),
 								attributes: [
 									{ key: "trace.kind", value: { stringValue: "bench" } },
 								],
@@ -75,20 +87,37 @@ const makeTraceBatch = (startTrace: number, traceCount: number, startedAtNanos: 
 
 						for (let spanIndex = 1; spanIndex < spansPerTrace; spanIndex++) {
 							const spanId = `${traceId}-span-${spanIndex}`
-							const parentSpanId = spanIndex <= 6 ? `${traceId}-${spanIndex === 1 ? "root" : `span-${spanIndex - 1}`}` : `${traceId}-root`
+							const parentSpanId =
+								spanIndex <= 6
+									? `${traceId}-${spanIndex === 1 ? "root" : `span-${spanIndex - 1}`}`
+									: `${traceId}-root`
 							const isTarget = spanIndex === 7
 							spans.push({
 								traceId,
 								spanId,
 								parentSpanId,
-								name: isTarget ? "search.target" : `worker.step.${spanIndex % 5}`,
+								name: isTarget
+									? "search.target"
+									: `worker.step.${spanIndex % 5}`,
 								kind: 1,
-								startTimeUnixNano: String(traceStart + BigInt(spanIndex) * oneSecondNanos),
-								endTimeUnixNano: String(traceStart + BigInt(spanIndex + 1) * oneSecondNanos),
+								startTimeUnixNano: String(
+									traceStart + BigInt(spanIndex) * oneSecondNanos,
+								),
+								endTimeUnixNano: String(
+									traceStart + BigInt(spanIndex + 1) * oneSecondNanos,
+								),
 								attributes: [
-									{ key: "tenant", value: { stringValue: `tenant-${traceIndex % 10}` } },
-									{ key: "workflow", value: { stringValue: `workflow-${traceIndex % 4}` } },
-									...(isTarget ? [{ key: "target", value: { stringValue: "yes" } }] : []),
+									{
+										key: "tenant",
+										value: { stringValue: `tenant-${traceIndex % 10}` },
+									},
+									{
+										key: "workflow",
+										value: { stringValue: `workflow-${traceIndex % 4}` },
+									},
+									...(isTarget
+										? [{ key: "target", value: { stringValue: "yes" } }]
+										: []),
 								],
 							})
 						}
@@ -119,14 +148,15 @@ const seedStore = async (
 	storeRuntime: Awaited<ReturnType<typeof loadRuntime>>["storeRuntime"],
 	TelemetryStore: Awaited<ReturnType<typeof loadRuntime>>["TelemetryStore"],
 ) => {
-	const startedAtNanos = BigInt(Date.now() - traces * spansPerTrace * 10) * 1_000_000n
+	const startedAtNanos =
+		BigInt(Date.now() - traces * spansPerTrace * 10) * 1_000_000n
 	for (let start = 0; start < traces; start += batchSize) {
 		const traceCount = Math.min(batchSize, traces - start)
 		const payload = makeTraceBatch(start, traceCount, startedAtNanos)
 		await storeRuntime.runPromise(
-			Effect.flatMap(TelemetryStore, (store) => store.ingestTraces(payload)).pipe(
-				Effect.provideService(References.MinimumLogLevel, "None"),
-			),
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.ingestTraces(payload),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 	}
 }
@@ -170,25 +200,36 @@ const summarize = (label: string, values: readonly number[]) => {
 const main = async () => {
 	const totalRuns = warmups + iterations
 	const samples: Sample[] = []
-	const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-bench-search-spans-"))
+	const runtimeDir = fs.mkdtempSync(
+		path.join(os.tmpdir(), "motel-bench-search-spans-"),
+	)
 	const dbPath = path.join(runtimeDir, "telemetry.sqlite")
 
 	try {
 		const loaded = await loadRuntime(dbPath)
 		try {
-			console.log(`Seeding searchSpans benchmark (${traces} traces, ${spansPerTrace} spans/trace)...`)
+			console.log(
+				`Seeding searchSpans benchmark (${traces} traces, ${spansPerTrace} spans/trace)...`,
+			)
 			await seedStore(loaded.storeRuntime, loaded.TelemetryStore)
 
-			console.log(`Benchmarking searchSpans (${warmups} warmup, ${iterations} measured)`)
+			console.log(
+				`Benchmarking searchSpans (${warmups} warmup, ${iterations} measured)`,
+			)
 			for (let index = 0; index < totalRuns; index++) {
 				const sample = await runOne(loaded)
 				samples.push(sample)
 				const phase = index < warmups ? "warmup" : `run ${index - warmups + 1}`
-				console.log(`${phase}: ${sample.elapsedMs.toFixed(1)}ms (${sample.resultCount} results)`)
+				console.log(
+					`${phase}: ${sample.elapsedMs.toFixed(1)}ms (${sample.resultCount} results)`,
+				)
 			}
 
 			const measured = samples.slice(warmups)
-			const elapsed = summarize("searchSpans", measured.map((sample) => sample.elapsedMs))
+			const elapsed = summarize(
+				"searchSpans",
+				measured.map((sample) => sample.elapsedMs),
+			)
 			const resultCount = measured[0]?.resultCount ?? 0
 
 			console.log("")
