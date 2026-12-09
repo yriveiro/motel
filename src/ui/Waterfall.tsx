@@ -385,7 +385,7 @@ export const SpanPreview = ({
 					<span fg={line.isWarning ? colors.error : colors.previewKey}>
 						{line.keyPart}
 					</span>
-					<span fg={colors.separator}> </span>
+					<span fg={colors.separator}>{"  "}</span>
 					<span fg={line.isWarning ? colors.error : colors.muted}>
 						{line.valPart}
 					</span>

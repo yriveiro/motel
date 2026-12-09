@@ -128,7 +128,7 @@ export const SpanDetailFullView = ({
 						<span fg={colors.count}>
 							{idx === 0 ? keyStr : " ".repeat(maxKeyLen)}
 						</span>
-						<span fg={colors.muted}> </span>
+						<span fg={colors.muted}>{"  "}</span>
 						<span fg={colors.text}>{line}</span>
 					</TextLine>,
 				)
@@ -189,7 +189,7 @@ export const SpanDetailFullView = ({
 					wrapped.forEach((line, idx) => {
 						push(
 							<TextLine>
-								<span fg={colors.muted}> </span>
+								<span fg={colors.muted}>{"  "}</span>
 								<span fg={colors.count}>
 									{idx === 0
 										? attrKey.length > attrKeyWidth
@@ -197,7 +197,7 @@ export const SpanDetailFullView = ({
 											: attrKey.padEnd(attrKeyWidth)
 										: " ".repeat(attrKeyWidth)}
 								</span>
-								<span fg={colors.muted}> </span>
+								<span fg={colors.muted}>{"  "}</span>
 								<span fg={colors.muted}>{line}</span>
 							</TextLine>,
 						)
@@ -251,7 +251,7 @@ export const SpanDetailFullView = ({
 					wrapped.forEach((line, idx) => {
 						push(
 							<TextLine>
-								<span fg={colors.muted}> </span>
+								<span fg={colors.muted}>{"  "}</span>
 								<span fg={colors.count}>
 									{idx === 0
 										? attrKey.length > attrKeyWidth
@@ -259,7 +259,7 @@ export const SpanDetailFullView = ({
 											: attrKey.padEnd(attrKeyWidth)
 										: " ".repeat(attrKeyWidth)}
 								</span>
-								<span fg={colors.muted}> </span>
+								<span fg={colors.muted}>{"  "}</span>
 								<span fg={colors.muted}>{line}</span>
 							</TextLine>,
 						)

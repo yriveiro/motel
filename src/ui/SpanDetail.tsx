@@ -144,7 +144,7 @@ export const SpanDetailView = ({
 						tag.inline ? (
 							<TextLine key={tag.key}>
 								<span fg={colors.count}>{tag.key.padEnd(inlineKeyPad)}</span>
-								<span fg={colors.muted}> </span>
+								<span fg={colors.muted}>{"  "}</span>
 								<span fg={colors.text}>{tag.value}</span>
 							</TextLine>
 						) : (
