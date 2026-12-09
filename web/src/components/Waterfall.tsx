@@ -1,4 +1,10 @@
 import type { TraceSpanItem } from "@motel/domain"
+import {
+	keyboardZoomScale,
+	type TimelineView,
+	wheelZoomScale,
+	zoomView,
+} from "@motel/ui/waterfallZoom"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { formatDuration, serviceColor, statusColor } from "../format"
@@ -18,7 +24,6 @@ const AXIS_HEIGHT = 26
 const TICK_COUNT = 5
 const INDENT = 16
 const MIN_BAR_WIDTH_PX = 3
-const MIN_VIEW_SPAN = 0.0001 // max zoom: 10000x
 
 function formatAxisTime(ms: number, totalMs: number): string {
 	if (totalMs >= 60_000) {
@@ -30,8 +35,6 @@ function formatAxisTime(ms: number, totalMs: number): string {
 	if (totalMs >= 10) return `${Math.round(ms)}ms`
 	return `${ms.toFixed(2)}ms`
 }
-
-type View = { start: number; end: number }
 
 export function Waterfall({
 	spans,
@@ -45,7 +48,7 @@ export function Waterfall({
 	const timelineRef = useRef<HTMLDivElement>(null)
 
 	// View window in fractional units of total trace duration: [0..1]
-	const [view, setView] = useState<View>({ start: 0, end: 1 })
+	const [view, setView] = useState<TimelineView>({ start: 0, end: 1 })
 	const isZoomed = view.start > 0.0005 || view.end < 0.9995
 
 	// Reset view when the trace changes
@@ -149,37 +152,17 @@ export function Waterfall({
 		if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "auto" })
 	}, [selectedSpanId, visibleSpans, virtualizer])
 
-	/** Zoom at a fractional anchor (0..1 within the current view) by a factor (<1 zooms in, >1 zooms out) */
-	const zoomAt = useCallback((anchorInView: number, factor: number) => {
-		setView((v) => {
-			const span = v.end - v.start
-			const anchorAbs = v.start + anchorInView * span
-			const newSpan = Math.max(MIN_VIEW_SPAN, Math.min(1, span * factor))
-			let newStart = anchorAbs - anchorInView * newSpan
-			let newEnd = newStart + newSpan
-			if (newStart < 0) {
-				newStart = 0
-				newEnd = newSpan
-			}
-			if (newEnd > 1) {
-				newEnd = 1
-				newStart = 1 - newSpan
-			}
-			return { start: newStart, end: newEnd }
-		})
+	const zoomAt = useCallback((anchorInView: number, scale: number) => {
+		setView((v) => zoomView(v, anchorInView, scale))
 	}, [])
 
 	const handleKeyDown = useCallback(
 		(e: React.KeyboardEvent) => {
 			// Zoom keyboard controls
-			if (e.key === "+" || e.key === "=") {
+			const scale = keyboardZoomScale(e.key)
+			if (scale !== null) {
 				e.preventDefault()
-				zoomAt(0.5, 1 / 1.5)
-				return
-			}
-			if (e.key === "-") {
-				e.preventDefault()
-				zoomAt(0.5, 1.5)
+				zoomAt(0.5, scale)
 				return
 			}
 			if (e.key === "0") {
@@ -237,8 +220,7 @@ export function Waterfall({
 			if (e.ctrlKey || e.metaKey || e.altKey) {
 				e.preventDefault()
 				const anchor = (e.clientX - barColumnLeft) / barColumnWidth
-				const factor = e.deltaY > 0 ? 1.15 : 1 / 1.15
-				zoomAt(Math.max(0, Math.min(1, anchor)), factor)
+				zoomAt(Math.max(0, Math.min(1, anchor)), wheelZoomScale(e.deltaY))
 			}
 			// Plain vertical scroll falls through to scroll the row list
 		},
