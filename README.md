@@ -63,9 +63,10 @@ http://127.0.0.1:27686/v1/logs
 ```
 
 Both endpoints accept `application/json`, `application/x-protobuf`, or
-`application/protobuf` (alias); a missing `Content-Type` is read as JSON.
-Success returns an empty `Export*ServiceResponse` (`{}` / zero bytes) with
-the inserted count in `x-motel-inserted-spans` / `x-motel-inserted-logs`.
+`application/protobuf` (alias); a missing `Content-Type` is read as JSON,
+and an empty body is an empty export request. Success returns an empty
+`Export*ServiceResponse` (`{}` / zero bytes) with the inserted count in
+`x-motel-inserted-spans` / `x-motel-inserted-logs`.
 
 Motel keeps everything in a machine-global local SQLite database at
 `${XDG_STATE_HOME:-~/.local/state}/motel/telemetry.sqlite`. One managed

@@ -106,6 +106,14 @@ const OtlpStatusProtobufInternal = Schema.Uint8Array.pipe(
 	HttpApiSchema.asUint8Array({ contentType: "application/x-protobuf" }),
 	HttpApiSchema.status(500),
 )
+const OtlpStatusProtobufAliasInvalidArgument = Schema.Uint8Array.pipe(
+	HttpApiSchema.asUint8Array({ contentType: "application/protobuf" }),
+	HttpApiSchema.status(400),
+)
+const OtlpStatusProtobufAliasInternal = Schema.Uint8Array.pipe(
+	HttpApiSchema.asUint8Array({ contentType: "application/protobuf" }),
+	HttpApiSchema.status(500),
+)
 const OtlpUnsupportedMediaType = Schema.String.pipe(
 	HttpApiSchema.asText(),
 	HttpApiSchema.status(415),
@@ -123,8 +131,10 @@ const OtlpIngestSuccess = [
 const OtlpIngestError = [
 	OtlpStatusJsonInvalidArgument,
 	OtlpStatusProtobufInvalidArgument,
+	OtlpStatusProtobufAliasInvalidArgument,
 	OtlpStatusJsonInternal,
 	OtlpStatusProtobufInternal,
+	OtlpStatusProtobufAliasInternal,
 	OtlpUnsupportedMediaType,
 ] as const
 const DocIndex = Schema.Struct({

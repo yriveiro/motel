@@ -130,6 +130,6 @@ export const unsupportedMediaTypeResponse = (
 	contentType: string | undefined,
 ): HttpServerResponse.HttpServerResponse =>
 	HttpServerResponse.text(
-		`Unsupported Content-Type: ${normalizeMediaType(contentType) || "(missing)"}. Expected application/json or application/x-protobuf.`,
+		`Unsupported Content-Type: ${normalizeMediaType(contentType) || "(missing)"}. Expected application/json, application/x-protobuf, or application/protobuf.`,
 		{ status: 415, contentType: "text/plain" },
 	)

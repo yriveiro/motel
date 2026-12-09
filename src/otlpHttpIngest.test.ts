@@ -331,6 +331,7 @@ describe("OTLP HTTP ingest negotiation", () => {
 		const text = await response.text()
 		expect(text).toMatch(/Unsupported Content-Type/)
 		expect(text).toContain("application/x-protobuf")
+		expect(text).toContain("application/protobuf")
 	}, 10_000)
 
 	test("rejects form-urlencoded requests with 415", async () => {
@@ -491,8 +492,21 @@ describe("OTLP HTTP ingest negotiation", () => {
 				expect.arrayContaining(["200", "400", "415", "500"]),
 			)
 			expect(Object.keys(post.responses["200"]?.content ?? {})).toEqual(
-				expect.arrayContaining(["application/json", "application/x-protobuf"]),
+				expect.arrayContaining([
+					"application/json",
+					"application/x-protobuf",
+					"application/protobuf",
+				]),
 			)
+			for (const status of ["400", "500"]) {
+				expect(Object.keys(post.responses[status]?.content ?? {})).toEqual(
+					expect.arrayContaining([
+						"application/json",
+						"application/x-protobuf",
+						"application/protobuf",
+					]),
+				)
+			}
 		}
 	}, 10_000)
 })
