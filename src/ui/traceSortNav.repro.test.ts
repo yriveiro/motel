@@ -10,30 +10,17 @@
  *      *sorted* list, not the underlying raw order.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, expect, it } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { describeRepro, tuistoryPath } from "./tuistoryRepro.ts"
 
-const TUISTORY_BIN = "tuistory"
 const SESSION = `motel-sort-${Date.now()}`
-
-const hasTuistory = async () => {
-	try {
-		const proc = Bun.spawn({
-			cmd: ["which", TUISTORY_BIN],
-			stdout: "pipe",
-			stderr: "ignore",
-		})
-		return (await proc.exited) === 0
-	} catch {
-		return false
-	}
-}
 
 const tui = async (args: readonly string[]) => {
 	const proc = Bun.spawn({
-		cmd: [TUISTORY_BIN, ...args],
+		cmd: [tuistoryPath ?? "tuistory", ...args],
 		stdout: "pipe",
 		stderr: "pipe",
 	})
@@ -106,7 +93,7 @@ const listRows = (
 
 const SERVICE_NAME = "sort-nav-repro"
 
-describe("trace navigation after changing sort", () => {
+describeRepro("trace navigation after changing sort", () => {
 	const tempDir = mkdtempSync(join(tmpdir(), "motel-sort-repro-"))
 	const dbPath = join(tempDir, "telemetry.sqlite")
 	const port = 50_000 + Math.floor(Math.random() * 5_000)
@@ -118,12 +105,8 @@ describe("trace navigation after changing sort", () => {
 		MOTEL_OTEL_PORT: String(port),
 	}
 	const lastServicePath = join(tempDir, "last-service.txt")
-	let canRun = false
 
 	beforeAll(async () => {
-		canRun = await hasTuistory()
-		if (!canRun) return
-
 		writeFileSync(lastServicePath, SERVICE_NAME)
 
 		// Seed in a child process so config.ts picks up our DB path fresh.
@@ -176,17 +159,15 @@ describe("trace navigation after changing sort", () => {
 	}, 60_000)
 
 	afterAll(async () => {
-		if (canRun) {
-			await tui(["close", "--session", SESSION])
-			const stop = Bun.spawn({
-				cmd: ["bun", "run", "src/motel.ts", "stop"],
-				cwd: process.cwd(),
-				env: { ...process.env, ...daemonEnv },
-				stdout: "ignore",
-				stderr: "ignore",
-			})
-			await stop.exited
-		}
+		await tui(["close", "--session", SESSION])
+		const stop = Bun.spawn({
+			cmd: ["bun", "run", "src/motel.ts", "stop"],
+			cwd: process.cwd(),
+			env: { ...process.env, ...daemonEnv },
+			stdout: "ignore",
+			stderr: "ignore",
+		})
+		await stop.exited
 		try {
 			rmSync(tempDir, { recursive: true, force: true })
 		} catch {}
@@ -231,7 +212,6 @@ describe("trace navigation after changing sort", () => {
 	]
 
 	it("default sort is 'recent' (most recent first), selection starts at the top", async () => {
-		if (!canRun) return
 		const snap = await snapshot()
 		const parsed = listRows(snap)
 		if (parsed.selected === null) {
@@ -242,7 +222,6 @@ describe("trace navigation after changing sort", () => {
 	})
 
 	it("after `s`, the visible order is `slowest` and selection stays on the same trace", async () => {
-		if (!canRun) return
 		await press("s")
 		const { selected } = listRows(await snapshot())
 		// opO moves from recent #0 to slowest #11. Selection follows the trace.
@@ -250,7 +229,6 @@ describe("trace navigation after changing sort", () => {
 	})
 
 	it("j moves through the SORTED order (not raw data order)", async () => {
-		if (!canRun) return
 		// Currently selected = opO at slowest index 11 (SLOWEST_ORDER[11] = "opO").
 		// Press j repeatedly and each step should land on the next sorted row.
 		const startIdx = SLOWEST_ORDER.indexOf("opO")
@@ -263,14 +241,12 @@ describe("trace navigation after changing sort", () => {
 	})
 
 	it("k moves backward through the sorted order", async () => {
-		if (!canRun) return
 		// We are 3 rows past opO in SLOWEST_ORDER.
 		for (let i = 0; i < 3; i++) await press("k")
 		expect(listRows(await snapshot()).selected).toBe("opO")
 	})
 
 	it("G jumps to the bottom of the sorted list, gg to the top", async () => {
-		if (!canRun) return
 		await press("G")
 		expect(listRows(await snapshot()).selected).toBe(
 			SLOWEST_ORDER[SLOWEST_ORDER.length - 1]!,
@@ -281,7 +257,6 @@ describe("trace navigation after changing sort", () => {
 	})
 
 	it("switching sort back to 'recent' restores recency order and keeps selection on the same trace", async () => {
-		if (!canRun) return
 		// Currently on SLOWEST_ORDER[0] = "opH". Press `s` twice: slowest → errors → recent.
 		await press("s")
 		await press("s")
@@ -290,7 +265,6 @@ describe("trace navigation after changing sort", () => {
 	})
 
 	it("scrolling: selecting a trace near the bottom brings it into view, and changing sort keeps it in view", async () => {
-		if (!canRun) return
 		// Jump to the bottom of the recent list (opA), then change sort to slowest.
 		// opA is at slowest index 10 — well down the list. Selection must stay on opA
 		// AND the viewport must scroll to show it.

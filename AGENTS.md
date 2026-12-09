@@ -118,7 +118,9 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
     resolver (no UI).
   - `src/ui/*.repro.test.ts` drive the real TUI under `tuistory` to
     reproduce regressions, using deterministic traces seeded into SQLite
-    by child processes. They become no-op passes when `tuistory` is absent.
+    by child processes. `tuistory` is a pinned devDependency; when the
+    binary is absent the suites report as skipped, with the reason, instead
+    of passing without running.
 
 ## Effect Observability Guidance
 - Inspect the target repo’s existing Effect runtime and observability wiring before adding anything new.

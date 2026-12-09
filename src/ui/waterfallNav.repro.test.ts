@@ -14,37 +14,23 @@
  * Skipped automatically when `tuistory` is not installed.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, expect, it } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { describeRepro, tuistoryPath } from "./tuistoryRepro.ts"
 
-const TUISTORY_BIN = "tuistory"
 const SESSION = `motel-repro-${Date.now()}`
 
 // ---------------------------------------------------------------------------
 // tuistory wrappers
 // ---------------------------------------------------------------------------
 
-const hasTuistory = async () => {
-	try {
-		const proc = Bun.spawn({
-			cmd: ["which", TUISTORY_BIN],
-			stdout: "pipe",
-			stderr: "ignore",
-		})
-		const code = await proc.exited
-		return code === 0
-	} catch {
-		return false
-	}
-}
-
 const tui = async (
 	args: readonly string[],
 ): Promise<{ code: number; stdout: string; stderr: string }> => {
 	const proc = Bun.spawn({
-		cmd: [TUISTORY_BIN, ...args],
+		cmd: [tuistoryPath ?? "tuistory", ...args],
 		stdout: "pipe",
 		stderr: "pipe",
 	})
@@ -113,7 +99,7 @@ const waterfallBody = (snap: string): readonly string[] => {
 //         └─ tailGrandchild.op
 const SERVICE_NAME = "waterfall-repro"
 
-describe("waterfall collapse/expand (end-to-end TUI)", () => {
+describeRepro("waterfall collapse/expand (end-to-end TUI)", () => {
 	const tempDir = mkdtempSync(join(tmpdir(), "motel-repro-"))
 	const dbPath = join(tempDir, "telemetry.sqlite")
 	const port = 40_000 + Math.floor(Math.random() * 5_000)
@@ -125,12 +111,8 @@ describe("waterfall collapse/expand (end-to-end TUI)", () => {
 		MOTEL_OTEL_PORT: String(port),
 	}
 	const lastServicePath = join(tempDir, "last-service.txt")
-	let canRun = false
 
 	beforeAll(async () => {
-		canRun = await hasTuistory()
-		if (!canRun) return
-
 		// Pin selected service so the TUI lands on our seeded trace immediately.
 		writeFileSync(lastServicePath, SERVICE_NAME)
 
@@ -217,25 +199,21 @@ describe("waterfall collapse/expand (end-to-end TUI)", () => {
 	}, 60_000)
 
 	afterAll(async () => {
-		if (canRun) {
-			await tui(["close", "--session", SESSION])
-			const stop = Bun.spawn({
-				cmd: ["bun", "run", "src/motel.ts", "stop"],
-				cwd: process.cwd(),
-				env: { ...process.env, ...daemonEnv },
-				stdout: "ignore",
-				stderr: "ignore",
-			})
-			await stop.exited
-		}
+		await tui(["close", "--session", SESSION])
+		const stop = Bun.spawn({
+			cmd: ["bun", "run", "src/motel.ts", "stop"],
+			cwd: process.cwd(),
+			env: { ...process.env, ...daemonEnv },
+			stdout: "ignore",
+			stderr: "ignore",
+		})
+		await stop.exited
 		try {
 			rmSync(tempDir, { recursive: true, force: true })
 		} catch {}
 	})
 
 	it("collapse → expand cycle preserves the visible span list", async () => {
-		if (!canRun) return // tuistory unavailable: skip
-
 		// Enter the span navigation pane.
 		await press("return")
 		// Visible order: root, siblingBefore, parent, childA..F, siblingAfter, tail, tailChild, tailGrandchild
@@ -304,8 +282,6 @@ describe("waterfall collapse/expand (end-to-end TUI)", () => {
 	}, 60_000)
 
 	it("a SINGLE collapse/expand cycle does not drift the visible list", async () => {
-		if (!canRun) return
-
 		await press("escape")
 		await press("escape")
 		await press("return")
@@ -320,8 +296,6 @@ describe("waterfall collapse/expand (end-to-end TUI)", () => {
 	}, 60_000)
 
 	it("repeated h/l cycles do not drift the visible list", async () => {
-		if (!canRun) return
-
 		// Reset by re-entering nav: esc out of any sub-mode then re-enter.
 		await press("escape")
 		await press("escape")
