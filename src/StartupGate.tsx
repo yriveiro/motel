@@ -1,13 +1,13 @@
-import { Effect } from "effect"
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
-import { useEffect, useMemo, useState } from "react"
+import { Effect } from "effect"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { App } from "./App.js"
 import {
 	createDaemonManager,
+	type DaemonStatus,
 	ensureManagedDaemon,
 	getManagedDaemonStatus,
-	type DaemonStatus,
 } from "./daemon.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
 import { Divider, PlainLine, TextLine } from "./ui/primitives.tsx"
@@ -223,7 +223,7 @@ export const StartupGate = () => {
 	})
 	const [selectedIndex, setSelectedIndex] = useState(0)
 
-	const attemptStart = async () => {
+	const attemptStart = useCallback(async () => {
 		setStartupState({ kind: "loading", message: "Checking managed daemon..." })
 		try {
 			await startDaemon()
@@ -245,11 +245,11 @@ export const StartupGate = () => {
 			setSelectedIndex(0)
 			setStartupState({ kind: "error", message, busy: false, notice: null })
 		}
-	}
+	}, [])
 
 	useEffect(() => {
 		void attemptStart()
-	}, [])
+	}, [attemptStart])
 
 	const actions = useMemo<readonly RecoveryAction[]>(() => {
 		if (startupState.kind === "conflict") {
@@ -304,7 +304,7 @@ export const StartupGate = () => {
 			]
 		}
 		return []
-	}, [renderer, startupState])
+	}, [attemptStart, renderer, startupState])
 
 	useKeyboard((key) => {
 		if (

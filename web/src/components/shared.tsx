@@ -1,5 +1,5 @@
-import { type ReactNode } from "react"
 import { useAtomRefresh } from "@effect/atom-react"
+import type { ReactNode } from "react"
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -108,6 +108,7 @@ export function RefreshButton({ atom }: { atom: any }) {
 	const refresh = useAtomRefresh(atom)
 	return (
 		<button
+			type="button"
 			className="text-sm px-3 py-1 rounded-md border border-white/10 text-zinc-400 hover:text-zinc-200 hover:border-white/20 bg-transparent cursor-pointer"
 			onClick={refresh}
 		>
@@ -127,6 +128,7 @@ export function TabButton({
 }) {
 	return (
 		<button
+			type="button"
 			className={`text-sm px-3 py-1.5 border-none rounded-md cursor-pointer ${
 				active
 					? "text-zinc-100 bg-white/10"
@@ -150,6 +152,7 @@ export function FilterPill({
 }) {
 	return (
 		<button
+			type="button"
 			className={`text-sm px-2.5 py-1 border rounded-md cursor-pointer ${
 				active
 					? "border-accent-dim/50 text-accent bg-accent/5"

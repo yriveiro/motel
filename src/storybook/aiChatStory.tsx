@@ -12,7 +12,7 @@
 //   q / ^c    quit
 
 import { RegistryProvider } from "@effect/atom-react"
-import { RGBA, TextAttributes, createCliRenderer } from "@opentui/core"
+import { createCliRenderer, RGBA, TextAttributes } from "@opentui/core"
 import {
 	createRoot,
 	useKeyboard,
@@ -20,14 +20,14 @@ import {
 	useTerminalDimensions,
 } from "@opentui/react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { buildChunks, type Chunk } from "../ui/aiChatModel.ts"
 import { AiChatView } from "../ui/AiChatView.tsx"
-import { Divider, TextLine } from "../ui/primitives.tsx"
+import { buildChunks, type Chunk } from "../ui/aiChatModel.ts"
 import type { AiCallDetailState } from "../ui/aiState.ts"
+import { Divider, TextLine } from "../ui/primitives.tsx"
 import { applyTheme, colors, SEPARATOR } from "../ui/theme.ts"
-import type { ChatFixture } from "./fixtures/index.ts"
 import { errorFixture } from "./fixtures/errorState.ts"
 import { imagePasteFixture } from "./fixtures/imagePaste.ts"
+import type { ChatFixture } from "./fixtures/index.ts"
 import { kitchenSinkFixture } from "./fixtures/kitchenSink.ts"
 import { rawPromptFixture } from "./fixtures/rawPrompt.ts"
 import { shortFixture } from "./fixtures/short.ts"
@@ -83,7 +83,7 @@ const StoryApp = () => {
 		setSelectedChunkId(chunks[0]?.id ?? null)
 		setDetailChunkId(null)
 		setDetailScrollOffset(0)
-	}, [fixtureIdx, chunks])
+	}, [chunks])
 
 	const move = (delta: number) => {
 		if (chunks.length === 0) return

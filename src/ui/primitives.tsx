@@ -1,8 +1,8 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { Children } from "react"
-import { colors } from "./theme.ts"
-import { fitCell, truncateText } from "./format.ts"
 import type { DetailView } from "./atoms.ts"
+import { fitCell, truncateText } from "./format.ts"
+import { colors } from "./theme.ts"
 
 export const BlankRow = () => <box height={1} />
 

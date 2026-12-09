@@ -1,14 +1,14 @@
-import { Fragment, useMemo, Suspense, useState } from "react"
-import { useSearchParams, Link } from "react-router-dom"
 import { useAtomValue } from "@effect/atom-react"
 import type { AsyncResult } from "effect/reactivity"
+import { Fragment, Suspense, useMemo, useState } from "react"
+import { Link, useSearchParams } from "react-router-dom"
 import { MotelClient } from "../api"
 import {
+	EmptyState,
+	ErrorState,
+	LoadingState,
 	PageHeader,
 	RefreshButton,
-	LoadingState,
-	ErrorState,
-	EmptyState,
 } from "../components/shared"
 import { formatDuration, formatRelativeTime } from "../format"
 

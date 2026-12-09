@@ -4,8 +4,15 @@ import {
 	type TraceItem,
 	type TraceSummaryItem,
 } from "../../domain.ts"
-import type { Chunk } from "../aiChatModel.ts"
 import { AiChatView } from "../AiChatView.tsx"
+import type { Chunk } from "../aiChatModel.ts"
+import type { AiCallDetailState } from "../aiState.ts"
+import type {
+	DetailView,
+	LogState,
+	ServiceLogState,
+	TraceDetailState,
+} from "../atoms.ts"
 import { formatShortDate, formatTimestamp } from "../format.ts"
 import {
 	AlignedHeaderLine,
@@ -17,16 +24,9 @@ import {
 import { ServiceLogsView } from "../ServiceLogs.tsx"
 import { SpanContentView } from "../SpanContentView.tsx"
 import { SpanDetailPane } from "../SpanDetailPane.tsx"
-import type {
-	DetailView,
-	LogState,
-	ServiceLogState,
-	TraceDetailState,
-} from "../atoms.ts"
-import type { AiCallDetailState } from "../aiState.ts"
-import { colors, SEPARATOR } from "../theme.ts"
 import { TraceDetailsPane } from "../TraceDetailsPane.tsx"
 import type { TraceListProps } from "../TraceList.tsx"
+import { colors, SEPARATOR } from "../theme.ts"
 import { TraceListPane } from "./TraceListPane.tsx"
 import type { AppLayout } from "./useAppLayout.ts"
 

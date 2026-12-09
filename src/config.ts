@@ -1,5 +1,5 @@
-import { motelStateDir } from "./registry.js"
 import * as path from "node:path"
+import { motelStateDir } from "./registry.js"
 
 const parseBoolean = (value: string | undefined, defaultValue: boolean) => {
 	const normalized = value?.trim().toLowerCase()

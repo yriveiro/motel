@@ -1,7 +1,7 @@
-import { useMemo, useCallback, useRef, useEffect, useState } from "react"
-import { useVirtualizer } from "@tanstack/react-virtual"
-import { formatDuration, serviceColor, statusColor } from "../format"
 import type { TraceSpanItem } from "@motel/domain"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { formatDuration, serviceColor, statusColor } from "../format"
 
 interface WaterfallProps {
 	spans: TraceSpanItem[]
@@ -149,6 +149,26 @@ export function Waterfall({
 		if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "auto" })
 	}, [selectedSpanId, visibleSpans, virtualizer])
 
+	/** Zoom at a fractional anchor (0..1 within the current view) by a factor (<1 zooms in, >1 zooms out) */
+	const zoomAt = useCallback((anchorInView: number, factor: number) => {
+		setView((v) => {
+			const span = v.end - v.start
+			const anchorAbs = v.start + anchorInView * span
+			const newSpan = Math.max(MIN_VIEW_SPAN, Math.min(1, span * factor))
+			let newStart = anchorAbs - anchorInView * newSpan
+			let newEnd = newStart + newSpan
+			if (newStart < 0) {
+				newStart = 0
+				newEnd = newSpan
+			}
+			if (newEnd > 1) {
+				newEnd = 1
+				newStart = 1 - newSpan
+			}
+			return { start: newStart, end: newEnd }
+		})
+	}, [])
+
 	const handleKeyDown = useCallback(
 		(e: React.KeyboardEvent) => {
 			// Zoom keyboard controls
@@ -184,30 +204,9 @@ export function Waterfall({
 				e.preventDefault()
 				onSelectSpan(null)
 			}
-			// eslint-disable-next-line react-hooks/exhaustive-deps
 		},
-		[spans, selectedSpanId, onSelectSpan],
+		[visibleSpans, selectedSpanId, onSelectSpan, zoomAt],
 	)
-
-	/** Zoom at a fractional anchor (0..1 within the current view) by a factor (<1 zooms in, >1 zooms out) */
-	const zoomAt = useCallback((anchorInView: number, factor: number) => {
-		setView((v) => {
-			const span = v.end - v.start
-			const anchorAbs = v.start + anchorInView * span
-			let newSpan = Math.max(MIN_VIEW_SPAN, Math.min(1, span * factor))
-			let newStart = anchorAbs - anchorInView * newSpan
-			let newEnd = newStart + newSpan
-			if (newStart < 0) {
-				newStart = 0
-				newEnd = newSpan
-			}
-			if (newEnd > 1) {
-				newEnd = 1
-				newStart = 1 - newSpan
-			}
-			return { start: newStart, end: newEnd }
-		})
-	}, [])
 
 	const panBy = useCallback((deltaFraction: number) => {
 		setView((v) => {
@@ -336,6 +335,7 @@ export function Waterfall({
 					</span>
 					{isZoomed && (
 						<button
+							type="button"
 							className="text-sm text-zinc-500 hover:text-zinc-200 cursor-pointer bg-transparent border-none px-1.5 py-0.5 rounded"
 							onClick={() => setView({ start: 0, end: 1 })}
 							title="Reset zoom (0)"
@@ -424,7 +424,6 @@ export function Waterfall({
 						// just visual mouse targets. A per-row onKeyDown would be
 						// unreachable because tabIndex isn't set and the parent
 						// owns focus.
-						// react-doctor-disable-next-line jsx-a11y/click-events-have-key-events
 						<div
 							key={span.spanId}
 							className={`absolute left-0 right-0 flex items-stretch cursor-pointer border-b border-white/[0.03] ${

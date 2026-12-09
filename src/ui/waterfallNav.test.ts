@@ -3,9 +3,9 @@ import type { TraceSpanItem } from "../domain.ts"
 import {
 	findFirstChildIndex,
 	findParentIndex,
+	getVisibleSpans,
 	getWaterfallLayout,
 	getWaterfallSuffixMetrics,
-	getVisibleSpans,
 } from "./waterfallModel.ts"
 import { resolveCollapseStep } from "./waterfallNav.ts"
 

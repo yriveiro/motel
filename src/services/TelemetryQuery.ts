@@ -1,13 +1,13 @@
 import * as BunWorker from "@effect/platform-bun/BunWorker"
 import { Duration, Effect, Exit, Layer, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
-import type { WorkerError } from "effect/workers/WorkerError"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
-import {
-	TelemetryStoreReadonly,
-	type TelemetryStoreReader,
-} from "./TelemetryStore.js"
+import type { WorkerError } from "effect/workers/WorkerError"
 import { QueryRpcs } from "./queryRpc.js"
+import {
+	type TelemetryStoreReader,
+	TelemetryStoreReadonly,
+} from "./TelemetryStore.js"
 
 type QueryMethod = keyof TelemetryStoreReader
 type QueryClient = RpcClient.FromGroup<

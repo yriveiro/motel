@@ -1,17 +1,17 @@
-import { useMemo, useState, Suspense } from "react"
-import { useSearchParams, Link } from "react-router-dom"
 import { useAtomValue } from "@effect/atom-react"
 import type { AsyncResult } from "effect/reactivity"
+import { Suspense, useMemo, useState } from "react"
+import { Link, useSearchParams } from "react-router-dom"
 import { MotelClient } from "../api"
 import {
-	PageContainer,
-	RefreshButton,
-	SeverityBadge,
-	SearchInput,
+	EmptyState,
+	ErrorState,
 	FilterPill,
 	LoadingState,
-	ErrorState,
-	EmptyState,
+	PageContainer,
+	RefreshButton,
+	SearchInput,
+	SeverityBadge,
 } from "../components/shared"
 import { formatTimestamp, serviceColor } from "../format"
 

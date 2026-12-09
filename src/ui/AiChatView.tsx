@@ -3,12 +3,13 @@ import { useLayoutEffect, useMemo, useState } from "react"
 import { isAiSpan, type TraceSpanItem } from "../domain.ts"
 import {
 	buildChatListRows,
-	chunkDetailTitle,
-	renderChunkDetailLines,
-	type Chunk,
 	type ChatListRow,
+	type Chunk,
+	chunkDetailTitle,
 	type Role,
+	renderChunkDetailLines,
 } from "./aiChatModel.ts"
+import type { AiCallDetailState } from "./aiState.ts"
 import { formatDuration, truncateText } from "./format.ts"
 import {
 	AlignedHeaderLine,
@@ -17,7 +18,6 @@ import {
 	PlainLine,
 	TextLine,
 } from "./primitives.tsx"
-import type { AiCallDetailState } from "./aiState.ts"
 import { colors, SEPARATOR } from "./theme.ts"
 
 export const AI_CHAT_HEADER_ROWS = 4

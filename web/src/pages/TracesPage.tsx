@@ -1,16 +1,16 @@
-import { useMemo, useRef, Suspense } from "react"
-import { useSearchParams, useNavigate } from "react-router-dom"
 import { useAtomValue } from "@effect/atom-react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import type { AsyncResult } from "effect/reactivity"
+import { Suspense, useMemo, useRef } from "react"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { MotelClient } from "../api"
 import {
-	PageHeader,
-	RefreshButton,
+	EmptyState,
+	ErrorState,
 	LiveBadge,
 	LoadingState,
-	ErrorState,
-	EmptyState,
+	PageHeader,
+	RefreshButton,
 } from "../components/shared"
 import { formatDuration, formatRelativeTime, serviceColor } from "../format"
 

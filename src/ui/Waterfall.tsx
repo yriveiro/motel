@@ -13,14 +13,16 @@ import {
 } from "./format.ts"
 import { BlankRow, TextLine } from "./primitives.tsx"
 import { colors, waterfallColors } from "./theme.ts"
+
 export { getVisibleSpans } from "./waterfallModel.ts"
+
 import {
 	buildTreePrefix,
 	findFirstChildIndex,
 	getWaterfallLayout,
 	getWaterfallSuffixMetrics,
-	type WaterfallSuffixMetrics,
 	spanPreviewEntries,
+	type WaterfallSuffixMetrics,
 } from "./waterfallModel.ts"
 
 const PARTIAL_BLOCKS = [
@@ -385,7 +387,7 @@ export const SpanPreview = ({
 					<span fg={line.isWarning ? colors.error : colors.previewKey}>
 						{line.keyPart}
 					</span>
-					<span fg={colors.separator}> </span>
+					<span fg={colors.separator}>{"  "}</span>
 					<span fg={line.isWarning ? colors.error : colors.muted}>
 						{line.valPart}
 					</span>

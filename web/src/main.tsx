@@ -1,7 +1,7 @@
+import { RegistryProvider } from "@effect/atom-react"
 import { Component, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { BrowserRouter } from "react-router-dom"
-import { RegistryProvider } from "@effect/atom-react"
 import { App } from "./App"
 import "./styles.css"
 

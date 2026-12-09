@@ -2,6 +2,18 @@ import { useAtom } from "@effect/atom-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { config } from "../../config.js"
 import type { LogItem, TraceItem, TraceSummaryItem } from "../../domain.ts"
+import { isAiSpan } from "../../domain.ts"
+import { buildChunks, type Chunk } from "../aiChatModel.ts"
+import {
+	aiCallDetailStateAtom,
+	chatDetailChunkIdAtom,
+	chatDetailScrollOffsetAtom,
+	ensureAiCallDetail,
+	getCachedAiCallDetail,
+	initialAiCallDetailState,
+	invalidateAiCallDetailCache,
+	selectedChatChunkIdAtom,
+} from "../aiState.ts"
 import {
 	activeAttrKeyAtom,
 	activeAttrValueAtom,
@@ -22,21 +34,12 @@ import {
 	selectedTraceServiceAtom,
 	serviceLogStateAtom,
 	showHelpAtom,
-	traceDetailStateAtom,
 	type TraceSortMode,
+	traceDetailStateAtom,
 	traceSortAtom,
 	traceStateAtom,
 } from "../atoms.ts"
-import {
-	aiCallDetailStateAtom,
-	chatDetailChunkIdAtom,
-	chatDetailScrollOffsetAtom,
-	ensureAiCallDetail,
-	getCachedAiCallDetail,
-	initialAiCallDetailState,
-	invalidateAiCallDetailCache,
-	selectedChatChunkIdAtom,
-} from "../aiState.ts"
+import { parseFilterText } from "../filterParser.ts"
 import {
 	ensureTraceAttributeKeys,
 	ensureTraceAttributeValues,
@@ -48,9 +51,6 @@ import {
 	loadTraceServices,
 } from "../loaders.ts"
 import { persistSelectedService } from "../persistence.ts"
-import { isAiSpan } from "../../domain.ts"
-import { buildChunks, type Chunk } from "../aiChatModel.ts"
-import { parseFilterText } from "../filterParser.ts"
 import { getVisibleSpans } from "../waterfallModel.ts"
 
 const clampSelectionIndex = (index: number, length: number) => {

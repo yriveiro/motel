@@ -33,8 +33,8 @@ jobs:
       - name: Typecheck web
         run: bun run web:typecheck
 
-      - name: Format check
-        run: bun run format:check
+      - name: Check
+        run: bun run check
 
       - name: Test
         run: bun run test
