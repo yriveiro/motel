@@ -10,30 +10,17 @@
  *    instead of stopping several cells early.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, expect, it } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { describeRepro, tuistoryPath } from "./tuistoryRepro.ts"
 
-const TUISTORY_BIN = "tuistory"
 const SESSION = `motel-trace-width-${Date.now()}`
-
-const hasTuistory = async () => {
-	try {
-		const proc = Bun.spawn({
-			cmd: ["which", TUISTORY_BIN],
-			stdout: "pipe",
-			stderr: "ignore",
-		})
-		return (await proc.exited) === 0
-	} catch {
-		return false
-	}
-}
 
 const tui = async (args: readonly string[]) => {
 	const proc = Bun.spawn({
-		cmd: [TUISTORY_BIN, ...args],
+		cmd: [tuistoryPath ?? "tuistory", ...args],
 		stdout: "pipe",
 		stderr: "pipe",
 	})
@@ -65,7 +52,7 @@ const rootWaterfallRow = (snap: string) =>
 				line.startsWith(" · root.op"),
 		) ?? null
 
-describe("trace details waterfall width (end-to-end TUI)", () => {
+describeRepro("trace details waterfall width (end-to-end TUI)", () => {
 	const tempDir = mkdtempSync(join(tmpdir(), "motel-trace-width-"))
 	const dbPath = join(tempDir, "telemetry.sqlite")
 	const port = 45_000 + Math.floor(Math.random() * 5_000)
@@ -77,12 +64,8 @@ describe("trace details waterfall width (end-to-end TUI)", () => {
 		MOTEL_OTEL_PORT: String(port),
 	}
 	const lastServicePath = join(tempDir, "last-service.txt")
-	let canRun = false
 
 	beforeAll(async () => {
-		canRun = await hasTuistory()
-		if (!canRun) return
-
 		writeFileSync(lastServicePath, "waterfall-repro")
 
 		const seed = Bun.spawn({
@@ -136,25 +119,21 @@ describe("trace details waterfall width (end-to-end TUI)", () => {
 	}, 60_000)
 
 	afterAll(async () => {
-		if (canRun) {
-			await tui(["close", "--session", SESSION])
-			const stop = Bun.spawn({
-				cmd: ["bun", "run", "src/motel.ts", "stop"],
-				cwd: process.cwd(),
-				env: { ...process.env, ...daemonEnv },
-				stdout: "ignore",
-				stderr: "ignore",
-			})
-			await stop.exited
-		}
+		await tui(["close", "--session", SESSION])
+		const stop = Bun.spawn({
+			cmd: ["bun", "run", "src/motel.ts", "stop"],
+			cwd: process.cwd(),
+			env: { ...process.env, ...daemonEnv },
+			stdout: "ignore",
+			stderr: "ignore",
+		})
+		await stop.exited
 		try {
 			rmSync(tempDir, { recursive: true, force: true })
 		} catch {}
 	})
 
 	it("fills the full-width trace details pane in narrow mode", async () => {
-		if (!canRun) return
-
 		await press("return")
 		const snap = await snapshot()
 		const divider = dividerWidth(snap)
