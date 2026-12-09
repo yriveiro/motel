@@ -1,0 +1,9 @@
+// Wire fixtures encoded by @opentelemetry/otlp-transformer@0.214.0, whose
+// generated protobuf root was removed in 0.302.0. Keeping the bytes fixed
+// proves the replacement decoder reads real OTLP wire format rather than
+// matching a schema it also produced.
+export const traceFixture =
+	"Cp8CCh0KGwoMc2VydmljZS5uYW1lEgsKCXByb3RvLXN2YxL9AQoNCgtwcm90by1zY29wZRLrAQoQASNFZ4mrze8BI0VniavN7xIIASNFZ4mrze8iCP7cuph2VDIQKgJvcDACOQAAKjb+nJcXQQAvko/+nJcXShQKC2h0dHAubWV0aG9kEgUKA0dFVEoXChBodHRwLnN0YXR1c19jb2RlEgMYyAFKCgoEZmxhZxICEAFKEgoFcmF0aW8SCSEAAAAAAADgP0oMCgRibG9iEgQ6AmhpShMKBGxpc3QSCyoJCgMKAWEKAhgCShMKA21hcBIMMgoKCAoBaxIDCgF2WhoJgLIQRf6clxcSBWV2ZW50GggKAWUSAwoBdnoIEgRib29tGAI="
+
+export const logsFixture =
+	"CnsKHQobCgxzZXJ2aWNlLm5hbWUSCwoJcHJvdG8tc3ZjEloKDQoLcHJvdG8tc2NvcGUSSQkAACo2/pyXFxAJGgRJTkZPKgcKBWhlbGxvMggKAWsSAwoBdkoQASNFZ4mrze8BI0VniavN71IIASNFZ4mrze9ZAOEfPP6clxc="

@@ -4,6 +4,9 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, References } from "effect"
+import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
+import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
+import { logsFixture, traceFixture } from "./otlpProtobufFixtures.js"
 import {
 	attributeContainsFiltersFromArgs,
 	attributeFiltersFromArgs,
@@ -1496,5 +1499,250 @@ describe("motel telemetry store", () => {
 		)
 
 		expect(services).toContain("active-child-only")
+	})
+
+	it("stores equivalent queryable trace and log data for JSON and protobuf payloads", async () => {
+		const nowNanos = BigInt(Date.now()) * 1_000_000n
+		const oneSecond = 1_000_000_000n
+		const serviceName = "equivalence-service"
+		const protobufTraceId = "0123456789abcdef0123456789abcdef"
+		const protobufSpanId = "0123456789abcdef"
+		const jsonTraceId = "11111111111111111111111111111111"
+		const jsonSpanId = "2222222222222222"
+		const jsonTraceIdBase64 = Buffer.from(jsonTraceId, "hex").toString("base64")
+		const jsonSpanIdBase64 = Buffer.from(jsonSpanId, "hex").toString("base64")
+		const sharedParentSpanId = "fedcba9876543210"
+
+		const decodedTrace = decodeProtobufTraces(
+			Buffer.from(traceFixture, "base64"),
+		)
+		const protobufTracePayload: OtlpTraceExportRequest = {
+			resourceSpans: decodedTrace.resourceSpans?.map((resourceSpans) => ({
+				...resourceSpans,
+				resource: {
+					...resourceSpans.resource,
+					attributes: [
+						{
+							key: "service.name",
+							value: { stringValue: serviceName },
+						},
+					],
+				},
+				scopeSpans: resourceSpans.scopeSpans?.map((scopeSpans) => ({
+					...scopeSpans,
+					spans: scopeSpans.spans?.map((span) => ({
+						...span,
+						startTimeUnixNano: String(nowNanos),
+						endTimeUnixNano: String(nowNanos + 1_500_000_000n),
+					})),
+				})),
+			})),
+		}
+		const decodedLogs = decodeProtobufLogs(Buffer.from(logsFixture, "base64"))
+		const protobufLogsPayload: OtlpLogExportRequest = {
+			resourceLogs: decodedLogs.resourceLogs?.map((resourceLogs) => ({
+				...resourceLogs,
+				resource: {
+					...resourceLogs.resource,
+					attributes: [
+						{
+							key: "service.name",
+							value: { stringValue: serviceName },
+						},
+					],
+				},
+				scopeLogs: resourceLogs.scopeLogs?.map((scopeLogs) => ({
+					...scopeLogs,
+					logRecords: scopeLogs.logRecords?.map((logRecord) => ({
+						...logRecord,
+						timeUnixNano: String(nowNanos + 500_000_000n),
+						observedTimeUnixNano: String(nowNanos + 600_000_000n),
+					})),
+				})),
+			})),
+		}
+
+		const jsonStartNanos = nowNanos + 10n * oneSecond
+		const jsonTracePayload: OtlpTraceExportRequest = {
+			resourceSpans: [
+				{
+					resource: {
+						attributes: [
+							{
+								key: "service.name",
+								value: { stringValue: serviceName },
+							},
+						],
+					},
+					scopeSpans: [
+						{
+							scope: { name: "proto-scope" },
+							spans: [
+								{
+									traceId: jsonTraceIdBase64,
+									spanId: jsonSpanIdBase64,
+									parentSpanId: sharedParentSpanId,
+									name: "op",
+									kind: 2,
+									startTimeUnixNano: String(jsonStartNanos),
+									endTimeUnixNano: String(jsonStartNanos + 1_500_000_000n),
+									attributes: [
+										{ key: "http.method", value: { stringValue: "GET" } },
+										{ key: "http.status_code", value: { intValue: 200 } },
+										{ key: "flag", value: { boolValue: true } },
+										{ key: "ratio", value: { doubleValue: 0.5 } },
+										{ key: "blob", value: { bytesValue: "aGk=" } },
+										{
+											key: "list",
+											value: {
+												arrayValue: {
+													values: [{ stringValue: "a" }, { intValue: 2 }],
+												},
+											},
+										},
+										{
+											key: "map",
+											value: {
+												kvlistValue: {
+													values: [
+														{
+															key: "k",
+															value: { stringValue: "v" },
+														},
+													],
+												},
+											},
+										},
+									],
+									status: { code: 2, message: "boom" },
+									events: [
+										{
+											timeUnixNano: String(jsonStartNanos + 250_000_000n),
+											name: "event",
+											attributes: [
+												{
+													key: "e",
+													value: { stringValue: "v" },
+												},
+											],
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			],
+		}
+		const jsonLogsPayload: OtlpLogExportRequest = {
+			resourceLogs: [
+				{
+					resource: {
+						attributes: [
+							{
+								key: "service.name",
+								value: { stringValue: serviceName },
+							},
+						],
+					},
+					scopeLogs: [
+						{
+							scope: { name: "proto-scope" },
+							logRecords: [
+								{
+									timeUnixNano: String(nowNanos + 500_000_000n),
+									observedTimeUnixNano: String(nowNanos + 600_000_000n),
+									severityText: "INFO",
+									body: { stringValue: "hello" },
+									traceId: jsonTraceIdBase64,
+									spanId: jsonSpanIdBase64,
+									attributes: [{ key: "k", value: { stringValue: "v" } }],
+								},
+							],
+						},
+					],
+				},
+			],
+		}
+
+		const ingestPair = (
+			trace: OtlpTraceExportRequest,
+			logs: OtlpLogExportRequest,
+		) =>
+			Effect.flatMap(TelemetryStore, (store) =>
+				Effect.flatMap(store.ingestTraces(trace), () => store.ingestLogs(logs)),
+			)
+
+		await storeRuntime.runPromise(
+			Effect.flatMap(ingestPair(jsonTracePayload, jsonLogsPayload), () =>
+				ingestPair(protobufTracePayload, protobufLogsPayload),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		const traceSummaries = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.listTraceSummaries(null, { limit: 1_000 }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(
+			traceSummaries.some(
+				(trace) =>
+					trace.traceId === jsonTraceId && trace.serviceName === serviceName,
+			),
+		).toBe(true)
+		expect(
+			traceSummaries.some(
+				(trace) =>
+					trace.traceId === protobufTraceId &&
+					trace.serviceName === serviceName,
+			),
+		).toBe(true)
+
+		const storedJsonTrace = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getTrace(jsonTraceId),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		const storedProtobufTrace = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getTrace(protobufTraceId),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		const jsonSpan = storedJsonTrace?.spans.find(
+			(span) => span.spanId === jsonSpanId,
+		)
+		const protobufSpan = storedProtobufTrace?.spans.find(
+			(span) => span.spanId === protobufSpanId,
+		)
+
+		expect(protobufSpan).toBeDefined()
+		expect(jsonSpan).toBeDefined()
+		expect(protobufSpan?.operationName).toBe("op")
+		expect(jsonSpan?.operationName).toBe("op")
+		expect(protobufSpan?.durationMs).toBe(1_500)
+		expect(jsonSpan?.durationMs).toBe(1_500)
+		expect(protobufSpan?.status).toBe("error")
+		expect(jsonSpan?.status).toBe("error")
+		expect(jsonSpan?.tags).toEqual(protobufSpan?.tags)
+
+		const storedLogs = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchLogs({ serviceName }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		const protobufLog = storedLogs.find(
+			(log) => log.traceId === protobufTraceId,
+		)
+		const jsonLog = storedLogs.find((log) => log.traceId === jsonTraceId)
+
+		expect(storedLogs).toHaveLength(2)
+		expect(protobufLog?.spanId).toBe(protobufSpanId)
+		expect(jsonLog?.spanId).toBe(jsonSpanId)
+		expect(protobufLog?.severityText).toBe("INFO")
+		expect(jsonLog?.severityText).toBe("INFO")
+		expect(protobufLog?.body).toBe("hello")
+		expect(jsonLog?.body).toBe("hello")
+		expect(jsonLog?.attributes).toEqual(protobufLog?.attributes)
 	})
 })
