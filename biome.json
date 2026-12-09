@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!backlog/patches/**"]
+    "includes": ["**"]
   },
   "formatter": {
     "enabled": true,
