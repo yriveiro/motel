@@ -154,11 +154,50 @@ const root = Root.fromJSON({
 				values: { rule: "repeated", type: "KeyValue", id: 1 },
 			},
 		},
+		ExportTracePartialSuccess: {
+			fields: {
+				rejectedSpans: { type: "int64", id: 1 },
+				errorMessage: { type: "string", id: 2 },
+			},
+		},
+		ExportTraceServiceResponse: {
+			fields: {
+				partialSuccess: { type: "ExportTracePartialSuccess", id: 1 },
+			},
+		},
+		ExportLogsPartialSuccess: {
+			fields: {
+				rejectedLogRecords: { type: "int64", id: 1 },
+				errorMessage: { type: "string", id: 2 },
+			},
+		},
+		ExportLogsServiceResponse: {
+			fields: {
+				partialSuccess: { type: "ExportLogsPartialSuccess", id: 1 },
+			},
+		},
+		google: {
+			nested: {
+				rpc: {
+					nested: {
+						Status: {
+							fields: {
+								code: { type: "int32", id: 1 },
+								message: { type: "string", id: 2 },
+							},
+						},
+					},
+				},
+			},
+		},
 	},
 })
 
 const traceRequest = root.lookupType("ExportTraceServiceRequest")
 const logsRequest = root.lookupType("ExportLogsServiceRequest")
+const traceResponse = root.lookupType("ExportTraceServiceResponse")
+const logsResponse = root.lookupType("ExportLogsServiceResponse")
+const rpcStatus = root.lookupType("google.rpc.Status")
 
 const decodeOptions = {
 	longs: String,
@@ -182,3 +221,16 @@ export const decodeProtobufLogs = (bytes: Uint8Array): OtlpLogExportRequest =>
 		logsRequest.decode(bytes),
 		decodeOptions,
 	) as OtlpLogExportRequest
+
+// OTLP full success is an Export*ServiceResponse with partial_success unset,
+// which protobuf encodes as zero bytes.
+export const encodeProtobufTraceSuccess = (): Uint8Array =>
+	traceResponse.encode({}).finish()
+
+export const encodeProtobufLogsSuccess = (): Uint8Array =>
+	logsResponse.encode({}).finish()
+
+export const encodeProtobufStatus = (
+	code: number,
+	message: string,
+): Uint8Array => rpcStatus.encode({ code, message }).finish()
