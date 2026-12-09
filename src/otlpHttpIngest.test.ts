@@ -382,6 +382,48 @@ describe("OTLP HTTP ingest negotiation", () => {
 		).not.toBeNull()
 	}, 10_000)
 
+	test("accepts a gzip-compressed JSON trace export", async () => {
+		const service = serviceName("gzip-json-traces")
+		const response = await post("/v1/traces", {
+			headers: {
+				"content-type": "application/json",
+				"content-encoding": "gzip",
+			},
+			body: requestBody(
+				Bun.gzipSync(JSON.stringify(traceJson(service, "gzip-json-trace-op"))),
+			),
+		})
+
+		expect(response.status).toBe(200)
+		expect(await response.text()).toBe("{}")
+		expect(response.headers.get("x-motel-inserted-spans")).toBe("1")
+		expect(
+			await waitFor(() => findSpanOperation(service, "gzip-json-trace-op")),
+		).not.toBeNull()
+	}, 10_000)
+
+	test("accepts a gzip-compressed protobuf log export", async () => {
+		const service = serviceName("gzip-protobuf-logs")
+		const response = await post("/v1/logs", {
+			headers: {
+				"content-type": "application/x-protobuf",
+				"content-encoding": "gzip",
+			},
+			body: requestBody(
+				Bun.gzipSync(
+					Uint8Array.from(encodeLogsRequest(service, "gzip-protobuf-log")),
+				),
+			),
+		})
+
+		expect(response.status).toBe(200)
+		expect((await response.arrayBuffer()).byteLength).toBe(0)
+		expect(response.headers.get("x-motel-inserted-logs")).toBe("1")
+		expect(
+			await waitFor(() => findLogBody(service, "gzip-protobuf-log")),
+		).not.toBeNull()
+	}, 10_000)
+
 	test("treats an empty protobuf body as an empty export request", async () => {
 		const response = await post("/v1/traces", {
 			headers: { "content-type": "application/x-protobuf" },

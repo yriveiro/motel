@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib"
 import { Effect } from "effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { encodeProtobufStatus } from "./otlpProtobuf.js"
@@ -37,6 +38,47 @@ const invalid = (message: string): OtlpPayload<never> => ({
 	message,
 })
 
+export const isGzipEncoding = (
+	contentEncoding: string | undefined,
+): boolean => {
+	const tokens = (contentEncoding ?? "")
+		.split(",")
+		.map((token) => token.trim().toLowerCase())
+		.filter((token) => token.length > 0)
+	return tokens.length === 1 && (tokens[0] === "gzip" || tokens[0] === "x-gzip")
+}
+
+// Bun.gunzipSync accepts no output cap, so a gzip bomb would allocate its full
+// expansion on the request thread. zlib's maxOutputLength refuses it.
+const MAX_DECOMPRESSED_OTLP_BYTES = 128 * 1024 * 1024
+
+export const decompressOtlpBody = (
+	bytes: Uint8Array,
+	maxOutputLength = MAX_DECOMPRESSED_OTLP_BYTES,
+): Uint8Array => new Uint8Array(gunzipSync(bytes, { maxOutputLength }))
+
+const decodeJsonPayload = <T>(
+	text: string,
+	invalidMessage: string,
+): OtlpPayload<T> => {
+	if (text.trim() === "") {
+		return { _tag: "payload", payload: {} as T }
+	}
+	try {
+		const parsed: unknown = JSON.parse(text)
+		if (
+			parsed === null ||
+			typeof parsed !== "object" ||
+			Array.isArray(parsed)
+		) {
+			return invalid(invalidMessage)
+		}
+		return { _tag: "payload", payload: parsed as T }
+	} catch {
+		return invalid(invalidMessage)
+	}
+}
+
 export const normalizeMediaType = (value: string | undefined): string => {
 	const [mediaType = ""] = (value ?? "").split(";")
 	return mediaType.trim().toLowerCase()
@@ -60,8 +102,26 @@ export const readOtlpPayload = <T>(
 	encoding: OtlpEncoding,
 	decodeProtobuf: (bytes: Uint8Array) => T,
 	invalidMessage: string,
-): Effect.Effect<OtlpPayload<T>> =>
-	encoding.kind === "protobuf"
+): Effect.Effect<OtlpPayload<T>> => {
+	if (isGzipEncoding(request.headers["content-encoding"])) {
+		return Effect.match(request.arrayBuffer, {
+			onFailure: () => invalid(invalidMessage),
+			onSuccess: (buffer) => {
+				if (buffer.byteLength === 0) {
+					return { _tag: "payload", payload: {} as T }
+				}
+				try {
+					const bytes = decompressOtlpBody(new Uint8Array(buffer))
+					return encoding.kind === "protobuf"
+						? { _tag: "payload", payload: decodeProtobuf(bytes) }
+						: decodeJsonPayload(new TextDecoder().decode(bytes), invalidMessage)
+				} catch {
+					return invalid(invalidMessage)
+				}
+			},
+		})
+	}
+	return encoding.kind === "protobuf"
 		? Effect.match(request.arrayBuffer, {
 				onFailure: () => invalid(invalidMessage),
 				onSuccess: (buffer) => {
@@ -77,25 +137,9 @@ export const readOtlpPayload = <T>(
 			})
 		: Effect.match(request.text, {
 				onFailure: () => invalid(invalidMessage),
-				onSuccess: (text) => {
-					if (text.trim() === "") {
-						return { _tag: "payload", payload: {} as T }
-					}
-					try {
-						const parsed: unknown = JSON.parse(text)
-						if (
-							parsed === null ||
-							typeof parsed !== "object" ||
-							Array.isArray(parsed)
-						) {
-							return invalid(invalidMessage)
-						}
-						return { _tag: "payload", payload: parsed as T }
-					} catch {
-						return invalid(invalidMessage)
-					}
-				},
+				onSuccess: (text) => decodeJsonPayload(text, invalidMessage),
 			})
+}
 
 export const otlpSuccessResponse = (
 	encoding: OtlpEncoding,
