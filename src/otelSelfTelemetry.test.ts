@@ -59,6 +59,10 @@ describe("OTel self-telemetry", () => {
 				}
 			})
 
+			// Health does not wait for the writer worker, and the probe opens the
+			// store read-only. Wait until the worker has created the database.
+			await waitFor(async () => (fs.existsSync(dbPath) ? true : null))
+
 			// The NodeSdk layer is built by queryRuntime, not by server.ts. Set the
 			// exporter environment before importing runtime.ts so config.ts sees it.
 			const probeScript = `
