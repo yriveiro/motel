@@ -85,6 +85,10 @@
     "release:validate": "bun run scripts/validate-release.ts",
     "format": "biome format --write .",
     "format:check": "biome format .",
+    "lint": "biome lint .",
+    "lint:fix": "biome lint --write .",
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "web:typecheck": "tsc --noEmit -p web/tsconfig.json",
     "prepublishOnly": "bun run web:build"

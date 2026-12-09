@@ -29,6 +29,8 @@
 - Dev the web UI (with hot reload): `bun run web:dev`
 - Format: `bun run format` (Biome; tabs, no semicolons)
 - Check formatting: `bun run format:check`
+- Lint: `bun run lint`; apply safe lint fixes: `bun run lint:fix`
+- Check format, lint and import order: `bun run check`; apply safe fixes: `bun run check:fix`
 - Typecheck: `bun run typecheck`
 - Effect LSP diagnostics over the whole project: `bunx effect-language-service diagnostics --project tsconfig.json --format text`
 - Effect LSP interactive setup wizard: `bunx effect-language-service setup`
