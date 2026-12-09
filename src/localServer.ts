@@ -28,8 +28,22 @@ import {
 	TRACE_STATS,
 	traceCursorArgs,
 } from "./httpListPolicy.js"
-import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
-import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
+import {
+	INTERNAL,
+	INVALID_ARGUMENT,
+	negotiateOtlpEncoding,
+	type OtlpEncoding,
+	otlpErrorResponse,
+	otlpSuccessResponse,
+	readOtlpPayload,
+	unsupportedMediaTypeResponse,
+} from "./otlpHttp.js"
+import {
+	decodeProtobufLogs,
+	decodeProtobufTraces,
+	encodeProtobufLogsSuccess,
+	encodeProtobufTraceSuccess,
+} from "./otlpProtobuf.js"
 import {
 	MOTEL_SERVICE_ID,
 	MOTEL_VERSION,
@@ -72,6 +86,9 @@ const healthPayload = () => ({
 	version: MOTEL_VERSION,
 	instanceId: process.env.MOTEL_DAEMON_INSTANCE_ID?.trim(),
 })
+const errorMessage = (error: unknown): string =>
+	error instanceof Error ? error.message : String(error)
+
 // Query handlers resolve against the readonly store identifier so they
 // don't contend with the writer connection that owns ingest/retention.
 const withRead = <A>(
@@ -82,44 +99,30 @@ const withRead = <A>(
 // path) without forcing every handler onto the same service surface.
 const respondJson = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
 	Effect.match(effect, {
-		onFailure: (error) =>
-			jsonResponse(
-				{ error: error instanceof Error ? error.message : String(error) },
-				500,
-			),
+		onFailure: (error) => jsonResponse({ error: errorMessage(error) }, 500),
 		onSuccess: (value) => jsonResponse(value),
 	})
 const respondRaw = <R>(
 	effect: Effect.Effect<ReturnType<typeof jsonResponse>, unknown, R>,
 ) =>
 	Effect.match(effect, {
-		onFailure: (error) =>
-			jsonResponse(
-				{ error: error instanceof Error ? error.message : String(error) },
-				500,
-			),
+		onFailure: (error) => jsonResponse({ error: errorMessage(error) }, 500),
 		onSuccess: (value) => value,
 	})
 
-const readOtlpBody = <T>(
-	request: {
-		readonly json: Effect.Effect<unknown, unknown>
-		readonly arrayBuffer: Effect.Effect<ArrayBuffer, unknown>
-		readonly headers: Readonly<Record<string, string | undefined>>
-	},
-	decodeProtobuf: (bytes: Uint8Array) => T,
-): Effect.Effect<T, unknown> => {
-	const contentType = (request.headers["content-type"] ?? "").toLowerCase()
-	if (
-		contentType.includes("application/x-protobuf") ||
-		contentType.includes("application/protobuf")
-	) {
-		return Effect.map(request.arrayBuffer, (buffer) =>
-			decodeProtobuf(new Uint8Array(buffer)),
-		)
-	}
-	return Effect.map(request.json, (payload) => payload as T)
-}
+const INSERTED_SPANS_HEADER = "x-motel-inserted-spans"
+const INSERTED_LOGS_HEADER = "x-motel-inserted-logs"
+
+const logIngest = (
+	signal: "traces" | "logs",
+	encoding: OtlpEncoding,
+	inserted: number,
+) =>
+	Effect.annotateLogs(Effect.logDebug("motel.ingest"), {
+		signal,
+		encoding: encoding.kind,
+		inserted,
+	})
 
 // Log page loader: takes the parsed list params + any resource-specific
 // filter values (service, severity, traceId, spanId, body), runs the
@@ -260,37 +263,116 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 			// work cannot block the HTTP event loop.
 			.handleRaw("ingestTraces", ({ request }) =>
 				HttpMiddleware.withLoggerDisabled(
-					respondRaw(
-						Effect.flatMap(
-							readOtlpBody<OtlpTraceExportRequest>(
-								request,
-								decodeProtobufTraces,
+					Effect.gen(function* () {
+						const contentType = request.headers["content-type"]
+						const encoding = negotiateOtlpEncoding(contentType)
+						if (encoding === null) {
+							return unsupportedMediaTypeResponse(contentType)
+						}
+						const decoded = yield* readOtlpPayload(
+							request,
+							encoding,
+							decodeProtobufTraces,
+							"Invalid OTLP trace export payload.",
+						)
+						if (decoded._tag === "invalid") {
+							return otlpErrorResponse(
+								encoding,
+								400,
+								INVALID_ARGUMENT,
+								decoded.message,
+							)
+						}
+						const ingested = yield* Effect.match(
+							Effect.flatMap(AsyncIngest, (ingest) =>
+								ingest.ingestTraces({ payload: decoded.payload }),
 							),
-							(payload) =>
-								Effect.map(
-									Effect.flatMap(AsyncIngest, (ingest) =>
-										ingest.ingestTraces({ payload }),
-									),
-									(result) => jsonResponse(result),
-								),
-						),
-					),
+							{
+								onFailure: (error) => ({
+									_tag: "failed" as const,
+									message: errorMessage(error),
+								}),
+								onSuccess: (value) => ({
+									_tag: "ingested" as const,
+									value,
+								}),
+							},
+						)
+						if (ingested._tag === "failed") {
+							return otlpErrorResponse(
+								encoding,
+								500,
+								INTERNAL,
+								ingested.message,
+							)
+						}
+						yield* logIngest("traces", encoding, ingested.value.insertedSpans)
+						return otlpSuccessResponse(
+							encoding,
+							{
+								name: INSERTED_SPANS_HEADER,
+								value: ingested.value.insertedSpans,
+							},
+							encodeProtobufTraceSuccess,
+						)
+					}),
 				),
 			)
 			.handleRaw("ingestLogs", ({ request }) =>
 				HttpMiddleware.withLoggerDisabled(
-					respondRaw(
-						Effect.flatMap(
-							readOtlpBody<OtlpLogExportRequest>(request, decodeProtobufLogs),
-							(payload) =>
-								Effect.map(
-									Effect.flatMap(AsyncIngest, (ingest) =>
-										ingest.ingestLogs({ payload }),
-									),
-									(result) => jsonResponse(result),
-								),
-						),
-					),
+					Effect.gen(function* () {
+						const contentType = request.headers["content-type"]
+						const encoding = negotiateOtlpEncoding(contentType)
+						if (encoding === null) {
+							return unsupportedMediaTypeResponse(contentType)
+						}
+						const decoded = yield* readOtlpPayload(
+							request,
+							encoding,
+							decodeProtobufLogs,
+							"Invalid OTLP log export payload.",
+						)
+						if (decoded._tag === "invalid") {
+							return otlpErrorResponse(
+								encoding,
+								400,
+								INVALID_ARGUMENT,
+								decoded.message,
+							)
+						}
+						const ingested = yield* Effect.match(
+							Effect.flatMap(AsyncIngest, (ingest) =>
+								ingest.ingestLogs({ payload: decoded.payload }),
+							),
+							{
+								onFailure: (error) => ({
+									_tag: "failed" as const,
+									message: errorMessage(error),
+								}),
+								onSuccess: (value) => ({
+									_tag: "ingested" as const,
+									value,
+								}),
+							},
+						)
+						if (ingested._tag === "failed") {
+							return otlpErrorResponse(
+								encoding,
+								500,
+								INTERNAL,
+								ingested.message,
+							)
+						}
+						yield* logIngest("logs", encoding, ingested.value.insertedLogs)
+						return otlpSuccessResponse(
+							encoding,
+							{
+								name: INSERTED_LOGS_HEADER,
+								value: ingested.value.insertedLogs,
+							},
+							encodeProtobufLogsSuccess,
+						)
+					}),
 				),
 			)
 			.handleRaw("services", () =>

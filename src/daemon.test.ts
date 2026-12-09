@@ -331,6 +331,12 @@ describe("daemon manager", () => {
 			),
 		})
 		expect(response.status).toBe(200)
+		expect(
+			(response.headers.get("content-type") ?? "").startsWith(
+				"application/x-protobuf",
+			),
+		).toBe(true)
+		expect((await response.arrayBuffer()).byteLength).toBe(0)
 		await Bun.sleep(100)
 		const probe = new Database(harness.databasePath, { readonly: true })
 		try {

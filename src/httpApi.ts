@@ -70,8 +70,63 @@ const Health = Schema.Struct({
 		}),
 	),
 })
-const IngestTraceResponse = Schema.Struct({ insertedSpans: Schema.Number })
-const IngestLogResponse = Schema.Struct({ insertedLogs: Schema.Number })
+const OtlpJsonPayload = Schema.Unknown.pipe(HttpApiSchema.asJson())
+const OtlpProtobufPayload = Schema.Uint8Array.pipe(
+	HttpApiSchema.asUint8Array({ contentType: "application/x-protobuf" }),
+)
+const OtlpProtobufAliasPayload = Schema.Uint8Array.pipe(
+	HttpApiSchema.asUint8Array({ contentType: "application/protobuf" }),
+)
+const OtlpJsonExportResponse = Schema.Struct({})
+	.annotate({ identifier: "OtlpJsonExportResponse" })
+	.pipe(HttpApiSchema.asJson())
+const OtlpProtobufExportResponse = Schema.Uint8Array.pipe(
+	HttpApiSchema.asUint8Array({ contentType: "application/x-protobuf" }),
+)
+const OtlpProtobufAliasExportResponse = Schema.Uint8Array.pipe(
+	HttpApiSchema.asUint8Array({ contentType: "application/protobuf" }),
+)
+const GoogleRpcStatus = Schema.Struct({
+	code: Schema.Number,
+	message: Schema.String,
+}).annotate({ identifier: "GoogleRpcStatus" })
+const OtlpStatusJsonInvalidArgument = GoogleRpcStatus.pipe(
+	HttpApiSchema.asJson(),
+	HttpApiSchema.status(400),
+)
+const OtlpStatusProtobufInvalidArgument = Schema.Uint8Array.pipe(
+	HttpApiSchema.asUint8Array({ contentType: "application/x-protobuf" }),
+	HttpApiSchema.status(400),
+)
+const OtlpStatusJsonInternal = GoogleRpcStatus.pipe(
+	HttpApiSchema.asJson(),
+	HttpApiSchema.status(500),
+)
+const OtlpStatusProtobufInternal = Schema.Uint8Array.pipe(
+	HttpApiSchema.asUint8Array({ contentType: "application/x-protobuf" }),
+	HttpApiSchema.status(500),
+)
+const OtlpUnsupportedMediaType = Schema.String.pipe(
+	HttpApiSchema.asText(),
+	HttpApiSchema.status(415),
+)
+const OtlpIngestPayload = [
+	OtlpJsonPayload,
+	OtlpProtobufPayload,
+	OtlpProtobufAliasPayload,
+] as const
+const OtlpIngestSuccess = [
+	OtlpJsonExportResponse,
+	OtlpProtobufExportResponse,
+	OtlpProtobufAliasExportResponse,
+] as const
+const OtlpIngestError = [
+	OtlpStatusJsonInvalidArgument,
+	OtlpStatusProtobufInvalidArgument,
+	OtlpStatusJsonInternal,
+	OtlpStatusProtobufInternal,
+	OtlpUnsupportedMediaType,
+] as const
 const DocIndex = Schema.Struct({
 	docs: Schema.Array(
 		Schema.Struct({
@@ -162,23 +217,25 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 					),
 
 				HttpApiEndpoint.post("ingestTraces", "/v1/traces", {
-					payload: Schema.Unknown,
-					success: IngestTraceResponse,
+					payload: OtlpIngestPayload,
+					success: OtlpIngestSuccess,
+					error: OtlpIngestError,
 				})
 					.annotate(OpenApi.Summary, "Ingest OTLP traces")
 					.annotate(
 						OpenApi.Description,
-						"Accepts OTLP HTTP trace export requests and stores them in the local SQLite telemetry store.",
+						"Accepts an OTLP/HTTP trace export request as application/json, application/x-protobuf, or application/protobuf (alias) and stores it in the local SQLite telemetry store. A request with a missing Content-Type is decoded as JSON. The success media type echoes the request's normalized media type. A 200 body is an ExportTraceServiceResponse with partial_success unset: {} for JSON, zero bytes for protobuf. The inserted span count is returned in the x-motel-inserted-spans header. A 400 or 500 body is a google.rpc.Status encoded like the request. An unknown Content-Type is rejected with 415 text/plain.",
 					),
 
 				HttpApiEndpoint.post("ingestLogs", "/v1/logs", {
-					payload: Schema.Unknown,
-					success: IngestLogResponse,
+					payload: OtlpIngestPayload,
+					success: OtlpIngestSuccess,
+					error: OtlpIngestError,
 				})
 					.annotate(OpenApi.Summary, "Ingest OTLP logs")
 					.annotate(
 						OpenApi.Description,
-						"Accepts OTLP HTTP log export requests and stores them in the local SQLite telemetry store.",
+						"Accepts an OTLP/HTTP log export request as application/json, application/x-protobuf, or application/protobuf (alias) and stores it in the local SQLite telemetry store. A request with a missing Content-Type is decoded as JSON. The success media type echoes the request's normalized media type. A 200 body is an ExportLogsServiceResponse with partial_success unset: {} for JSON, zero bytes for protobuf. The inserted log count is returned in the x-motel-inserted-logs header. A 400 or 500 body is a google.rpc.Status encoded like the request. An unknown Content-Type is rejected with 415 text/plain.",
 					),
 
 				HttpApiEndpoint.get("services", "/api/services", {
