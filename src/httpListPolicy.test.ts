@@ -21,10 +21,13 @@ const trace = (traceId: string, startedAt: number): TraceSummaryItem => ({
 
 describe("HTTP list policy", () => {
 	it("emits a structured trace cursor and maps it to store args", () => {
-		const page = paginateSummaries([trace("trace-1", 1000), trace("trace-2", 900)], {
-			limit: 1,
-			lookbackMinutes: 60,
-		})
+		const page = paginateSummaries(
+			[trace("trace-1", 1000), trace("trace-2", 900)],
+			{
+				limit: 1,
+				lookbackMinutes: 60,
+			},
+		)
 
 		expect(page.meta.truncated).toBe(true)
 		expect(page.meta.nextCursor).toEqual({

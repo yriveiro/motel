@@ -10,17 +10,13 @@ import { config } from "./config.js"
 import type { LogItem, TraceItem } from "./domain.js"
 import { MotelHttpApi, NotFoundError } from "./httpApi.js"
 import {
+	requestUrl as decodeRequestUrl,
 	listMeta,
 	logCursorArgs,
 	paginateLogs,
 	paginateSummaries,
-	requestUrl as decodeRequestUrl,
 	traceCursorArgs,
 } from "./httpListPolicy.js"
-import {
-	attributeContainsFiltersFromEntries,
-	attributeFiltersFromEntries,
-} from "./queryFilters.js"
 import { escapeMarkup } from "./markup.js"
 import {
 	INTERNAL,
@@ -38,6 +34,10 @@ import {
 	encodeProtobufLogsSuccess,
 	encodeProtobufTraceSuccess,
 } from "./otlpProtobuf.js"
+import {
+	attributeContainsFiltersFromEntries,
+	attributeFiltersFromEntries,
+} from "./queryFilters.js"
 import {
 	MOTEL_SERVICE_ID,
 	MOTEL_VERSION,
