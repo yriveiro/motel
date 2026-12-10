@@ -20,27 +20,34 @@
  */
 
 import * as BunWorker from "@effect/platform-bun/BunWorker"
-import { Context, Duration, Effect, Exit, Layer, Scope } from "effect"
+import { Context, Effect, Layer, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { setIngestReadiness } from "./ingestReadiness.js"
 import { IngestRpcs } from "./ingestRpc.ts"
-import { isTransportFailure } from "./rpcClientLifetime.js"
+import {
+	type CachedClient,
+	isTransportFailure,
+	makeClientCache,
+} from "./rpcClientLifetime.js"
+
+type IngestClient = RpcClient.FromGroup<
+	typeof IngestRpcs,
+	RpcClientError | WorkerError
+>
 
 // RpcClient.make always surfaces RpcClientError in addition to the
 // group's declared errors (transport failures, worker crashes, etc.),
 // so the service shape has to mirror that. Without the explicit error
 // type param, TS treats the declared and observed client types as
 // unrelated structural mismatches.
-export class AsyncIngest extends Context.Service<
-	AsyncIngest,
-	RpcClient.FromGroup<typeof IngestRpcs, RpcClientError | WorkerError>
->()("@motel/AsyncIngest") {}
+export class AsyncIngest extends Context.Service<AsyncIngest, IngestClient>()(
+	"@motel/AsyncIngest",
+) {}
 
 // Protocol: RpcClient.layerProtocolWorker manages a worker pool and
-// sends structured-clone messages. `size: 1` matches
-// SQLite's single-writer constraint.
+// sends structured-clone messages.
 const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
 	Layer.provide(
 		BunWorker.layer(
@@ -52,45 +59,38 @@ const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
 export const AsyncIngestLive = Layer.effect(
 	AsyncIngest,
 	Effect.gen(function* () {
-		const scope = yield* Scope.Scope
 		yield* Effect.sync(() => setIngestReadiness("starting"))
-		// Keep daemon startup cheap: creating the RPC client here would eagerly
-		// spawn the worker and make /api/health wait on the worker's SQLite
-		// bootstrap. Cache a lazy initializer instead so the worker only starts
-		// on the first ingest request, but is still shared thereafter.
-		const [getClient, invalidateClient] = yield* Effect.cachedInvalidateWithTTL(
+		const { get: getClient, recycle: recycleClient } = yield* makeClientCache<
+			IngestClient,
+			RpcClientError | WorkerError,
+			never
+		>((clientScope) =>
 			Effect.gen(function* () {
-				const clientScope = yield* Scope.fork(scope, "sequential")
 				const protocolContext = yield* Layer.buildWithScope(
 					WorkerProtocol,
 					clientScope,
 				)
-				const client = yield* RpcClient.make(IngestRpcs).pipe(
+				return yield* RpcClient.make(IngestRpcs).pipe(
 					Effect.provide(protocolContext),
 					Effect.provideService(Scope.Scope, clientScope),
 				)
-				return { client, clientScope }
 			}),
-			Duration.infinity,
 		)
 		const markReady = Effect.sync(() => setIngestReadiness("ready"))
 		const markFailed = Effect.sync(() => setIngestReadiness("failed"))
-		const recycleClient = (clientScope: Parameters<typeof Scope.close>[0]) =>
-			Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient)
-		const failClient = (clientScope: Parameters<typeof Scope.close>[0]) =>
-			Effect.andThen(markFailed, recycleClient(clientScope))
+		const failClient = (entry: CachedClient<IngestClient>) =>
+			Effect.andThen(markFailed, recycleClient(entry))
 		// Start the sole writer/maintenance worker immediately, but do not make
-		// HTTP health wait for SQLite bootstrap. The ping proves the writer can
-		// take the SQLite write lock; its result is cached for /api/health.
+		// HTTP health wait for SQLite bootstrap.
 		yield* Effect.forkScoped(
 			getClient.pipe(
-				Effect.flatMap(({ client, clientScope }) =>
-					client
+				Effect.flatMap((entry) =>
+					entry.client
 						.ping(undefined)
-						.pipe(Effect.onError(() => failClient(clientScope))),
+						.pipe(Effect.tapError(() => failClient(entry))),
 				),
 				Effect.tap(() => markReady),
-				Effect.onError(() => markFailed),
+				Effect.tapError(() => markFailed),
 				Effect.ignore({
 					log: "Unhandled",
 					message: "motel.AsyncIngest.prewarm",
@@ -99,25 +99,25 @@ export const AsyncIngestLive = Layer.effect(
 		)
 		return {
 			ingestTraces: (input, options) =>
-				Effect.flatMap(getClient, ({ client, clientScope }) =>
-					client.ingestTraces(input, options).pipe(
+				Effect.flatMap(getClient, (entry) =>
+					entry.client.ingestTraces(input, options).pipe(
 						Effect.tap(() => markReady),
 						Effect.tapError((error) =>
-							isTransportFailure(error) ? failClient(clientScope) : markFailed,
+							isTransportFailure(error) ? failClient(entry) : markFailed,
 						),
 					),
 				),
 			ingestLogs: (input, options) =>
-				Effect.flatMap(getClient, ({ client, clientScope }) =>
-					client.ingestLogs(input, options).pipe(
+				Effect.flatMap(getClient, (entry) =>
+					entry.client.ingestLogs(input, options).pipe(
 						Effect.tap(() => markReady),
 						Effect.tapError((error) =>
-							isTransportFailure(error) ? failClient(clientScope) : markFailed,
+							isTransportFailure(error) ? failClient(entry) : markFailed,
 						),
 					),
 				),
 			ping: (input, options) =>
-				Effect.flatMap(getClient, ({ client }) => client.ping(input, options)),
+				Effect.flatMap(getClient, (entry) => entry.client.ping(input, options)),
 		}
 	}),
 )
