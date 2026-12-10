@@ -512,6 +512,7 @@ const ServerLayer = McpServer.toolkit(MotelToolkit).pipe(
 				McpProtocol.v2025_03_26,
 				McpProtocol.v2024_11_05,
 			],
+			onStdinEnd: "interrupt",
 		}),
 	),
 	Layer.provide(BunStdio.layer),

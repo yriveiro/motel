@@ -39,7 +39,7 @@ const readResponses = (proc: Bun.Subprocess<"pipe", "pipe", "ignore">) => {
 	return {
 		messages,
 		stop: async () => {
-			proc.kill()
+			if (proc.exitCode === null) proc.kill()
 			await proc.exited
 			await pump
 			reader.releaseLock()
@@ -127,4 +127,31 @@ describe("mcp stdio server", () => {
 			await stop()
 		}
 	}, 15_000)
+
+	test("exits when the client closes stdin", async () => {
+		const { proc, send } = startServer()
+		const { messages, stop } = readResponses(proc)
+		try {
+			send({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "initialize",
+				params: {
+					protocolVersion: "2025-06-18",
+					capabilities: {},
+					clientInfo: { name: "motel-test", version: "0" },
+				},
+			})
+			await waitFor(messages, 1)
+			send({ jsonrpc: "2.0", method: "notifications/initialized" })
+			proc.stdin.end()
+			const result = await Promise.race([
+				proc.exited.then((code) => code),
+				Bun.sleep(2_000).then(() => "timeout" as const),
+			])
+			expect(result).not.toBe("timeout")
+		} finally {
+			await stop()
+		}
+	}, 10_000)
 })
