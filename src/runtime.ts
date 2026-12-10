@@ -1,35 +1,39 @@
-import * as NodeSdk from "@effect/opentelemetry/NodeSdk"
-import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http"
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
-import { SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs"
-import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace"
+import { BunHttpClient } from "@effect/platform-bun"
 import { Layer, ManagedRuntime } from "effect"
+import { OtlpLogger, OtlpSerialization, OtlpTracer } from "effect/observability"
 import { config } from "./config.js"
 import {
 	TelemetryStoreLive,
 	TelemetryStoreReadonlyLive,
 } from "./services/TelemetryStore.js"
 
-const telemetryLayer = NodeSdk.layer(() => ({
-	spanProcessor: new SimpleSpanProcessor({
-		exporter: new OTLPTraceExporter({
-			url: config.otel.exporterUrl,
-		}),
-	}),
-	logRecordProcessor: new SimpleLogRecordProcessor({
-		exporter: new OTLPLogExporter({
-			url: config.otel.logsExporterUrl,
-		}),
-	}),
-	loggerMergeWithExisting: false,
-	resource: {
-		serviceName: config.otel.serviceName,
-		attributes: {
-			"deployment.environment.name": "local",
-			"service.instance.id": "motel.local",
-		},
+const telemetryResource = {
+	serviceName: config.otel.serviceName,
+	attributes: {
+		"deployment.environment.name": "local",
+		"service.instance.id": "motel.local",
 	},
-}))
+}
+
+// `Otlp.layerJson` posts all three signals under one base URL and always
+// exports metrics. Use the per-signal layers so the separate
+// `MOTEL_OTEL_EXPORTER_URL` and `MOTEL_OTEL_LOGS_EXPORTER_URL` overrides keep
+// working, and so motel does not post metrics it never ingested.
+const telemetryLayer = Layer.mergeAll(
+	OtlpTracer.layer({
+		url: config.otel.exporterUrl,
+		resource: telemetryResource,
+	}),
+	OtlpLogger.layer({
+		url: config.otel.logsExporterUrl,
+		resource: telemetryResource,
+		mergeWithExisting: false,
+	}),
+).pipe(
+	Layer.provide(
+		Layer.mergeAll(OtlpSerialization.layerJson, BunHttpClient.layerOptions({})),
+	),
+)
 
 // TUI-side runtime is readonly — a daemon/worker writer owns the DB
 // lock while ingests are in flight, and trying to grab the write lock

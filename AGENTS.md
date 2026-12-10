@@ -100,7 +100,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `src/ui/useKeyboardNav.ts` centralises the keyboard handlers and
   cross-pane navigation state transitions.
 - `src/cli.ts` exposes trace and log queries through a small local CLI wrapper.
-- `src/runtime.ts` wires the Effect beta runtime and OTEL trace + log exporters.
+- `src/runtime.ts` wires the Effect runtime and the `effect/observability` OTLP trace and log exporters (JSON over Bun's HTTP client).
 - `src/localServer.ts` starts the local Bun OTLP/query server.
 - `src/httpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
 - `src/httpListPolicy.ts` owns pure HTTP list/search parameter decoding, bounds, cursors, and pagination metadata shaping.
