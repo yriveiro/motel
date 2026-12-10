@@ -5,20 +5,12 @@ import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { QueryRpcs } from "./queryRpc.js"
 import { isTransportFailure } from "./rpcClientLifetime.js"
-import {
-	type TelemetryStoreReader,
-	TelemetryStoreReadonly,
-} from "./TelemetryStore.js"
+import { TelemetryStoreReadonly } from "./TelemetryStore.js"
 
-type QueryMethod = keyof TelemetryStoreReader
 type QueryClient = RpcClient.FromGroup<
 	typeof QueryRpcs,
 	RpcClientError | WorkerError
 >
-type QueryClientEntry = {
-	readonly client: QueryClient
-	readonly clientScope: Scope.Closeable
-}
 
 const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
 	Layer.provide(
@@ -27,32 +19,6 @@ const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
 		),
 	),
 )
-
-const query = <A>(
-	getClient: Effect.Effect<QueryClientEntry, unknown>,
-	invalidateClient: Effect.Effect<void>,
-	method: QueryMethod,
-	args: readonly unknown[] = [],
-) =>
-	Effect.flatMap(getClient, ({ client, clientScope }) =>
-		client
-			.query({ method, args })
-			.pipe(
-				Effect.tapError((error) =>
-					isTransportFailure(error)
-						? Effect.andThen(
-								Scope.close(clientScope, Exit.void),
-								invalidateClient,
-							)
-						: Effect.void,
-				),
-			),
-	).pipe(
-		Effect.map((result) => result as A),
-		Effect.mapError((error) =>
-			error instanceof Error ? error : new Error(String(error)),
-		),
-	)
 
 export const TelemetryQueryLive = Layer.effect(
 	TelemetryStoreReadonly,
@@ -73,29 +39,48 @@ export const TelemetryQueryLive = Layer.effect(
 			}),
 			Duration.infinity,
 		)
-		const run = <A>(method: QueryMethod, args: readonly unknown[] = []) =>
-			query<A>(getClient, invalidateClient, method, args)
+		const run = <A, E>(call: (client: QueryClient) => Effect.Effect<A, E>) =>
+			Effect.flatMap(getClient, ({ client, clientScope }) =>
+				call(client).pipe(
+					Effect.tapError((error) =>
+						isTransportFailure(error)
+							? Effect.andThen(
+									Scope.close(clientScope, Exit.void),
+									invalidateClient,
+								)
+							: Effect.void,
+					),
+				),
+			).pipe(
+				Effect.mapError((error) =>
+					error instanceof Error ? error : new Error(String(error)),
+				),
+			)
 		return TelemetryStoreReadonly.of({
-			listServices: run("listServices"),
+			listServices: run((client) => client.listServices()),
 			listRecentTraces: (serviceName, options) =>
-				run("listRecentTraces", [serviceName, options]),
+				run((client) => client.listRecentTraces({ serviceName, options })),
 			listTraceSummaries: (serviceName, options) =>
-				run("listTraceSummaries", [serviceName, options]),
-			searchTraces: (input) => run("searchTraces", [input]),
-			searchTraceSummaries: (input) => run("searchTraceSummaries", [input]),
-			traceStats: (input) => run("traceStats", [input]),
-			getTrace: (traceId) => run("getTrace", [traceId]),
-			getSpan: (spanId) => run("getSpan", [spanId]),
-			listTraceSpans: (traceId) => run("listTraceSpans", [traceId]),
-			searchSpans: (input) => run("searchSpans", [input]),
-			searchLogs: (input) => run("searchLogs", [input]),
-			logStats: (input) => run("logStats", [input]),
-			listFacets: (input) => run("listFacets", [input]),
-			listRecentLogs: (serviceName) => run("listRecentLogs", [serviceName]),
-			listTraceLogs: (traceId) => run("listTraceLogs", [traceId]),
-			searchAiCalls: (input) => run("searchAiCalls", [input]),
-			getAiCall: (spanId) => run("getAiCall", [spanId]),
-			aiCallStats: (input) => run("aiCallStats", [input]),
+				run((client) => client.listTraceSummaries({ serviceName, options })),
+			searchTraces: (input) => run((client) => client.searchTraces(input)),
+			searchTraceSummaries: (input) =>
+				run((client) => client.searchTraceSummaries(input)),
+			traceStats: (input) => run((client) => client.traceStats(input)),
+			getTrace: (traceId) => run((client) => client.getTrace(traceId)),
+			getSpan: (spanId) => run((client) => client.getSpan(spanId)),
+			listTraceSpans: (traceId) =>
+				run((client) => client.listTraceSpans(traceId)),
+			searchSpans: (input) => run((client) => client.searchSpans(input)),
+			searchLogs: (input) => run((client) => client.searchLogs(input)),
+			logStats: (input) => run((client) => client.logStats(input)),
+			listFacets: (input) => run((client) => client.listFacets(input)),
+			listRecentLogs: (serviceName) =>
+				run((client) => client.listRecentLogs(serviceName)),
+			listTraceLogs: (traceId) =>
+				run((client) => client.listTraceLogs(traceId)),
+			searchAiCalls: (input) => run((client) => client.searchAiCalls(input)),
+			getAiCall: (spanId) => run((client) => client.getAiCall(spanId)),
+			aiCallStats: (input) => run((client) => client.aiCallStats(input)),
 		})
 	}),
 )

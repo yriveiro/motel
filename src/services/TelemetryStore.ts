@@ -81,7 +81,14 @@ interface LogRow {
 	readonly resource_json: string
 }
 
-interface LogSearch {
+export interface TraceListOptions {
+	readonly lookbackMinutes?: number
+	readonly limit?: number
+	readonly cursorStartedAtMs?: number
+	readonly cursorTraceId?: string
+}
+
+export interface LogSearch {
 	readonly serviceName?: string | null
 	readonly severity?: string | null
 	readonly traceId?: string | null
@@ -95,7 +102,7 @@ interface LogSearch {
 	readonly attributeContainsFilters?: Readonly<Record<string, string>>
 }
 
-interface TraceSearch {
+export interface TraceSearch {
 	readonly serviceName?: string | null
 	readonly operation?: string | null
 	readonly status?: "ok" | "error" | null
@@ -114,7 +121,7 @@ interface TraceSearch {
 	readonly cursorTraceId?: string
 }
 
-interface SpanSearch {
+export interface SpanSearch {
 	readonly serviceName?: string | null
 	readonly traceId?: string | null
 	readonly operation?: string | null
@@ -126,13 +133,13 @@ interface SpanSearch {
 	readonly attributeContainsFilters?: Readonly<Record<string, string>>
 }
 
-interface TraceStatsSearch extends TraceSearch {
+export interface TraceStatsSearch extends TraceSearch {
 	readonly groupBy: string
 	readonly agg: "count" | "avg_duration" | "p95_duration" | "error_rate"
 	readonly limit?: number
 }
 
-interface LogStatsSearch extends LogSearch {
+export interface LogStatsSearch extends LogSearch {
 	readonly groupBy: string
 	readonly agg: "count"
 	readonly lookbackMinutes?: number
@@ -141,7 +148,7 @@ interface LogStatsSearch extends LogSearch {
 
 // FacetItem and StatsItem imported from domain.ts
 
-interface FacetSearch {
+export interface FacetSearch {
 	readonly type: "traces" | "logs"
 	readonly field: string
 	readonly serviceName?: string | null
@@ -150,7 +157,7 @@ interface FacetSearch {
 	readonly limit?: number
 }
 
-interface AiCallSearch {
+export interface AiCallSearch {
 	readonly service?: string | null
 	readonly traceId?: string | null
 	readonly sessionId?: string | null
@@ -165,7 +172,7 @@ interface AiCallSearch {
 	readonly limit?: number
 }
 
-interface AiCallStatsSearch {
+export interface AiCallStatsSearch {
 	readonly groupBy: "provider" | "model" | "functionId" | "sessionId" | "status"
 	readonly agg:
 		| "count"
@@ -567,21 +574,11 @@ export interface TelemetryStoreReader {
 	readonly listServices: Effect.Effect<readonly string[], Error>
 	readonly listRecentTraces: (
 		serviceName: string | null,
-		options?: {
-			readonly lookbackMinutes?: number
-			readonly limit?: number
-			readonly cursorStartedAtMs?: number
-			readonly cursorTraceId?: string
-		},
+		options?: TraceListOptions,
 	) => Effect.Effect<readonly TraceItem[], Error>
 	readonly listTraceSummaries: (
 		serviceName: string | null,
-		options?: {
-			readonly lookbackMinutes?: number
-			readonly limit?: number
-			readonly cursorStartedAtMs?: number
-			readonly cursorTraceId?: string
-		},
+		options?: TraceListOptions,
 	) => Effect.Effect<readonly TraceSummaryItem[], Error>
 	readonly searchTraces: (
 		input: TraceSearch,

@@ -764,6 +764,74 @@ describe("motel telemetry store", () => {
 		expect(exitCode, stderr).toBe(0)
 	})
 
+	it("round-trips the typed query RPCs through the worker", async () => {
+		const workerDbPath = join(tempDir, "query-worker-typed-rpcs.sqlite")
+		const script = `
+			const { Effect, ManagedRuntime } = await import("effect")
+			const { storeRuntime } = await import("./src/runtime.ts")
+			const { TelemetryStore, TelemetryStoreReadonly } = await import("./src/services/TelemetryStore.ts")
+			const nowMs = Date.now()
+			const nanos = (ms) => String(BigInt(ms) * 1_000_000n)
+			await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.ingestTraces({
+				resourceSpans: [{
+					resource: { attributes: [{ key: "service.name", value: { stringValue: "typed-query" } }] },
+					scopeSpans: [{ spans: [
+						{ traceId: "typed-trace", spanId: "root", name: "root", startTimeUnixNano: nanos(nowMs - 10), endTimeUnixNano: nanos(nowMs) },
+						{ traceId: "typed-trace", spanId: "child", parentSpanId: "root", name: "child", startTimeUnixNano: nanos(nowMs - 5), endTimeUnixNano: nanos(nowMs) },
+					] }],
+				}],
+			})))
+			await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.ingestLogs({
+				resourceLogs: [{
+					resource: { attributes: [{ key: "service.name", value: { stringValue: "typed-query" } }] },
+					scopeLogs: [{ logRecords: [
+						{ timeUnixNano: nanos(nowMs), severityText: "INFO", body: { stringValue: "typed log" }, traceId: "typed-trace", spanId: "root" },
+					] }],
+				}],
+			})))
+			await storeRuntime.dispose()
+			const { TelemetryQueryLive } = await import("./src/services/TelemetryQuery.ts")
+			const queryRuntime = ManagedRuntime.make(TelemetryQueryLive)
+			const run = (write) => queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, write))
+			try {
+				const services = await run((store) => store.listServices)
+				if (!services.includes("typed-query")) throw new Error("Expected typed-query service")
+				const summaries = await run((store) => store.listTraceSummaries("typed-query", { limit: 10 }))
+				if (summaries.length !== 1 || summaries[0].traceId !== "typed-trace") throw new Error("Bad summaries")
+				const traces = await run((store) => store.listRecentTraces("typed-query", { limit: 10 }))
+				if (traces.length !== 1 || traces[0].spans.length !== 2) throw new Error("Bad traces")
+				if (!(traces[0].startedAt instanceof Date)) throw new Error("startedAt lost its Date")
+				const trace = await run((store) => store.getTrace("typed-trace"))
+				if (trace?.spans.length !== 2) throw new Error("Bad trace detail")
+				const spans = await run((store) => store.listTraceSpans("typed-trace"))
+				if (spans.length !== 2) throw new Error("Bad spans")
+				const searched = await run((store) => store.searchSpans({ serviceName: "typed-query", limit: 10 }))
+				if (searched.length !== 2) throw new Error("Bad span search")
+				const logs = await run((store) => store.searchLogs({ serviceName: "typed-query", body: "typed", limit: 10 }))
+				if (logs.length !== 1 || logs[0].body !== "typed log") throw new Error("Bad log search")
+				if (!(logs[0].timestamp instanceof Date)) throw new Error("timestamp lost its Date")
+				const recentLogs = await run((store) => store.listRecentLogs("typed-query"))
+				if (recentLogs.length !== 1) throw new Error("Bad recent logs")
+				const facets = await run((store) => store.listFacets({ type: "logs", field: "service", limit: 10 }))
+				if (facets.length !== 1 || facets[0].value !== "typed-query") throw new Error("Bad facets")
+			} finally {
+				await queryRuntime.dispose()
+			}
+		`
+		const child = Bun.spawn({
+			cmd: [process.execPath, "-e", script],
+			cwd: process.cwd(),
+			env: { ...process.env, MOTEL_OTEL_DB_PATH: workerDbPath },
+			stdout: "ignore",
+			stderr: "pipe",
+		})
+		const [exitCode, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stderr).text(),
+		])
+		expect(exitCode, stderr).toBe(0)
+	})
+
 	it("uses the canonical earliest root when directly looking up a later root span", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
