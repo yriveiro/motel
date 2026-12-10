@@ -1,6 +1,7 @@
 import path from "node:path"
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
-import { Effect, FileSystem, Layer } from "effect"
+import { ByteSize, Effect, FileSystem, Layer } from "effect"
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpMiddleware from "effect/http/HttpMiddleware"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -888,5 +889,11 @@ export const ServerLive = HttpRouter.serve(
 				"/api/health": () => Response.json(healthPayload()),
 			},
 		}),
+	),
+	Layer.provide(
+		Layer.succeed(
+			HttpIncomingMessage.MaxBodySize,
+			ByteSize.mebibytes(config.otel.maxBodySizeMb),
+		),
 	),
 )
