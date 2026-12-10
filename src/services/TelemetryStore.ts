@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite"
 import { dirname } from "node:path"
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
 import { SqliteClient } from "@effect/sql-sqlite-bun"
@@ -668,30 +667,12 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		yield* fileSystem.makeDirectory(dirname(config.otel.databasePath), {
 			recursive: true,
 		})
-		const db = yield* Effect.acquireRelease(
-			Effect.sync(
-				() =>
-					new Database(config.otel.databasePath, {
-						create: !opts.readonly,
-						readonly: opts.readonly,
-					}),
-			),
-			(db) =>
-				Effect.sync(() => {
-					if (!opts.readonly) {
-						// `PRAGMA optimize` at close persists any stats SQLite gathered
-						// during the session, so the next process start gets an accurate
-						// query planner on the first query instead of a 3-second cold
-						// run. Cheap: it skips work unless stats have drifted.
-						try {
-							db.exec(`PRAGMA optimize;`)
-						} catch {
-							/* nothing */
-						}
-					}
-					db.close()
-				}),
-		)
+		const sqlClient = yield* SqliteClient.make({
+			filename: config.otel.databasePath,
+			readonly: opts.readonly,
+			disableWAL: true,
+			busyTimeout: Duration.seconds(15),
+		})
 		if (opts.readonly) {
 			// Readonly connections skip schema init entirely — the schema
 			// already exists (a writer created it) and any `CREATE TABLE IF
@@ -700,143 +681,114 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// `query_only = 1` logically blocks any DML the app might
 			// accidentally send; still bump cache + mmap since those are
 			// safe and keep queries fast.
-			db.exec(`
-				PRAGMA query_only = 1;
-				PRAGMA busy_timeout = 15000;
-				PRAGMA cache_size = -65536;
-				PRAGMA mmap_size = 268435456;
-			`)
+			yield* sqlClient.unsafe("PRAGMA query_only = 1")
+			yield* sqlClient.unsafe("PRAGMA busy_timeout = 15000")
+			yield* sqlClient.unsafe("PRAGMA cache_size = -65536")
+			yield* sqlClient.unsafe("PRAGMA mmap_size = 268435456")
 		} else {
-			db.exec(`
-				-- Bump cache above the 2MB default. 64MB fits most hot index pages
-				-- (trace_summaries, spans, span_attributes indexes) in RAM even on
-				-- multi-GB databases, cutting cold-read latency meaningfully on
-				-- picker / search queries that sweep the index.
-				PRAGMA cache_size = -65536;
-				-- Let SQLite memory-map the first 256MB of the file. This is a
-				-- cheap way to avoid read() syscalls on hot pages and lets the OS
-				-- page cache serve index lookups directly. Safe on macOS and Linux;
-				-- SQLite silently caps at actual file size for smaller DBs.
-				PRAGMA mmap_size = 268435456;
-			`)
+			yield* sqlClient.unsafe("PRAGMA cache_size = -65536")
+			yield* sqlClient.unsafe("PRAGMA mmap_size = 268435456")
 			// auto_vacuum is a header-level setting: it only takes effect on
 			// an empty DB, or on the next VACUUM after a change. Setting it
 			// here, BEFORE the first CREATE TABLE, is the only path that
 			// makes incremental_vacuum work without a full VACUUM. For
 			// existing DBs that predate this setting keep their current mode;
 			// Motel never performs a surprise full-file VACUUM at startup.
-			try {
-				db.exec(`PRAGMA auto_vacuum = INCREMENTAL;`)
-			} catch {
-				/* ignore */
-			}
-			try {
-				db.exec(`
-					PRAGMA journal_mode = WAL;
-					PRAGMA synchronous = NORMAL;
-					PRAGMA temp_store = MEMORY;
-					-- WAL checkpoint automatically when it grows past ~16MB. Without
-					-- this the WAL happily runs into the hundreds of MB and queries
-					-- start paying the cost of walking the WAL on every read.
-					PRAGMA wal_autocheckpoint = 4000;
-					-- Hard floor for the WAL file. Auto-checkpoint controls *when*
-					-- pages move out of the WAL; size_limit controls how much the
-					-- WAL file is allowed to grow on disk. 128MB is generous enough
-					-- to absorb a long write burst without blocking on truncation,
-					-- tight enough that a wedged retention loop can't hide a 20GB
-					-- WAL the way a default no-limit configuration can.
-					PRAGMA journal_size_limit = 134217728;
-
-					CREATE TABLE IF NOT EXISTS spans (
-						trace_id TEXT NOT NULL,
-						span_id TEXT NOT NULL,
-						parent_span_id TEXT,
-						service_name TEXT NOT NULL,
-						scope_name TEXT,
-						operation_name TEXT NOT NULL,
-						kind TEXT,
-						start_time_ms INTEGER NOT NULL,
-						end_time_ms INTEGER NOT NULL,
-						duration_ms REAL NOT NULL,
-						status TEXT NOT NULL,
-						attributes_json TEXT NOT NULL,
-						resource_json TEXT NOT NULL,
-						events_json TEXT NOT NULL,
-						PRIMARY KEY (trace_id, span_id)
-					);
-
-					CREATE INDEX IF NOT EXISTS idx_spans_service_time ON spans(service_name, start_time_ms DESC);
-					CREATE INDEX IF NOT EXISTS idx_spans_trace_time ON spans(trace_id, start_time_ms ASC);
-					CREATE INDEX IF NOT EXISTS idx_spans_span_id ON spans(span_id);
-					CREATE INDEX IF NOT EXISTS idx_spans_status_time ON spans(status, start_time_ms DESC);
-
-					CREATE TABLE IF NOT EXISTS logs (
-						id INTEGER PRIMARY KEY AUTOINCREMENT,
-						trace_id TEXT,
-						span_id TEXT,
-						service_name TEXT NOT NULL,
-						scope_name TEXT,
-						severity_text TEXT NOT NULL,
-						timestamp_ms INTEGER NOT NULL,
-						body TEXT NOT NULL,
-						attributes_json TEXT NOT NULL,
-						resource_json TEXT NOT NULL
-					);
-
-					CREATE INDEX IF NOT EXISTS idx_logs_service_time ON logs(service_name, timestamp_ms DESC);
-					CREATE INDEX IF NOT EXISTS idx_logs_trace_time ON logs(trace_id, timestamp_ms DESC);
-					CREATE INDEX IF NOT EXISTS idx_logs_span_time ON logs(span_id, timestamp_ms DESC);
-					CREATE INDEX IF NOT EXISTS idx_logs_severity_time ON logs(severity_text, timestamp_ms DESC);
-					CREATE INDEX IF NOT EXISTS idx_logs_severity_nocase_time ON logs(severity_text COLLATE NOCASE, timestamp_ms DESC);
-
-					CREATE TABLE IF NOT EXISTS trace_summaries (
-						trace_id TEXT PRIMARY KEY,
-						service_name TEXT NOT NULL,
-						root_operation_name TEXT NOT NULL,
-						started_at_ms INTEGER NOT NULL,
-						ended_at_ms INTEGER NOT NULL,
-						active_span_count INTEGER NOT NULL DEFAULT 0,
-						duration_ms REAL NOT NULL,
-						span_count INTEGER NOT NULL,
-						error_count INTEGER NOT NULL
-					);
-
-					CREATE INDEX IF NOT EXISTS idx_trace_summaries_started_at ON trace_summaries(started_at_ms DESC, trace_id DESC);
-					CREATE INDEX IF NOT EXISTS idx_trace_summaries_service_started_at ON trace_summaries(service_name, started_at_ms DESC, trace_id DESC);
-					CREATE INDEX IF NOT EXISTS idx_trace_summaries_duration ON trace_summaries(duration_ms DESC);
-
-					CREATE TABLE IF NOT EXISTS span_attributes (
-						trace_id TEXT NOT NULL,
-						span_id TEXT NOT NULL,
-						key TEXT NOT NULL,
-						value TEXT NOT NULL,
-						PRIMARY KEY (trace_id, span_id, key)
-					);
-
-					CREATE INDEX IF NOT EXISTS idx_span_attributes_key_value ON span_attributes(key, value, trace_id, span_id);
-					CREATE INDEX IF NOT EXISTS idx_span_attributes_trace_span ON span_attributes(trace_id, span_id);
-
-					CREATE TABLE IF NOT EXISTS log_attributes (
-						log_id INTEGER NOT NULL,
-						key TEXT NOT NULL,
-						value TEXT NOT NULL,
-						PRIMARY KEY (log_id, key)
-					);
-
-					CREATE INDEX IF NOT EXISTS idx_log_attributes_key_value ON log_attributes(key, value, log_id);
-					CREATE INDEX IF NOT EXISTS idx_log_attributes_log_id ON log_attributes(log_id);
-
-					CREATE TABLE IF NOT EXISTS motel_maintenance (
-						key TEXT PRIMARY KEY,
-						value TEXT NOT NULL
-					);
-				`)
-			} catch (err) {
-				if (!isSqliteLockError(err)) throw err
-				console.warn(
-					`motel: writer bootstrap skipped during startup: ${(err as Error).message}`,
-				)
-			}
+			yield* sqlClient
+				.unsafe("PRAGMA auto_vacuum = INCREMENTAL")
+				.pipe(Effect.ignore)
+			const ddl = [
+				"PRAGMA journal_mode = WAL",
+				"PRAGMA synchronous = NORMAL",
+				"PRAGMA temp_store = MEMORY",
+				"PRAGMA wal_autocheckpoint = 4000",
+				"PRAGMA journal_size_limit = 134217728",
+				`CREATE TABLE IF NOT EXISTS spans (
+					trace_id TEXT NOT NULL,
+					span_id TEXT NOT NULL,
+					parent_span_id TEXT,
+					service_name TEXT NOT NULL,
+					scope_name TEXT,
+					operation_name TEXT NOT NULL,
+					kind TEXT,
+					start_time_ms INTEGER NOT NULL,
+					end_time_ms INTEGER NOT NULL,
+					duration_ms REAL NOT NULL,
+					status TEXT NOT NULL,
+					attributes_json TEXT NOT NULL,
+					resource_json TEXT NOT NULL,
+					events_json TEXT NOT NULL,
+					PRIMARY KEY (trace_id, span_id)
+				)`,
+				"CREATE INDEX IF NOT EXISTS idx_spans_service_time ON spans(service_name, start_time_ms DESC)",
+				"CREATE INDEX IF NOT EXISTS idx_spans_trace_time ON spans(trace_id, start_time_ms ASC)",
+				"CREATE INDEX IF NOT EXISTS idx_spans_span_id ON spans(span_id)",
+				"CREATE INDEX IF NOT EXISTS idx_spans_status_time ON spans(status, start_time_ms DESC)",
+				`CREATE TABLE IF NOT EXISTS logs (
+					id INTEGER PRIMARY KEY AUTOINCREMENT,
+					trace_id TEXT,
+					span_id TEXT,
+					service_name TEXT NOT NULL,
+					scope_name TEXT,
+					severity_text TEXT NOT NULL,
+					timestamp_ms INTEGER NOT NULL,
+					body TEXT NOT NULL,
+					attributes_json TEXT NOT NULL,
+					resource_json TEXT NOT NULL
+				)`,
+				"CREATE INDEX IF NOT EXISTS idx_logs_service_time ON logs(service_name, timestamp_ms DESC)",
+				"CREATE INDEX IF NOT EXISTS idx_logs_trace_time ON logs(trace_id, timestamp_ms DESC)",
+				"CREATE INDEX IF NOT EXISTS idx_logs_span_time ON logs(span_id, timestamp_ms DESC)",
+				"CREATE INDEX IF NOT EXISTS idx_logs_severity_time ON logs(severity_text, timestamp_ms DESC)",
+				"CREATE INDEX IF NOT EXISTS idx_logs_severity_nocase_time ON logs(severity_text COLLATE NOCASE, timestamp_ms DESC)",
+				`CREATE TABLE IF NOT EXISTS trace_summaries (
+					trace_id TEXT PRIMARY KEY,
+					service_name TEXT NOT NULL,
+					root_operation_name TEXT NOT NULL,
+					started_at_ms INTEGER NOT NULL,
+					ended_at_ms INTEGER NOT NULL,
+					active_span_count INTEGER NOT NULL DEFAULT 0,
+					duration_ms REAL NOT NULL,
+					span_count INTEGER NOT NULL,
+					error_count INTEGER NOT NULL
+				)`,
+				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_started_at ON trace_summaries(started_at_ms DESC, trace_id DESC)",
+				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_service_started_at ON trace_summaries(service_name, started_at_ms DESC, trace_id DESC)",
+				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_duration ON trace_summaries(duration_ms DESC)",
+				`CREATE TABLE IF NOT EXISTS span_attributes (
+					trace_id TEXT NOT NULL,
+					span_id TEXT NOT NULL,
+					key TEXT NOT NULL,
+					value TEXT NOT NULL,
+					PRIMARY KEY (trace_id, span_id, key)
+				)`,
+				"CREATE INDEX IF NOT EXISTS idx_span_attributes_key_value ON span_attributes(key, value, trace_id, span_id)",
+				"CREATE INDEX IF NOT EXISTS idx_span_attributes_trace_span ON span_attributes(trace_id, span_id)",
+				`CREATE TABLE IF NOT EXISTS log_attributes (
+					log_id INTEGER NOT NULL,
+					key TEXT NOT NULL,
+					value TEXT NOT NULL,
+					PRIMARY KEY (log_id, key)
+				)`,
+				"CREATE INDEX IF NOT EXISTS idx_log_attributes_key_value ON log_attributes(key, value, log_id)",
+				"CREATE INDEX IF NOT EXISTS idx_log_attributes_log_id ON log_attributes(log_id)",
+				`CREATE TABLE IF NOT EXISTS motel_maintenance (
+					key TEXT PRIMARY KEY,
+					value TEXT NOT NULL
+				)`,
+			]
+			yield* Effect.forEach(ddl, (statement) => sqlClient.unsafe(statement), {
+				discard: true,
+			}).pipe(
+				Effect.catch((err) => {
+					if (!isSqliteLockError(err)) return Effect.fail(err as Error)
+					return Effect.sync(() =>
+						console.warn(
+							`motel: writer bootstrap skipped during startup: ${(err as Error).message}`,
+						),
+					)
+				}),
+			)
 		}
 
 		// Tables detected at runtime. For writer connections these flags are
@@ -846,53 +798,44 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		let hasFts = true
 		let hasAttrFts = true
 		if (opts.readonly) {
-			try {
-				const row = db
-					.query(
-						`SELECT name FROM sqlite_master WHERE type='table' AND name='span_operation_fts'`,
-					)
-					.get()
-				hasFts = row !== null
-			} catch {
-				hasFts = false
-			}
-			try {
-				const row = db
-					.query(
-						`SELECT name FROM sqlite_master WHERE type='table' AND name='span_attr_fts'`,
-					)
-					.get()
-				const backfill = db
-					.query(
-						`SELECT value FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`,
-					)
-					.get() as { value: string } | null
-				hasAttrFts = row !== null && backfill?.value === "complete"
-			} catch {
-				hasAttrFts = false
-			}
+			hasFts = yield* sqlClient
+				.unsafe<{ name: string }>(
+					`SELECT name FROM sqlite_master WHERE type='table' AND name='span_operation_fts'`,
+				)
+				.pipe(
+					Effect.map((rows) => rows.length > 0),
+					Effect.catch(() => Effect.succeed(false)),
+				)
+			hasAttrFts = yield* Effect.gen(function* () {
+				const rows = yield* sqlClient.unsafe<{ name: string }>(
+					`SELECT name FROM sqlite_master WHERE type='table' AND name='span_attr_fts'`,
+				)
+				const backfill = (yield* sqlClient.unsafe<{ value: string }>(
+					`SELECT value FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`,
+				))[0]
+				return rows.length > 0 && backfill?.value === "complete"
+			}).pipe(Effect.catch(() => Effect.succeed(false)))
 		}
 
 		if (!opts.readonly) {
-			try {
-				db.exec(`
+			hasFts = yield* Effect.gen(function* () {
+				yield* sqlClient.unsafe(`
 				CREATE VIRTUAL TABLE IF NOT EXISTS span_operation_fts USING fts5(
 					trace_id UNINDEXED,
 					span_id UNINDEXED,
 					operation_name,
 					tokenize='unicode61'
-				);
-
+				)
+			`)
+				yield* sqlClient.unsafe(`
 				CREATE VIRTUAL TABLE IF NOT EXISTS log_body_fts USING fts5(
 					log_id UNINDEXED,
 					body,
 					tokenize='unicode61'
-				);
+				)
 			`)
-			} catch {
-				hasFts = false
-				// FTS is optional; queries will fall back to LIKE if unavailable.
-			}
+				return true
+			}).pipe(Effect.catch(() => Effect.succeed(false)))
 
 			// External-content FTS5 over the subset of span_attributes.value rows
 			// whose key is in AI_FTS_KEYS (LLM prompts, responses, tool calls,
@@ -906,40 +849,34 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// side table so the `WHEN` guard stays constant-cost (a subquery
 			// would run on every span_attributes insert — ~60/span).
 			if (hasFts) {
-				try {
+				hasAttrFts = yield* Effect.gen(function* () {
 					const keyList = AI_FTS_KEYS.map(
 						(k) => `'${k.replace(/'/g, "''")}'`,
 					).join(", ")
-					db.exec(`
+					yield* sqlClient.unsafe(`
 					CREATE VIRTUAL TABLE IF NOT EXISTS span_attr_fts USING fts5(
 						value,
 						content='span_attributes',
 						content_rowid='rowid',
 						tokenize='unicode61 remove_diacritics 2'
-					);
-
-					-- Mirror inserts into FTS when the key carries LLM content.
-					-- NOTE: triggers MUST use fully-qualified name (new.rowid,
-					-- new.value) and emit rowid so external-content FTS can
-					-- fetch the value back via span_attributes.rowid.
+					)
+				`)
+					yield* sqlClient.unsafe(`
 					CREATE TRIGGER IF NOT EXISTS span_attr_fts_ai AFTER INSERT ON span_attributes
 					WHEN new.key IN (${keyList})
 					BEGIN
 						INSERT INTO span_attr_fts(rowid, value) VALUES (new.rowid, new.value);
-					END;
-
-					-- Delete with the same guard so retention & re-ingest stay
-					-- in sync. External-content 'delete' command needs the
-					-- original value to remove from the inverted index.
+					END
+				`)
+					yield* sqlClient.unsafe(`
 					CREATE TRIGGER IF NOT EXISTS span_attr_fts_ad AFTER DELETE ON span_attributes
 					WHEN old.key IN (${keyList})
 					BEGIN
 						INSERT INTO span_attr_fts(span_attr_fts, rowid, value)
 						VALUES ('delete', old.rowid, old.value);
-					END;
-
-					-- Handle in-place updates (rare; re-ingest usually goes
-					-- DELETE then INSERT but belt-and-braces).
+					END
+				`)
+					yield* sqlClient.unsafe(`
 					CREATE TRIGGER IF NOT EXISTS span_attr_fts_au AFTER UPDATE ON span_attributes
 					WHEN old.key IN (${keyList}) OR new.key IN (${keyList})
 					BEGIN
@@ -948,20 +885,17 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						INSERT INTO span_attr_fts(rowid, value)
 						SELECT new.rowid, new.value
 						WHERE new.key IN (${keyList});
-					END;
+					END
 				`)
-				} catch {
-					hasAttrFts = false
-				}
+					return true
+				}).pipe(Effect.catch(() => Effect.succeed(false)))
 			}
 
-			try {
-				db.exec(
+			yield* sqlClient
+				.unsafe(
 					`ALTER TABLE trace_summaries ADD COLUMN active_span_count INTEGER NOT NULL DEFAULT 0`,
 				)
-			} catch {
-				// Existing databases may already have the column.
-			}
+				.pipe(Effect.ignore)
 
 			// Prime the query planner. `PRAGMA optimize` is SQLite's modern,
 			// lightweight stats refresh: it only re-ANALYZEs indexes whose row
@@ -970,25 +904,44 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// bounded time even on large databases. Without this, queries like
 			// the attribute picker facet run with guessed row estimates and
 			// pay 3-4s on cold open instead of 400ms.
-			try {
-				db.exec(`PRAGMA analysis_limit = 1000; PRAGMA optimize;`)
-			} catch {
-				// ANALYZE / optimize failures are never fatal — queries still work,
-				// they just run with default row estimates.
-			}
+			yield* sqlClient
+				.unsafe("PRAGMA analysis_limit = 1000")
+				.pipe(Effect.ignore)
+			yield* sqlClient.unsafe("PRAGMA optimize").pipe(Effect.ignore)
 			// Longer busy timeout: the ingest worker holds the write lock for up
 			// to a few seconds during big OTLP batches, and the daemon's retention
 			// passes can do the same. Apply this AFTER startup maintenance so
 			// lock-conflicted bootstrap steps fail fast instead of stalling health
 			// for the full 15s timeout.
-			try {
-				db.exec(`PRAGMA busy_timeout = 15000;`)
-			} catch {
-				/* ignore */
-			}
+			yield* sqlClient.unsafe("PRAGMA busy_timeout = 15000").pipe(Effect.ignore)
 		} // end: if (!opts.readonly) writer init
 
-		const insertSpan = db.query(`
+		if (!opts.readonly) {
+			yield* Effect.addFinalizer(() =>
+				sqlClient.unsafe("PRAGMA optimize").pipe(Effect.ignore),
+			)
+		}
+
+		const queryRows = <Row extends object>(
+			sqlText: string,
+			params: ReadonlyArray<unknown> = [],
+		) => sqlClient.unsafe<Row>(sqlText, params)
+
+		const execute = (sqlText: string, params: ReadonlyArray<unknown> = []) =>
+			sqlClient.unsafe<Record<string, unknown>>(sqlText, params)
+
+		const scalarNumber = (sqlText: string, key: string) =>
+			Effect.map(
+				sqlClient.unsafe<Record<string, number>>(sqlText),
+				(rows) => rows[0]?.[key] ?? 0,
+			)
+
+		const changes = () => scalarNumber("SELECT changes() AS changes", "changes")
+
+		const lastInsertRowid = () =>
+			scalarNumber("SELECT last_insert_rowid() AS id", "id")
+
+		const insertSpanSql = `
 			INSERT INTO spans (
 				trace_id, span_id, parent_span_id, service_name, scope_name, operation_name, kind,
 				start_time_ms, end_time_ms, duration_ms, status, attributes_json, resource_json, events_json
@@ -1006,15 +959,15 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				attributes_json = excluded.attributes_json,
 				resource_json = excluded.resource_json,
 				events_json = excluded.events_json
-		`)
+		`
 
-		const insertLog = db.query(`
+		const insertLogSql = `
 			INSERT INTO logs (
 				trace_id, span_id, service_name, scope_name, severity_text, timestamp_ms, body, attributes_json, resource_json
 			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`)
+		`
 
-		const upsertTraceSummary = db.query(`
+		const upsertTraceSummarySql = `
 			INSERT OR REPLACE INTO trace_summaries (
 				trace_id, service_name, root_operation_name, started_at_ms, ended_at_ms, active_span_count, duration_ms, span_count, error_count
 			)
@@ -1024,179 +977,98 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				WHERE trace_id = ?
 				GROUP BY trace_id
 			)
-		`)
+		`
 
-		const reconcileTraceSummaries = Effect.sync(() => {
-			const marker = db
-				.query(
-					`SELECT value FROM motel_maintenance WHERE key = 'trace_summary_cursor'`,
-				)
-				.get() as { value: string } | null
+		const reconcileTraceSummaries = Effect.gen(function* () {
+			const marker = (yield* queryRows<{ value: string }>(
+				`SELECT value FROM motel_maintenance WHERE key = 'trace_summary_cursor'`,
+			))[0]
 			const cursor = Number(marker?.value ?? 0)
-			const rows = db
-				.query(
-					`SELECT rowid, trace_id FROM spans WHERE rowid > ? ORDER BY rowid ASC LIMIT ?`,
-				)
-				.all(cursor, config.otel.retentionTraceBatch) as Array<{
-				rowid: number
-				trace_id: string
-			}>
+			const rows = yield* queryRows<{ rowid: number; trace_id: string }>(
+				`SELECT rowid, trace_id FROM spans WHERE rowid > ? ORDER BY rowid ASC LIMIT ?`,
+				[cursor, config.otel.retentionTraceBatch],
+			)
 			if (rows.length === 0) {
-				db.query(
+				yield* execute(
 					`INSERT OR REPLACE INTO motel_maintenance(key, value) VALUES ('trace_summary_cursor', '0')`,
-				).run()
+				)
 				return
 			}
-			const transaction = db.transaction(() => {
-				for (const traceId of new Set(rows.map((row) => row.trace_id)))
-					upsertTraceSummary.run(traceId)
-				db.query(
-					`INSERT OR REPLACE INTO motel_maintenance(key, value) VALUES ('trace_summary_cursor', ?)`,
-				).run(String(rows.at(-1)!.rowid))
-			})
-			transaction()
+			yield* sqlClient.withTransaction(
+				Effect.gen(function* () {
+					for (const traceId of new Set(rows.map((row) => row.trace_id))) {
+						yield* execute(upsertTraceSummarySql, [traceId])
+					}
+					yield* execute(
+						`INSERT OR REPLACE INTO motel_maintenance(key, value) VALUES ('trace_summary_cursor', ?)`,
+						[String(rows.at(-1)!.rowid)],
+					)
+				}),
+			)
 		})
 
-		const deleteSpanAttributes = db.query(
-			`DELETE FROM span_attributes WHERE trace_id = ? AND span_id = ?`,
-		)
-		const insertSpanAttribute = db.query(
-			`INSERT INTO span_attributes (trace_id, span_id, key, value) VALUES (?, ?, ?, ?)`,
-		)
-		const spanAttributeInsertManyByCount = new Map<
-			number,
-			ReturnType<Database["query"]>
-		>()
+		const deleteSpanAttributesFor = (traceId: string, spanId: string) =>
+			execute(
+				`DELETE FROM span_attributes WHERE trace_id = ? AND span_id = ?`,
+				[traceId, spanId],
+			)
+
 		const insertSpanAttributesMany = (
 			traceId: string,
 			spanId: string,
 			attributes: Readonly<Record<string, string>>,
-		) => {
-			const entries = Object.entries(attributes)
-			if (entries.length === 0) return
-			if (entries.length === 1) {
-				const [key, value] = entries[0]!
-				insertSpanAttribute.run(traceId, spanId, key, value)
-				return
-			}
-			let query = spanAttributeInsertManyByCount.get(entries.length)
-			if (!query) {
-				query = db.query(
+		) =>
+			Effect.gen(function* () {
+				const entries = Object.entries(attributes)
+				if (entries.length === 0) return
+				yield* execute(
 					`INSERT INTO span_attributes (trace_id, span_id, key, value) VALUES ${entries.map(() => "(?, ?, ?, ?)").join(", ")}`,
+					entries.flatMap(([key, value]) => [traceId, spanId, key, value]),
 				)
-				spanAttributeInsertManyByCount.set(entries.length, query)
-			}
-			query.run(
-				...entries.flatMap(([key, value]) => [traceId, spanId, key, value]),
-			)
-		}
-		const deleteSpanOperationSearch = db.query(
-			`DELETE FROM span_operation_fts WHERE trace_id = ? AND span_id = ?`,
-		)
-		const insertSpanOperationSearch = db.query(
-			`INSERT INTO span_operation_fts (trace_id, span_id, operation_name) VALUES (?, ?, ?)`,
-		)
-		const deleteSpanOperationSearchManyByCount = new Map<
-			number,
-			ReturnType<Database["query"]>
-		>()
-		const insertSpanOperationSearchManyByCount = new Map<
-			number,
-			ReturnType<Database["query"]>
-		>()
+			})
+
 		const updateSpanOperationSearchMany = (
 			operations: ReadonlyArray<readonly [string, string, string]>,
-		) => {
-			if (operations.length === 0) return
-			if (operations.length === 1) {
-				const [traceId, spanId, operationName] = operations[0]!
-				deleteSpanOperationSearch.run(traceId, spanId)
-				insertSpanOperationSearch.run(traceId, spanId, operationName)
-				return
-			}
-
-			let deleteQuery = deleteSpanOperationSearchManyByCount.get(
-				operations.length,
-			)
-			if (!deleteQuery) {
-				deleteQuery = db.query(
+		) =>
+			Effect.gen(function* () {
+				if (operations.length === 0) return
+				yield* execute(
 					`DELETE FROM span_operation_fts WHERE ${operations.map(() => "(trace_id = ? AND span_id = ?)").join(" OR ")}`,
+					operations.flatMap(([traceId, spanId]) => [traceId, spanId]),
 				)
-				deleteSpanOperationSearchManyByCount.set(operations.length, deleteQuery)
-			}
-			deleteQuery.run(
-				...operations.flatMap(([traceId, spanId]) => [traceId, spanId]),
-			)
-
-			let insertQuery = insertSpanOperationSearchManyByCount.get(
-				operations.length,
-			)
-			if (!insertQuery) {
-				insertQuery = db.query(
+				yield* execute(
 					`INSERT INTO span_operation_fts (trace_id, span_id, operation_name) VALUES ${operations.map(() => "(?, ?, ?)").join(", ")}`,
+					operations.flatMap(([traceId, spanId, operationName]) => [
+						traceId,
+						spanId,
+						operationName,
+					]),
 				)
-				insertSpanOperationSearchManyByCount.set(operations.length, insertQuery)
-			}
-			insertQuery.run(
-				...operations.flatMap(([traceId, spanId, operationName]) => [
-					traceId,
-					spanId,
-					operationName,
-				]),
-			)
-		}
-		const insertLogAttribute = db.query(
-			`INSERT INTO log_attributes (log_id, key, value) VALUES (?, ?, ?)`,
-		)
-		const logAttributeInsertManyByCount = new Map<
-			number,
-			ReturnType<Database["query"]>
-		>()
+			})
+
 		const insertLogAttributesMany = (
 			logId: number,
 			attributes: Readonly<Record<string, string>>,
-		) => {
-			const entries = Object.entries(attributes)
-			if (entries.length === 0) return
-			if (entries.length === 1) {
-				const [key, value] = entries[0]!
-				insertLogAttribute.run(logId, key, value)
-				return
-			}
-			let query = logAttributeInsertManyByCount.get(entries.length)
-			if (!query) {
-				query = db.query(
+		) =>
+			Effect.gen(function* () {
+				const entries = Object.entries(attributes)
+				if (entries.length === 0) return
+				yield* execute(
 					`INSERT INTO log_attributes (log_id, key, value) VALUES ${entries.map(() => "(?, ?, ?)").join(", ")}`,
+					entries.flatMap(([key, value]) => [logId, key, value]),
 				)
-				logAttributeInsertManyByCount.set(entries.length, query)
-			}
-			query.run(...entries.flatMap(([key, value]) => [logId, key, value]))
-		}
-		const insertLogBodySearch = db.query(
-			`INSERT INTO log_body_fts (log_id, body) VALUES (?, ?)`,
-		)
-		const insertLogBodySearchManyByCount = new Map<
-			number,
-			ReturnType<Database["query"]>
-		>()
+			})
+
 		const insertLogBodySearchMany = (
 			entries: ReadonlyArray<readonly [string, string]>,
-		) => {
-			if (entries.length === 0) return
-			if (entries.length === 1) {
-				const [logId, body] = entries[0]!
-				insertLogBodySearch.run(logId, body)
-				return
-			}
-			let query = insertLogBodySearchManyByCount.get(entries.length)
-			if (!query) {
-				query = db.query(
+		) =>
+			Effect.gen(function* () {
+				if (entries.length === 0) return
+				yield* execute(
 					`INSERT INTO log_body_fts (log_id, body) VALUES ${entries.map(() => "(?, ?)").join(", ")}`,
+					entries.flatMap(([logId, body]) => [logId, body]),
 				)
-				insertLogBodySearchManyByCount.set(entries.length, query)
-			}
-			query.run(...entries.flatMap(([logId, body]) => [logId, body]))
-		}
+			})
 
 		const maxDbSizeBytes = config.otel.maxDbSizeMb * 1024 * 1024
 
@@ -1217,69 +1089,57 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			"span_operation_fts",
 		] as const
 
-		const incrementalFtsMerge = (pages: number) => {
-			// FTS5 segment merges drop tombstone rows that DELETE leaves behind.
-			// Without periodic merges, deleted FTS rows stay on disk indefinitely
-			// — a major source of freelist pages on a heavy-deletion workload.
-			// `merge=N` is a bounded, online operation: it merges at most N
-			// pages of work and returns. Per FTS5 docs, missing tables silently
-			// throw; we swallow because not every DB has every FTS table.
-			for (const name of ftsTableNames) {
-				try {
-					db.query(`INSERT INTO ${name}(${name}) VALUES (?)`).run(
+		const incrementalFtsMerge = (pages: number) =>
+			Effect.gen(function* () {
+				// FTS5 segment merges drop tombstone rows that DELETE leaves behind.
+				// Without periodic merges, deleted FTS rows stay on disk indefinitely
+				// — a major source of freelist pages on a heavy-deletion workload.
+				// `merge=N` is a bounded, online operation: it merges at most N
+				// pages of work and returns. Per FTS5 docs, missing tables silently
+				// throw; we swallow because not every DB has every FTS table.
+				for (const name of ftsTableNames) {
+					yield* execute(`INSERT INTO ${name}(${name}) VALUES (?)`, [
 						`merge=${pages}`,
-					)
-				} catch {
-					/* table absent or older schema */
+					]).pipe(Effect.ignore)
 				}
-			}
-		}
+			})
 
 		const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(
 			function* () {
-				yield* Effect.sync(() => {
-					const pageCount = (
-						db.query(`PRAGMA page_count`).get() as { page_count: number }
-					).page_count
-					const freePages = (
-						db.query(`PRAGMA freelist_count`).get() as {
-							freelist_count: number
-						}
-					).freelist_count
-					if (pageCount === 0) return
-					const ratio = freePages / pageCount
-					if (ratio < FREELIST_LOW_RATIO) return
+				const pageCount =
+					(yield* queryRows<{ page_count: number }>(`PRAGMA page_count`))[0]
+						?.page_count ?? 0
+				const freePages =
+					(yield* queryRows<{ freelist_count: number }>(
+						`PRAGMA freelist_count`,
+					))[0]?.freelist_count ?? 0
+				if (pageCount === 0) return
+				const ratio = freePages / pageCount
+				if (ratio < FREELIST_LOW_RATIO) return
 
-					// Adaptive vacuum sizing — fixed 2000 pages/min could not keep
-					// up with sustained deletions, leaking 10GB of freelist over
-					// time. Scale the per-pass work to the size of the backlog so
-					// we stay roughly proportional to the deficit.
-					const pages =
-						ratio >= FREELIST_HIGH_RATIO
-							? VACUUM_PAGES_PANIC
-							: ratio >= FREELIST_MID_RATIO
-								? VACUUM_PAGES_BUSY
-								: VACUUM_PAGES_NORMAL
+				// Adaptive vacuum sizing — fixed 2000 pages/min could not keep
+				// up with sustained deletions, leaking 10GB of freelist over
+				// time. Scale the per-pass work to the size of the backlog so
+				// we stay roughly proportional to the deficit.
+				const pages =
+					ratio >= FREELIST_HIGH_RATIO
+						? VACUUM_PAGES_PANIC
+						: ratio >= FREELIST_MID_RATIO
+							? VACUUM_PAGES_BUSY
+							: VACUUM_PAGES_NORMAL
 
-					try {
-						db.exec(`PRAGMA incremental_vacuum(${pages});`)
-					} catch {
-						/* ignore */
-					}
+				yield* execute(`PRAGMA incremental_vacuum(${pages})`).pipe(
+					Effect.ignore,
+				)
 
-					// In WAL mode incremental_vacuum only moves pages — the file
-					// shrinks on the next checkpoint. PASSIVE silently skips when
-					// readers are active (the failure mode the agent's research
-					// flagged: checkpoint starvation). Use RESTART normally and
-					// TRUNCATE in panic mode to physically shrink the WAL when it
-					// has grown.
-					const mode = ratio >= FREELIST_HIGH_RATIO ? "TRUNCATE" : "RESTART"
-					try {
-						db.exec(`PRAGMA wal_checkpoint(${mode});`)
-					} catch {
-						/* ignore */
-					}
-				})
+				// In WAL mode incremental_vacuum only moves pages — the file
+				// shrinks on the next checkpoint. PASSIVE silently skips when
+				// readers are active (the failure mode the agent's research
+				// flagged: checkpoint starvation). Use RESTART normally and
+				// TRUNCATE in panic mode to physically shrink the WAL when it
+				// has grown.
+				const mode = ratio >= FREELIST_HIGH_RATIO ? "TRUNCATE" : "RESTART"
+				yield* execute(`PRAGMA wal_checkpoint(${mode})`).pipe(Effect.ignore)
 			},
 		)
 
@@ -1287,7 +1147,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			function* () {
 				const now = yield* Clock.currentTimeMillis
 
-				yield* Effect.sync(() => {
+				yield* Effect.gen(function* () {
 					const cutoff = now - config.otel.retentionHours * 60 * 60 * 1000
 
 					// Evict at TRACE granularity so we never leave a trace half-gutted
@@ -1298,39 +1158,32 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					const toEvict = new Set<string>()
 
 					// Time-based: completed traces whose last span ended before cutoff.
-					const timeExpired = db
-						.query(
-							`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ?`,
-						)
-						.all(cutoff, config.otel.retentionTraceBatch) as readonly {
-						trace_id: string
-					}[]
+					const timeExpired = yield* queryRows<{ trace_id: string }>(
+						`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ?`,
+						[cutoff, config.otel.retentionTraceBatch],
+					)
 					for (const row of timeExpired) toEvict.add(row.trace_id)
 
 					// Size-based: if actual data exceeds the target, drop one bounded
 					// batch of the oldest completed traces. `(page_count - freelist_count)`
 					// ignores freed-but-not-vacuumed pages so a large freelist doesn't
 					// trigger a deletion death spiral.
-					const pageCount = (
-						db.query(`PRAGMA page_count`).get() as { page_count: number }
-					).page_count
-					const freePages = (
-						db.query(`PRAGMA freelist_count`).get() as {
-							freelist_count: number
-						}
-					).freelist_count
-					const pageSize = (
-						db.query(`PRAGMA page_size`).get() as { page_size: number }
-					).page_size
+					const pageCount =
+						(yield* queryRows<{ page_count: number }>(`PRAGMA page_count`))[0]
+							?.page_count ?? 0
+					const freePages =
+						(yield* queryRows<{ freelist_count: number }>(
+							`PRAGMA freelist_count`,
+						))[0]?.freelist_count ?? 0
+					const pageSize =
+						(yield* queryRows<{ page_size: number }>(`PRAGMA page_size`))[0]
+							?.page_size ?? 0
 					const dbSize = (pageCount - freePages) * pageSize
 					if (dbSize > maxDbSizeBytes) {
-						const oldest = db
-							.query(
-								`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
-							)
-							.all(config.otel.retentionTraceBatch) as readonly {
-							trace_id: string
-						}[]
+						const oldest = yield* queryRows<{ trace_id: string }>(
+							`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+							[config.otel.retentionTraceBatch],
+						)
 						// Set.add dedupes overlap with the time-expired batch above.
 						for (const row of oldest) toEvict.add(row.trace_id)
 					}
@@ -1338,19 +1191,17 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					// Logs have their own retention boundary. A correlated log may refer
 					// to a trace that was sampled elsewhere or never reached Motel, so
 					// tying log eviction to trace_summaries lets those rows grow forever.
-					const expiredLogs = db
-						.query(
-							`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`,
-						)
-						.run(cutoff, config.otel.retentionLogBatch)
-					let deletedLogs = Number(expiredLogs.changes) > 0
+					yield* execute(
+						`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`,
+						[cutoff, config.otel.retentionLogBatch],
+					)
+					let deletedLogs = (yield* changes()) > 0
 					if (dbSize > maxDbSizeBytes) {
-						const oversizedLogs = db
-							.query(
-								`DELETE FROM logs WHERE id IN (SELECT id FROM logs ORDER BY timestamp_ms ASC LIMIT ?)`,
-							)
-							.run(config.otel.retentionLogBatch)
-						deletedLogs = deletedLogs || Number(oversizedLogs.changes) > 0
+						yield* execute(
+							`DELETE FROM logs WHERE id IN (SELECT id FROM logs ORDER BY timestamp_ms ASC LIMIT ?)`,
+							[config.otel.retentionLogBatch],
+						)
+						deletedLogs = deletedLogs || (yield* changes()) > 0
 					}
 
 					// Batch the trace-id list so the IN placeholders stay under
@@ -1361,44 +1212,44 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					for (let offset = 0; offset < traceIds.length; offset += BATCH_SIZE) {
 						const batch = traceIds.slice(offset, offset + BATCH_SIZE)
 						const placeholders = batch.map(() => "?").join(",")
-						db.query(
+						yield* execute(
 							`DELETE FROM span_attributes WHERE trace_id IN (${placeholders})`,
-						).run(...batch)
-						try {
-							db.query(
-								`DELETE FROM span_operation_fts WHERE trace_id IN (${placeholders})`,
-							).run(...batch)
-						} catch {
-							// FTS table may not exist on old DBs.
-						}
-						db.query(
+							batch,
+						)
+						yield* execute(
+							`DELETE FROM span_operation_fts WHERE trace_id IN (${placeholders})`,
+							batch,
+						).pipe(Effect.ignore)
+						yield* execute(
 							`DELETE FROM spans WHERE trace_id IN (${placeholders})`,
-						).run(...batch)
-						db.query(
+							batch,
+						)
+						yield* execute(
 							`DELETE FROM logs WHERE trace_id IN (${placeholders})`,
-						).run(...batch)
-						db.query(
+							batch,
+						)
+						yield* execute(
 							`DELETE FROM trace_summaries WHERE trace_id IN (${placeholders})`,
-						).run(...batch)
+							batch,
+						)
 					}
 
 					// Log-side orphans (log_attributes + FTS) are keyed by log.id,
 					// so prune what no longer has a parent log row.
-					const orphanAttributes = db
-						.query(
-							`DELETE FROM log_attributes WHERE rowid IN (SELECT log_attributes.rowid FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id) LIMIT ?)`,
-						)
-						.run(config.otel.retentionLogBatch)
-					let deletedOrphans = Number(orphanAttributes.changes) > 0
-					try {
-						const orphanFts = db
-							.query(
-								`DELETE FROM log_body_fts WHERE rowid IN (SELECT rowid FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER)) LIMIT ?)`,
-							)
-							.run(config.otel.retentionLogBatch)
-						deletedOrphans = deletedOrphans || Number(orphanFts.changes) > 0
-					} catch {
-						// FTS table may not exist on old DBs.
+					yield* execute(
+						`DELETE FROM log_attributes WHERE rowid IN (SELECT log_attributes.rowid FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id) LIMIT ?)`,
+						[config.otel.retentionLogBatch],
+					)
+					let deletedOrphans = (yield* changes()) > 0
+					const orphanFtsDeleted = yield* execute(
+						`DELETE FROM log_body_fts WHERE rowid IN (SELECT rowid FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER)) LIMIT ?)`,
+						[config.otel.retentionLogBatch],
+					).pipe(
+						Effect.map(() => true),
+						Effect.catch(() => Effect.succeed(false)),
+					)
+					if (orphanFtsDeleted) {
+						deletedOrphans = deletedOrphans || (yield* changes()) > 0
 					}
 
 					// Checkpoint after a big delete pass so the freed pages land
@@ -1407,11 +1258,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					// when readers are active, which is the documented mechanism
 					// behind WAL/freelist starvation when ingest is busy.
 					if (toEvict.size === 0 && !deletedLogs && !deletedOrphans) return
-					try {
-						db.exec(`PRAGMA wal_checkpoint(RESTART);`)
-					} catch {
-						/* ignore */
-					}
+					yield* execute(`PRAGMA wal_checkpoint(RESTART)`).pipe(Effect.ignore)
 
 					// Incremental FTS5 merge — DELETE on an FTS5-indexed row
 					// leaves a tombstone in the segment tree that only `merge`
@@ -1419,7 +1266,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					// (after fixed-size vacuum) of the slow freelist accretion
 					// that took the DB to 17GB. 100 pages of merge work per
 					// retention tick is bounded and runs in milliseconds.
-					incrementalFtsMerge(100)
+					yield* incrementalFtsMerge(100)
 
 					// Actual page reclamation lives in `reclaimSpace`, which
 					// runs on its own faster cadence so the file shrinks even
@@ -1461,13 +1308,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// servers and keeps facet/search planner estimates accurate as data
 			// grows. 15 minutes is slower than ingestion rates we care about but
 			// frequent enough that the attribute picker stays snappy.
-			const refreshPlannerStats = Effect.sync(() => {
-				try {
-					db.exec(`PRAGMA optimize;`)
-				} catch {
-					/* ignore */
-				}
-			})
+			const refreshPlannerStats = execute(`PRAGMA optimize`).pipe(Effect.ignore)
 			yield* Effect.forkScoped(
 				Effect.repeat(refreshPlannerStats, Schedule.spaced("15 minutes")),
 			)
@@ -1476,66 +1317,58 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		// Incrementally rebuild historical AI attributes in bounded batches.
 		// Queries fall back to LIKE until the persistent marker is complete.
 		if (hasAttrFts && !opts.readonly) {
-			const backfillAttrFtsBatch = Effect.sync(() => {
-				try {
-					const keyList = AI_FTS_KEYS.map(
-						(k) => `'${k.replace(/'/g, "''")}'`,
-					).join(", ")
-					const marker = db
-						.query(
-							`SELECT value FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`,
-						)
-						.get() as { value: string } | null
-					if (marker?.value === "complete") return false
-					let cursor = 0
-					let maxRowId = 0
-					if (marker) {
-						;[cursor, maxRowId] = marker.value.split(":").map(Number)
-					} else {
-						maxRowId = (
-							db
-								.query(
-									`SELECT COALESCE(MAX(rowid), 0) AS value FROM span_attributes`,
-								)
-								.get() as { value: number }
-						).value
-						db.query(
-							`INSERT INTO span_attr_fts(span_attr_fts) VALUES ('delete-all')`,
-						).run()
-						db.query(
-							`INSERT OR REPLACE INTO motel_maintenance(key, value) VALUES ('span_attr_fts_v1', ?)`,
-						).run(`0:${maxRowId}`)
-					}
-					const rows = db
-						.query(
-							`SELECT rowid, value FROM span_attributes WHERE key IN (${keyList}) AND rowid > ? AND rowid <= ? ORDER BY rowid ASC LIMIT 500`,
-						)
-						.all(cursor, maxRowId) as Array<{ rowid: number; value: string }>
-					if (rows.length === 0) {
-						db.query(
-							`UPDATE motel_maintenance SET value = 'complete' WHERE key = 'span_attr_fts_v1'`,
-						).run()
-						hasAttrFts = true
-						return false
-					}
-					const insert = db.query(
-						`INSERT INTO span_attr_fts(rowid, value) VALUES (?, ?)`,
+			const backfillAttrFtsBatch = Effect.gen(function* () {
+				const keyList = AI_FTS_KEYS.map(
+					(k) => `'${k.replace(/'/g, "''")}'`,
+				).join(", ")
+				const marker = (yield* queryRows<{ value: string }>(
+					`SELECT value FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`,
+				))[0]
+				if (marker?.value === "complete") return false
+				let cursor = 0
+				let maxRowId = 0
+				if (marker) {
+					;[cursor, maxRowId] = marker.value.split(":").map(Number)
+				} else {
+					maxRowId =
+						(yield* queryRows<{ value: number }>(
+							`SELECT COALESCE(MAX(rowid), 0) AS value FROM span_attributes`,
+						))[0]?.value ?? 0
+					yield* execute(
+						`INSERT INTO span_attr_fts(span_attr_fts) VALUES ('delete-all')`,
 					)
-					const transaction = db.transaction(() => {
-						for (const row of rows) insert.run(row.rowid, row.value)
-						db.query(
-							`UPDATE motel_maintenance SET value = ? WHERE key = 'span_attr_fts_v1'`,
-						).run(`${rows.at(-1)!.rowid}:${maxRowId}`)
-					})
-					transaction()
-					return true
-				} catch {
-					// Backfill failure is never fatal — new ingests still
-					// populate FTS via the trigger, and queries fall back to
-					// LIKE when FTS lookups return empty.
-					return true
+					yield* execute(
+						`INSERT OR REPLACE INTO motel_maintenance(key, value) VALUES ('span_attr_fts_v1', ?)`,
+						[`0:${maxRowId}`],
+					)
 				}
-			})
+				const rows = yield* queryRows<{ rowid: number; value: string }>(
+					`SELECT rowid, value FROM span_attributes WHERE key IN (${keyList}) AND rowid > ? AND rowid <= ? ORDER BY rowid ASC LIMIT 500`,
+					[cursor, maxRowId],
+				)
+				if (rows.length === 0) {
+					yield* execute(
+						`UPDATE motel_maintenance SET value = 'complete' WHERE key = 'span_attr_fts_v1'`,
+					)
+					hasAttrFts = true
+					return false
+				}
+				yield* sqlClient.withTransaction(
+					Effect.gen(function* () {
+						for (const row of rows) {
+							yield* execute(
+								`INSERT INTO span_attr_fts(rowid, value) VALUES (?, ?)`,
+								[row.rowid, row.value],
+							)
+						}
+						yield* execute(
+							`UPDATE motel_maintenance SET value = ? WHERE key = 'span_attr_fts_v1'`,
+							[`${rows.at(-1)!.rowid}:${maxRowId}`],
+						)
+					}),
+				)
+				return true
+			}).pipe(Effect.catch(() => Effect.succeed(true)))
 			const backfillAttrFts: Effect.Effect<void> = Effect.suspend(() =>
 				Effect.flatMap(backfillAttrFtsBatch, (pending) =>
 					pending
@@ -1548,111 +1381,106 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 		const ingestTraces = Effect.fn("motel/TelemetryStore.ingestTraces")(
 			function* (payload: OtlpTraceExportRequest) {
-				return yield* Effect.sync(() => {
-					let insertedSpans = 0
-					const transaction = db.transaction(
-						(request: OtlpTraceExportRequest) => {
-							const touchedTraceIds = new Set<string>()
-							const touchedOperations: Array<
-								readonly [string, string, string]
-							> = []
-							for (const resourceSpans of request.resourceSpans ?? []) {
-								const resourceAttributes = attributeMap(
-									resourceSpans.resource?.attributes,
-								)
-								const serviceName =
-									resourceAttributes["service.name"] ||
-									resourceAttributes["service_name"] ||
-									"unknown"
+				let insertedSpans = 0
+				yield* sqlClient.withTransaction(
+					Effect.gen(function* () {
+						const touchedTraceIds = new Set<string>()
+						const touchedOperations: Array<readonly [string, string, string]> =
+							[]
+						for (const resourceSpans of payload.resourceSpans ?? []) {
+							const resourceAttributes = attributeMap(
+								resourceSpans.resource?.attributes,
+							)
+							const serviceName =
+								resourceAttributes["service.name"] ||
+								resourceAttributes["service_name"] ||
+								"unknown"
 
-								for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
-									const scopeName = scopeSpans.scope?.name ?? null
+							for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
+								const scopeName = scopeSpans.scope?.name ?? null
 
-									for (const span of scopeSpans.spans ?? []) {
-										const traceId = normalizeOtlpBinaryId(span.traceId, 16)
-										const spanId = normalizeOtlpBinaryId(span.spanId, 8)
-										if (!traceId || !spanId) continue
-										const parentSpanId = normalizeOtlpBinaryId(
-											span.parentSpanId,
-											8,
-										)
-										const spanAttributes = attributeMap(span.attributes)
-										const mergedAttributes = {
-											...resourceAttributes,
-											...spanAttributes,
-										}
-										const startTimeMs = nanosToMilliseconds(
-											span.startTimeUnixNano,
-										)
-										const endTimeMs = nanosToMilliseconds(span.endTimeUnixNano)
-										const events = (span.events ?? []).map((event) => ({
-											name: event.name ?? "event",
-											timestamp: nanosToMilliseconds(event.timeUnixNano),
-											attributes: attributeMap(event.attributes),
-										}))
-
-										insertSpan.run(
-											traceId,
-											spanId,
-											parentSpanId,
-											serviceName,
-											scopeName,
-											span.name ?? "unknown",
-											spanKindLabel(span.kind),
-											startTimeMs,
-											endTimeMs,
-											Math.max(0, endTimeMs - startTimeMs),
-											spanStatusLabel(span.status?.code),
-											JSON.stringify(spanAttributes),
-											JSON.stringify(resourceAttributes),
-											JSON.stringify(events),
-										)
-										deleteSpanAttributes.run(traceId, spanId)
-										insertSpanAttributesMany(traceId, spanId, mergedAttributes)
-										touchedOperations.push([
-											traceId,
-											spanId,
-											span.name ?? "unknown",
-										])
-										touchedTraceIds.add(traceId)
-										insertedSpans += 1
-									}
-								}
-							}
-							try {
-								const BATCH_SIZE = 500
-								for (
-									let offset = 0;
-									offset < touchedOperations.length;
-									offset += BATCH_SIZE
-								) {
-									updateSpanOperationSearchMany(
-										touchedOperations.slice(offset, offset + BATCH_SIZE),
+								for (const span of scopeSpans.spans ?? []) {
+									const traceId = normalizeOtlpBinaryId(span.traceId, 16)
+									const spanId = normalizeOtlpBinaryId(span.spanId, 8)
+									if (!traceId || !spanId) continue
+									const parentSpanId = normalizeOtlpBinaryId(
+										span.parentSpanId,
+										8,
 									)
-								}
-							} catch {
-								// FTS is optional.
-							}
-							for (const traceId of touchedTraceIds) {
-								upsertTraceSummary.run(traceId)
-							}
-						},
-					)
+									const spanAttributes = attributeMap(span.attributes)
+									const mergedAttributes = {
+										...resourceAttributes,
+										...spanAttributes,
+									}
+									const startTimeMs = nanosToMilliseconds(
+										span.startTimeUnixNano,
+									)
+									const endTimeMs = nanosToMilliseconds(span.endTimeUnixNano)
+									const events = (span.events ?? []).map((event) => ({
+										name: event.name ?? "event",
+										timestamp: nanosToMilliseconds(event.timeUnixNano),
+										attributes: attributeMap(event.attributes),
+									}))
 
-					transaction(payload)
-					return { insertedSpans }
-				})
+									yield* execute(insertSpanSql, [
+										traceId,
+										spanId,
+										parentSpanId,
+										serviceName,
+										scopeName,
+										span.name ?? "unknown",
+										spanKindLabel(span.kind),
+										startTimeMs,
+										endTimeMs,
+										Math.max(0, endTimeMs - startTimeMs),
+										spanStatusLabel(span.status?.code),
+										JSON.stringify(spanAttributes),
+										JSON.stringify(resourceAttributes),
+										JSON.stringify(events),
+									])
+									yield* deleteSpanAttributesFor(traceId, spanId)
+									yield* insertSpanAttributesMany(
+										traceId,
+										spanId,
+										mergedAttributes,
+									)
+									touchedOperations.push([
+										traceId,
+										spanId,
+										span.name ?? "unknown",
+									])
+									touchedTraceIds.add(traceId)
+									insertedSpans += 1
+								}
+							}
+						}
+						const BATCH_SIZE = 500
+						for (
+							let offset = 0;
+							offset < touchedOperations.length;
+							offset += BATCH_SIZE
+						) {
+							yield* updateSpanOperationSearchMany(
+								touchedOperations.slice(offset, offset + BATCH_SIZE),
+							).pipe(Effect.ignore)
+						}
+						for (const traceId of touchedTraceIds) {
+							yield* execute(upsertTraceSummarySql, [traceId])
+						}
+					}),
+				)
+				return { insertedSpans }
 			},
 		)
 
 		const ingestLogs = Effect.fn("motel/TelemetryStore.ingestLogs")(function* (
 			payload: OtlpLogExportRequest,
 		) {
-			return yield* Effect.sync(() => {
-				let insertedLogs = 0
-				const transaction = db.transaction((request: OtlpLogExportRequest) => {
+			let insertedLogs = 0
+			yield* sqlClient.withTransaction(
+				Effect.gen(function* () {
 					const touchedLogBodies: Array<readonly [string, string]> = []
-					for (const resourceLogs of request.resourceLogs ?? []) {
+					for (const resourceLogs of payload.resourceLogs ?? []) {
 						const resourceAttributes = attributeMap(
 							resourceLogs.resource?.attributes,
 						)
@@ -1684,7 +1512,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 									attributes.span_id ||
 									record.spanId ||
 									null
-								const result = insertLog.run(
+								yield* execute(insertLogSql, [
 									normalizeOtlpBinaryId(rawTraceId, 16),
 									normalizeOtlpBinaryId(rawSpanId, 8),
 									serviceName,
@@ -1694,42 +1522,27 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 									body,
 									JSON.stringify(attributes),
 									JSON.stringify(resourceAttributes),
-								)
-								const logId = Number(
-									(result as { lastInsertRowid: number | bigint })
-										.lastInsertRowid,
-								)
-								insertLogAttributesMany(logId, mergedAttributes)
+								])
+								const logId = yield* lastInsertRowid()
+								yield* insertLogAttributesMany(logId, mergedAttributes)
 								touchedLogBodies.push([String(logId), body])
 								insertedLogs += 1
 							}
 						}
 					}
-					try {
-						const BATCH_SIZE = 500
-						for (
-							let offset = 0;
-							offset < touchedLogBodies.length;
-							offset += BATCH_SIZE
-						) {
-							insertLogBodySearchMany(
-								touchedLogBodies.slice(offset, offset + BATCH_SIZE),
-							)
-						}
-					} catch {
-						// FTS is optional.
+					const BATCH_SIZE = 500
+					for (
+						let offset = 0;
+						offset < touchedLogBodies.length;
+						offset += BATCH_SIZE
+					) {
+						yield* insertLogBodySearchMany(
+							touchedLogBodies.slice(offset, offset + BATCH_SIZE),
+						).pipe(Effect.ignore)
 					}
-				})
-
-				transaction(payload)
-				return { insertedLogs }
-			})
-		})
-
-		const sqlClient = yield* SqliteClient.make({
-			filename: config.otel.databasePath,
-			readonly: opts.readonly,
-			busyTimeout: Duration.seconds(15),
+				}),
+			)
+			return { insertedLogs }
 		})
 
 		const listServices = Effect.fn("motel/TelemetryStore.listServices")(
@@ -1755,29 +1568,31 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			},
 		)()
 
-		const loadTracesByIds = (traceIds: readonly string[]) => {
-			if (traceIds.length === 0) return [] as readonly TraceItem[]
-			const placeholders = traceIds.map(() => "?").join(", ")
-			const rows = db
-				.query(`
-				SELECT * FROM spans
-				WHERE trace_id IN (${placeholders})
-				ORDER BY start_time_ms ASC
-			`)
-				.all(...traceIds) as SpanRow[]
+		const loadTracesByIds = (traceIds: readonly string[]) =>
+			Effect.gen(function* () {
+				if (traceIds.length === 0) return [] as readonly TraceItem[]
+				const placeholders = traceIds.map(() => "?").join(", ")
+				const rows = yield* queryRows<SpanRow>(
+					`
+					SELECT * FROM spans
+					WHERE trace_id IN (${placeholders})
+					ORDER BY start_time_ms ASC
+				`,
+					traceIds,
+				)
 
-			const grouped = new Map<string, SpanRow[]>()
-			for (const row of rows) {
-				const group = grouped.get(row.trace_id) ?? []
-				group.push(row)
-				grouped.set(row.trace_id, group)
-			}
+				const grouped = new Map<string, SpanRow[]>()
+				for (const row of rows) {
+					const group = grouped.get(row.trace_id) ?? []
+					group.push(row)
+					grouped.set(row.trace_id, group)
+				}
 
-			return traceIds
-				.map((traceId) => grouped.get(traceId))
-				.filter((group): group is SpanRow[] => group !== undefined)
-				.map((group) => buildTrace(group[0]!.trace_id, group))
-		}
+				return traceIds
+					.map((traceId) => grouped.get(traceId))
+					.filter((group): group is SpanRow[] => group !== undefined)
+					.map((group) => buildTrace(group[0]!.trace_id, group))
+			})
 
 		const listRecentTraces = Effect.fn("motel/TelemetryStore.listRecentTraces")(
 			function* (
@@ -1792,8 +1607,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					serviceName ?? "all",
 				)
 				const summaries = yield* listTraceSummaries(serviceName, options)
-				const traces = yield* Effect.sync(() =>
-					loadTracesByIds(summaries.map((summary) => summary.traceId)),
+				const traces = yield* loadTracesByIds(
+					summaries.map((summary) => summary.traceId),
 				)
 				yield* Effect.annotateCurrentSpan("trace.result_count", traces.length)
 				return traces
@@ -1822,36 +1637,36 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					1000
 			const limit = options?.limit ?? config.otel.traceFetchLimit
 
-			const summaries = yield* Effect.sync(() => {
-				const clauses = ["started_at_ms >= ?"]
-				const params: Array<string | number> = [cutoff]
+			const clauses = ["started_at_ms >= ?"]
+			const params: Array<string | number> = [cutoff]
 
-				if (serviceName) {
-					clauses.push("service_name = ?")
-					params.push(serviceName)
-				}
+			if (serviceName) {
+				clauses.push("service_name = ?")
+				params.push(serviceName)
+			}
 
-				if (options?.cursorStartedAtMs != null && options.cursorTraceId) {
-					clauses.push(
-						"(started_at_ms < ? OR (started_at_ms = ? AND trace_id < ?))",
-					)
-					params.push(
-						options.cursorStartedAtMs,
-						options.cursorStartedAtMs,
-						options.cursorTraceId,
-					)
-				}
+			if (options?.cursorStartedAtMs != null && options.cursorTraceId) {
+				clauses.push(
+					"(started_at_ms < ? OR (started_at_ms = ? AND trace_id < ?))",
+				)
+				params.push(
+					options.cursorStartedAtMs,
+					options.cursorStartedAtMs,
+					options.cursorTraceId,
+				)
+			}
 
-				return db
-					.query(`
+			const rows = yield* queryRows<TraceSummaryRow>(
+				`
 					SELECT trace_id, service_name, root_operation_name, started_at_ms, ended_at_ms, active_span_count, duration_ms, span_count, error_count
 					FROM trace_summaries
 					WHERE ${clauses.join(" AND ")}
 					ORDER BY started_at_ms DESC, trace_id DESC
 					LIMIT ?
-				`)
-					.all(...params, limit) as TraceSummaryRow[]
-			}).pipe(Effect.map((rows) => rows.map(parseSummaryRow)))
+				`,
+				[...params, limit],
+			)
+			const summaries = rows.map(parseSummaryRow)
 			yield* Effect.annotateCurrentSpan("trace.result_count", summaries.length)
 			return summaries
 		})
@@ -1864,118 +1679,116 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				(input.lookbackMinutes ?? config.otel.traceLookbackMinutes) * 60 * 1000
 			const limit = input.limit ?? config.otel.traceFetchLimit
 
-			return yield* Effect.sync(() => {
-				const clauses: string[] = ["started_at_ms >= ?"]
-				const params: Array<string | number> = [cutoff]
+			const clauses: string[] = ["started_at_ms >= ?"]
+			const params: Array<string | number> = [cutoff]
 
-				if (input.serviceName) {
-					clauses.push("service_name = ?")
-					params.push(input.serviceName)
-				}
-				if (input.status === "error") {
-					clauses.push("error_count > 0")
-				}
-				if (input.status === "ok") {
-					clauses.push("error_count = 0")
-				}
-				if (input.minDurationMs != null) {
-					clauses.push("duration_ms >= ?")
-					params.push(input.minDurationMs)
-				}
-				if (input.cursorStartedAtMs != null && input.cursorTraceId) {
-					clauses.push(
-						"(started_at_ms < ? OR (started_at_ms = ? AND trace_id < ?))",
-					)
-					params.push(
-						input.cursorStartedAtMs,
-						input.cursorStartedAtMs,
-						input.cursorTraceId,
-					)
-				}
-
-				if (input.operation) {
-					const ftsQuery = toFtsMatchQuery(input.operation)
-					if (hasFts && ftsQuery) {
-						clauses.push(
-							"trace_id IN (SELECT DISTINCT trace_id FROM span_operation_fts WHERE span_operation_fts MATCH ?)",
-						)
-						params.push(ftsQuery)
-					} else {
-						clauses.push(
-							"trace_id IN (SELECT DISTINCT trace_id FROM spans WHERE operation_name LIKE ? COLLATE NOCASE)",
-						)
-						params.push(`%${input.operation}%`)
-					}
-				}
-
-				const exactAttrMatch = buildExactAttributeMatchSubquery(
-					"span_attributes",
-					["trace_id", "span_id"],
-					input.attributeFilters,
+			if (input.serviceName) {
+				clauses.push("service_name = ?")
+				params.push(input.serviceName)
+			}
+			if (input.status === "error") {
+				clauses.push("error_count > 0")
+			}
+			if (input.status === "ok") {
+				clauses.push("error_count = 0")
+			}
+			if (input.minDurationMs != null) {
+				clauses.push("duration_ms >= ?")
+				params.push(input.minDurationMs)
+			}
+			if (input.cursorStartedAtMs != null && input.cursorTraceId) {
+				clauses.push(
+					"(started_at_ms < ? OR (started_at_ms = ? AND trace_id < ?))",
 				)
-				if (exactAttrMatch) {
-					clauses.push(
-						`trace_id IN (SELECT DISTINCT trace_id FROM (${exactAttrMatch.sql}))`,
-					)
-					params.push(...exactAttrMatch.params)
-				}
+				params.push(
+					input.cursorStartedAtMs,
+					input.cursorStartedAtMs,
+					input.cursorTraceId,
+				)
+			}
 
-				// `:ai <query>` — FTS match against LLM content keys. Joins
-				// span_attr_fts back to span_attributes to collect trace_ids
-				// whose spans carry matching prompt/response content. Falls
-				// through to no-op when the query tokenizes empty (e.g. only
-				// stopwords or operator-chars) so users don't get a silently
-				// empty list.
-				if (input.aiText) {
-					const aiFtsQuery = toFtsMatchQuery(input.aiText)
-					if (hasAttrFts && aiFtsQuery) {
-						clauses.push(`trace_id IN (
+			if (input.operation) {
+				const ftsQuery = toFtsMatchQuery(input.operation)
+				if (hasFts && ftsQuery) {
+					clauses.push(
+						"trace_id IN (SELECT DISTINCT trace_id FROM span_operation_fts WHERE span_operation_fts MATCH ?)",
+					)
+					params.push(ftsQuery)
+				} else {
+					clauses.push(
+						"trace_id IN (SELECT DISTINCT trace_id FROM spans WHERE operation_name LIKE ? COLLATE NOCASE)",
+					)
+					params.push(`%${input.operation}%`)
+				}
+			}
+
+			const exactAttrMatch = buildExactAttributeMatchSubquery(
+				"span_attributes",
+				["trace_id", "span_id"],
+				input.attributeFilters,
+			)
+			if (exactAttrMatch) {
+				clauses.push(
+					`trace_id IN (SELECT DISTINCT trace_id FROM (${exactAttrMatch.sql}))`,
+				)
+				params.push(...exactAttrMatch.params)
+			}
+
+			// `:ai <query>` — FTS match against LLM content keys. Joins
+			// span_attr_fts back to span_attributes to collect trace_ids
+			// whose spans carry matching prompt/response content. Falls
+			// through to no-op when the query tokenizes empty (e.g. only
+			// stopwords or operator-chars) so users don't get a silently
+			// empty list.
+			if (input.aiText) {
+				const aiFtsQuery = toFtsMatchQuery(input.aiText)
+				if (hasAttrFts && aiFtsQuery) {
+					clauses.push(`trace_id IN (
 							SELECT DISTINCT sa.trace_id
 							FROM span_attr_fts fts
 							JOIN span_attributes sa ON sa.rowid = fts.rowid
 							WHERE fts.value MATCH ?
 						)`)
-						params.push(aiFtsQuery)
-					}
+					params.push(aiFtsQuery)
 				}
+			}
 
-				const rows = db
-					.query(`
+			const rows = yield* queryRows<TraceSummaryRow>(
+				`
 					SELECT trace_id, service_name, root_operation_name, started_at_ms, ended_at_ms, active_span_count, duration_ms, span_count, error_count
 					FROM trace_summaries
 					WHERE ${clauses.join(" AND ")}
 					ORDER BY started_at_ms DESC, trace_id DESC
 					LIMIT ?
-				`)
-					.all(...params, limit) as TraceSummaryRow[]
+				`,
+				[...params, limit],
+			)
 
-				return rows.map(parseSummaryRow)
-			})
+			return rows.map(parseSummaryRow)
 		})
 
 		const getTrace = Effect.fn("motel/TelemetryStore.getTrace")(function* (
 			traceId: string,
 		) {
 			yield* Effect.annotateCurrentSpan("trace.trace_id", traceId)
-			return yield* Effect.sync(() => {
-				const rows = db
-					.query(`
-					SELECT * FROM spans WHERE trace_id = ? ORDER BY start_time_ms ASC
-				`)
-					.all(traceId) as SpanRow[]
-				return rows.length === 0 ? null : buildTrace(traceId, rows)
-			})
+			const rows = yield* queryRows<SpanRow>(
+				`SELECT * FROM spans WHERE trace_id = ? ORDER BY start_time_ms ASC`,
+				[traceId],
+			)
+			return rows.length === 0 ? null : buildTrace(traceId, rows)
 		})
 
 		const getSpan = Effect.fn("motel/TelemetryStore.getSpan")(function* (
 			spanId: string,
 		) {
 			yield* Effect.annotateCurrentSpan("trace.span_id", spanId)
-			return yield* Effect.sync(() => {
+			return yield* Effect.gen(function* () {
 				// Fetch only the target span row (uses idx_spans_span_id)
-				const spanRow = db
-					.query(`SELECT * FROM spans WHERE span_id = ? LIMIT 1`)
-					.get(spanId) as SpanRow | null
+				const spanRows = yield* queryRows<SpanRow>(
+					`SELECT * FROM spans WHERE span_id = ? LIMIT 1`,
+					[spanId],
+				)
+				const spanRow = spanRows[0] ?? null
 				if (!spanRow) return null
 
 				const traceId = spanRow.trace_id
@@ -1986,8 +1799,13 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				let parentOperationName: string | null = null
 				let depth = 0
 				if (spanRow.parent_span_id) {
-					const ancestors = db
-						.query(`
+					const ancestors = yield* queryRows<{
+						span_id: string
+						parent_span_id: string | null
+						operation_name: string
+						hop: number
+					}>(
+						`
 						WITH RECURSIVE ancestors(span_id, parent_span_id, operation_name, hop) AS (
 							SELECT span_id, parent_span_id, operation_name, 1
 							FROM spans WHERE trace_id = ? AND span_id = ?
@@ -1997,26 +1815,23 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							JOIN spans s ON s.trace_id = ? AND s.span_id = a.parent_span_id
 						)
 						SELECT span_id, parent_span_id, operation_name, hop FROM ancestors ORDER BY hop ASC
-					`)
-						.all(traceId, spanRow.parent_span_id, traceId) as Array<{
-						span_id: string
-						parent_span_id: string | null
-						operation_name: string
-						hop: number
-					}>
+					`,
+						[traceId, spanRow.parent_span_id, traceId],
+					)
 
 					parentOperationName = ancestors[0]?.operation_name ?? null
 					depth = ancestors.length
 				}
 
-				const rootRow = db
-					.query(`
+				const rootRows = yield* queryRows<{ operation_name: string }>(
+					`
 					SELECT operation_name FROM spans
 					WHERE trace_id = ? AND parent_span_id IS NULL
 					ORDER BY start_time_ms ASC LIMIT 1
-				`)
-					.get(traceId) as { operation_name: string } | null
-				const rootOperationName = rootRow?.operation_name ?? "unknown"
+				`,
+					[traceId],
+				)
+				const rootOperationName = rootRows[0]?.operation_name ?? "unknown"
 
 				const parsed = parseSpanRow(spanRow)
 				return {
@@ -2030,16 +1845,13 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 		const listTraceSpans = Effect.fn("motel/TelemetryStore.listTraceSpans")(
 			function* (traceId: string) {
-				return yield* Effect.sync(() => {
-					const rows = db
-						.query(
-							`SELECT * FROM spans WHERE trace_id = ? ORDER BY start_time_ms ASC`,
-						)
-						.all(traceId) as SpanRow[]
-					return rows.length === 0
-						? ([] as readonly SpanItem[])
-						: buildSpanItems(traceId, rows)
-				})
+				const rows = yield* queryRows<SpanRow>(
+					`SELECT * FROM spans WHERE trace_id = ? ORDER BY start_time_ms ASC`,
+					[traceId],
+				)
+				return rows.length === 0
+					? ([] as readonly SpanItem[])
+					: buildSpanItems(traceId, rows)
 			},
 		)
 
@@ -2064,7 +1876,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						? Math.max(limit * 20, 500)
 						: Math.max(limit * 10, 200)
 
-				return yield* Effect.sync(() => {
+				return yield* Effect.gen(function* () {
 					// First pass: fetch only the columns needed to filter and
 					// to drive the parent-context lookup. Parsing the heavy
 					// `*_json` blobs is deferred until after we've sliced down
@@ -2121,21 +1933,22 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						params.push(...containsAttrMatch.params)
 					}
 
-					const candidateRows = db
-						.query(`
-					SELECT s.trace_id, s.span_id, s.parent_span_id, s.operation_name, s.start_time_ms
-					${fromSql}
-					WHERE ${clauses.join(" AND ")}
-					ORDER BY s.start_time_ms DESC
-					LIMIT ?
-				`)
-						.all(...joinParams, ...params, candidateLimit) as Array<{
+					const candidateRows = yield* queryRows<{
 						trace_id: string
 						span_id: string
 						parent_span_id: string | null
 						operation_name: string
 						start_time_ms: number
-					}>
+					}>(
+						`
+					SELECT s.trace_id, s.span_id, s.parent_span_id, s.operation_name, s.start_time_ms
+					${fromSql}
+					WHERE ${clauses.join(" AND ")}
+					ORDER BY s.start_time_ms DESC
+					LIMIT ?
+				`,
+						[...joinParams, ...params, candidateLimit],
+					)
 
 					const traceIds = [
 						...new Set(candidateRows.map((row) => row.trace_id)),
@@ -2157,19 +1970,20 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					// is much cheaper than a per-span lookup loop while computing
 					// depth, and we get the trace-root lookup in the same pass.
 					const placeholders = traceIds.map(() => "?").join(", ")
-					const allSpanRows = db
-						.query(`
-					SELECT trace_id, span_id, parent_span_id, operation_name, start_time_ms
-					FROM spans
-					WHERE trace_id IN (${placeholders})
-				`)
-						.all(...traceIds) as Array<{
+					const allSpanRows = yield* queryRows<{
 						trace_id: string
 						span_id: string
 						parent_span_id: string | null
 						operation_name: string
 						start_time_ms: number
-					}>
+					}>(
+						`
+					SELECT trace_id, span_id, parent_span_id, operation_name, start_time_ms
+					FROM spans
+					WHERE trace_id IN (${placeholders})
+				`,
+						traceIds,
+					)
 
 					const rootOperationByTraceId = new Map<
 						string,
@@ -2218,7 +2032,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					// slice down to the final result size before parsing any JSON.
 					const parentOperationNeedle =
 						input.parentOperation?.toLowerCase() ?? null
-					const filteredLite: typeof candidateRows = []
+					const filteredLite: Array<(typeof candidateRows)[number]> = []
 					for (const row of candidateRows) {
 						if (parentOperationNeedle) {
 							const parent = row.parent_span_id
@@ -2243,13 +2057,12 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					// kept row. Result order follows `filteredLite` so the caller
 					// sees the same ordering the candidate scan produced.
 					const keptValues = filteredLite.map(() => "(?, ?)").join(", ")
-					const fullRows = db
-						.query(`
+					const fullRows = yield* queryRows<SpanRow>(
+						`
 					SELECT * FROM spans WHERE (trace_id, span_id) IN (VALUES ${keptValues})
-				`)
-						.all(
-							...filteredLite.flatMap((row) => [row.trace_id, row.span_id]),
-						) as SpanRow[]
+				`,
+						filteredLite.flatMap((row) => [row.trace_id, row.span_id]),
+					)
 					const fullRowByKey = new Map<string, SpanRow>()
 					for (const row of fullRows) {
 						fullRowByKey.set(keyOf(row.trace_id, row.span_id), row)
@@ -2288,8 +2101,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const searchTraces = Effect.fn("motel/TelemetryStore.searchTraces")(
 			function* (input: TraceSearch) {
 				const summaries = yield* searchTraceSummaries(input)
-				return yield* Effect.sync(() =>
-					loadTracesByIds(summaries.map((summary) => summary.traceId)),
+				return yield* loadTracesByIds(
+					summaries.map((summary) => summary.traceId),
 				)
 			},
 		)
@@ -2298,7 +2111,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			input: LogSearch,
 		) {
 			const now = yield* Clock.currentTimeMillis
-			return yield* Effect.sync(() => {
+			return yield* Effect.gen(function* () {
 				const clauses: string[] = []
 				const params: Array<string | number> = []
 
@@ -2366,14 +2179,15 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 				const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : ""
 				const limit = input.limit ?? config.otel.logFetchLimit
-				const rows = db
-					.query(`
+				const rows = yield* queryRows<LogRow>(
+					`
 					SELECT * FROM logs
 					${where}
 					ORDER BY timestamp_ms DESC, id DESC
 					LIMIT ?
-				`)
-					.all(...params, limit) as LogRow[]
+				`,
+					[...params, limit],
+				)
 
 				return rows.map(parseLogRow)
 			})
@@ -2408,17 +2222,18 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					const traceIds = summaries.map((s) => s.traceId)
 					if (traceIds.length > 0) {
 						const placeholders = traceIds.map(() => "?").join(", ")
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							trace_id: string
+							value: string
+						}>(
+							`
 							SELECT trace_id, value
 							FROM span_attributes
 							WHERE key = ? AND trace_id IN (${placeholders})
 							GROUP BY trace_id
-						`)
-							.all(attrKey, ...traceIds) as Array<{
-							trace_id: string
-							value: string
-						}>
+						`,
+							[attrKey, ...traceIds],
+						)
 
 						attrLookup = new Map()
 						for (const row of rows) {
@@ -2470,7 +2285,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					.slice(0, limit)
 			}
 
-			return yield* Effect.sync(() => {
+			return yield* Effect.gen(function* () {
 				const whereClauses: string[] = ["started_at_ms >= ?"]
 				const whereParams: Array<string | number> = [cutoff]
 
@@ -2503,13 +2318,17 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							: "CAST(SUM(CASE WHEN error_count > 0 THEN 1 ELSE 0 END) AS REAL) / COUNT(*)"
 
 				if (input.agg === "p95_duration") {
-					const rows = db
-						.query(`
+					const rows = yield* queryRows<{
+						grp: string
+						duration_ms: number
+					}>(
+						`
 						SELECT ${groupExpr} AS grp, duration_ms
 						FROM trace_summaries
 						WHERE ${whereClauses.join(" AND ")}
-					`)
-						.all(...whereParams) as Array<{ grp: string; duration_ms: number }>
+					`,
+						whereParams,
+					)
 
 					const groups = new Map<string, number[]>()
 					for (const row of rows) {
@@ -2528,20 +2347,21 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						.slice(0, limit)
 				}
 
-				const rows = db
-					.query(`
+				const rows = yield* queryRows<{
+					grp: string
+					value: number
+					count: number
+				}>(
+					`
 					SELECT ${groupExpr} AS grp, ${aggExpr} AS value, COUNT(*) AS count
 					FROM trace_summaries
 					WHERE ${whereClauses.join(" AND ")}
 					GROUP BY grp
 					ORDER BY value DESC
 					LIMIT ?
-				`)
-					.all(...whereParams, limit) as Array<{
-					grp: string
-					value: number
-					count: number
-				}>
+				`,
+					[...whereParams, limit],
+				)
 
 				return rows.map((row) => ({
 					group: row.grp,
@@ -2594,7 +2414,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			}
 
 			// Pure SQL path for standard groupBy fields
-			return yield* Effect.sync(() => {
+			return yield* Effect.gen(function* () {
 				const clauses: string[] = []
 				const params: Array<string | number> = []
 
@@ -2630,16 +2450,17 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 								? "COALESCE(scope_name, 'unknown')"
 								: "'unknown'"
 
-				const rows = db
-					.query(`
+				const rows = yield* queryRows<{ grp: string; count: number }>(
+					`
 					SELECT ${groupExpr} AS grp, COUNT(*) AS count
 					FROM logs
 					${where}
 					GROUP BY grp
 					ORDER BY count DESC
 					LIMIT ?
-				`)
-					.all(...params, limit) as Array<{ grp: string; count: number }>
+				`,
+					[...params, limit],
+				)
 
 				return rows.map((row) => ({
 					group: row.grp,
@@ -2669,24 +2490,31 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				(input.lookbackMinutes ?? config.otel.traceLookbackMinutes) * 60 * 1000
 			const limit = input.limit ?? 20
 
-			return yield* Effect.sync(() => {
+			return yield* Effect.gen(function* () {
 				if (input.type === "logs") {
 					if (input.field === "service") {
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							value: string
+							count: number
+						}>(
+							`
 							SELECT service_name AS value, COUNT(*) AS count
 							FROM logs
 							WHERE timestamp_ms >= ?
 							GROUP BY service_name
 							ORDER BY count DESC, value ASC
 							LIMIT ?
-						`)
-							.all(cutoff, limit) as Array<{ value: string; count: number }>
+						`,
+							[cutoff, limit],
+						)
 						return rows
 					}
 					if (input.field === "severity") {
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							value: string
+							count: number
+						}>(
+							`
 							SELECT UPPER(severity_text) AS value, COUNT(*) AS count
 							FROM logs
 							WHERE timestamp_ms >= ?
@@ -2694,17 +2522,19 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							GROUP BY value
 							ORDER BY count DESC, value ASC
 							LIMIT ?
-						`)
-							.all(
-								...(input.serviceName
-									? [cutoff, input.serviceName, limit]
-									: [cutoff, limit]),
-							) as Array<{ value: string; count: number }>
+						`,
+							input.serviceName
+								? [cutoff, input.serviceName, limit]
+								: [cutoff, limit],
+						)
 						return rows
 					}
 					if (input.field === "scope") {
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							value: string
+							count: number
+						}>(
+							`
 							SELECT COALESCE(scope_name, 'unknown') AS value, COUNT(*) AS count
 							FROM logs
 							WHERE timestamp_ms >= ?
@@ -2712,33 +2542,39 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							GROUP BY COALESCE(scope_name, 'unknown')
 							ORDER BY count DESC, value ASC
 							LIMIT ?
-						`)
-							.all(
-								...(input.serviceName
-									? [cutoff, input.serviceName, limit]
-									: [cutoff, limit]),
-							) as Array<{ value: string; count: number }>
+						`,
+							input.serviceName
+								? [cutoff, input.serviceName, limit]
+								: [cutoff, limit],
+						)
 						return rows
 					}
 				}
 
 				if (input.type === "traces") {
 					if (input.field === "service") {
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							value: string
+							count: number
+						}>(
+							`
 							SELECT service_name AS value, COUNT(*) AS count
 							FROM trace_summaries
 							WHERE started_at_ms >= ?
 							GROUP BY service_name
 							ORDER BY count DESC, value ASC
 							LIMIT ?
-						`)
-							.all(cutoff, limit) as Array<{ value: string; count: number }>
+						`,
+							[cutoff, limit],
+						)
 						return rows
 					}
 					if (input.field === "operation") {
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							value: string
+							count: number
+						}>(
+							`
 							SELECT root_operation_name AS value, COUNT(*) AS count
 							FROM trace_summaries
 							WHERE started_at_ms >= ?
@@ -2746,17 +2582,19 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							GROUP BY root_operation_name
 							ORDER BY count DESC, value ASC
 							LIMIT ?
-						`)
-							.all(
-								...(input.serviceName
-									? [cutoff, input.serviceName, limit]
-									: [cutoff, limit]),
-							) as Array<{ value: string; count: number }>
+						`,
+							input.serviceName
+								? [cutoff, input.serviceName, limit]
+								: [cutoff, limit],
+						)
 						return rows
 					}
 					if (input.field === "status") {
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							value: string
+							count: number
+						}>(
+							`
 							SELECT CASE WHEN error_count > 0 THEN 'error' ELSE 'ok' END AS value, COUNT(*) AS count
 							FROM trace_summaries
 							WHERE started_at_ms >= ?
@@ -2764,12 +2602,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							GROUP BY value
 							ORDER BY count DESC
 							LIMIT ?
-						`)
-							.all(
-								...(input.serviceName
-									? [cutoff, input.serviceName, limit]
-									: [cutoff, limit]),
-							) as Array<{ value: string; count: number }>
+						`,
+							input.serviceName
+								? [cutoff, input.serviceName, limit]
+								: [cutoff, limit],
+						)
 						return rows
 					}
 					if (input.field === "attribute_keys") {
@@ -2799,8 +2636,12 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							params.push(cutoff)
 						}
 						params.push(FACET_VALUE_MAX_LEN, limit)
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							value: string
+							count: number
+							distinct_values: number
+						}>(
+							`
 							SELECT key AS value,
 							       COUNT(DISTINCT trace_id) AS count,
 							       COUNT(DISTINCT value) AS distinct_values
@@ -2813,12 +2654,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							         count DESC,
 							         value ASC
 							LIMIT ?
-						`)
-							.all(...params) as Array<{
-							value: string
-							count: number
-							distinct_values: number
-						}>
+						`,
+							params,
+						)
 						return rows.map((row) => ({ value: row.value, count: row.count }))
 					}
 					if (input.field === "attribute_values") {
@@ -2833,8 +2671,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						]
 						if (input.serviceName) params.push(input.serviceName)
 						params.push(limit)
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							value: string
+							count: number
+						}>(
+							`
 							SELECT sa.value AS value, COUNT(DISTINCT sa.trace_id) AS count
 							FROM span_attributes sa
 							JOIN spans s ON s.trace_id = sa.trace_id AND s.span_id = sa.span_id
@@ -2844,8 +2685,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							GROUP BY sa.value
 							ORDER BY count DESC, value ASC
 							LIMIT ?
-						`)
-							.all(...params) as Array<{ value: string; count: number }>
+						`,
+							params,
+						)
 						return rows
 					}
 				}
@@ -2958,38 +2800,40 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const loadSpanAttrValues = (
 			spans: ReadonlyArray<{ trace_id: string; span_id: string }>,
 			keys: readonly string[],
-		): Map<string, Map<string, string>> => {
-			if (spans.length === 0 || keys.length === 0) return new Map()
-			const spanPlaceholders = spans.map(() => "(?, ?)").join(", ")
-			const keyPlaceholders = keys.map(() => "?").join(", ")
-			const spanParams = spans.flatMap((s) => [s.trace_id, s.span_id])
+		) =>
+			Effect.gen(function* () {
+				if (spans.length === 0 || keys.length === 0) return new Map()
+				const spanPlaceholders = spans.map(() => "(?, ?)").join(", ")
+				const keyPlaceholders = keys.map(() => "?").join(", ")
+				const spanParams = spans.flatMap((s) => [s.trace_id, s.span_id])
 
-			const rows = db
-				.query(`
+				const rows = yield* queryRows<{
+					trace_id: string
+					span_id: string
+					key: string
+					value: string
+				}>(
+					`
 				SELECT trace_id, span_id, key, value
 				FROM span_attributes
 				WHERE (trace_id, span_id) IN (VALUES ${spanPlaceholders})
 				AND key IN (${keyPlaceholders})
-			`)
-				.all(...spanParams, ...keys) as Array<{
-				trace_id: string
-				span_id: string
-				key: string
-				value: string
-			}>
+			`,
+					[...spanParams, ...keys],
+				)
 
-			const result = new Map<string, Map<string, string>>()
-			for (const row of rows) {
-				const spanKey = `${row.trace_id}:${row.span_id}`
-				let attrs = result.get(spanKey)
-				if (!attrs) {
-					attrs = new Map()
-					result.set(spanKey, attrs)
+				const result = new Map<string, Map<string, string>>()
+				for (const row of rows) {
+					const spanKey = `${row.trace_id}:${row.span_id}`
+					let attrs = result.get(spanKey)
+					if (!attrs) {
+						attrs = new Map()
+						result.set(spanKey, attrs)
+					}
+					attrs.set(row.key, row.value)
 				}
-				attrs.set(row.key, row.value)
-			}
-			return result
-		}
+				return result
+			})
 
 		const searchAiCalls = Effect.fn("motel/TelemetryStore.searchAiCalls")(
 			function* (input: AiCallSearch) {
@@ -3000,18 +2844,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						1000
 				const limit = input.limit ?? 20
 
-				return yield* Effect.sync(() => {
+				return yield* Effect.gen(function* () {
 					const { clauses, params } = buildAiWhereClauses(input, cutoff)
 
-					const rows = db
-						.query(`
-					SELECT s.trace_id, s.span_id, s.service_name, s.operation_name, s.start_time_ms, s.duration_ms, s.status
-					FROM spans AS s
-					WHERE ${clauses.join(" AND ")}
-					ORDER BY s.start_time_ms DESC
-					LIMIT ?
-				`)
-						.all(...params, limit) as Array<{
+					const rows = yield* queryRows<{
 						trace_id: string
 						span_id: string
 						service_name: string
@@ -3019,7 +2855,16 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						start_time_ms: number
 						duration_ms: number
 						status: string
-					}>
+					}>(
+						`
+					SELECT s.trace_id, s.span_id, s.service_name, s.operation_name, s.start_time_ms, s.duration_ms, s.status
+					FROM spans AS s
+					WHERE ${clauses.join(" AND ")}
+					ORDER BY s.start_time_ms DESC
+					LIMIT ?
+				`,
+						[...params, limit],
+					)
 
 					if (rows.length === 0) return [] as readonly AiCallSummary[]
 
@@ -3040,23 +2885,24 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						AI_ATTR_MAP.prompt,
 						AI_ATTR_MAP.responseText,
 					]
-					const attrMap = loadSpanAttrValues(rows, summaryAttrKeys)
+					const attrMap = yield* loadSpanAttrValues(rows, summaryAttrKeys)
 
 					// Count tool call child spans per AI span
 					const spanPlaceholders = rows.map(() => "(?, ?)").join(", ")
 					const spanParams = rows.flatMap((r) => [r.trace_id, r.span_id])
-					const toolCountRows = db
-						.query(`
+					const toolCountRows = yield* queryRows<{
+						parent_span_id: string
+						cnt: number
+					}>(
+						`
 					SELECT parent_span_id, COUNT(*) AS cnt
 					FROM spans
 					WHERE (trace_id, parent_span_id) IN (VALUES ${spanPlaceholders})
 					AND operation_name LIKE 'ai.toolCall%'
 					GROUP BY trace_id, parent_span_id
-				`)
-						.all(...spanParams) as Array<{
-						parent_span_id: string
-						cnt: number
-					}>
+				`,
+						spanParams,
+					)
 					const toolCounts = new Map(
 						toolCountRows.map((r) => [r.parent_span_id, r.cnt]),
 					)
@@ -3106,24 +2952,22 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const getAiCall = Effect.fn("motel/TelemetryStore.getAiCall")(function* (
 			spanId: string,
 		) {
-			return yield* Effect.sync(() => {
-				const row = db
-					.query(`
-					SELECT * FROM spans WHERE span_id = ? AND operation_name LIKE 'ai.%' LIMIT 1
-				`)
-					.get(spanId) as SpanRow | null
+			return yield* Effect.gen(function* () {
+				const row =
+					(yield* queryRows<SpanRow>(
+						`SELECT * FROM spans WHERE span_id = ? AND operation_name LIKE 'ai.%' LIMIT 1`,
+						[spanId],
+					))[0] ?? null
 				if (!row) return null
 
 				// Load all attributes for this span
-				const attrRows = db
-					.query(`
-					SELECT key, value FROM span_attributes
-					WHERE trace_id = ? AND span_id = ?
-				`)
-					.all(row.trace_id, row.span_id) as Array<{
+				const attrRows = yield* queryRows<{
 					key: string
 					value: string
-				}>
+				}>(
+					`SELECT key, value FROM span_attributes WHERE trace_id = ? AND span_id = ?`,
+					[row.trace_id, row.span_id],
+				)
 				const attrs = new Map(attrRows.map((r) => [r.key, r.value]))
 				const get = (key: string) => attrs.get(key) ?? null
 				const getNum = (key: string) => {
@@ -3132,14 +2976,15 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				}
 
 				// Load tool call child spans
-				const toolCallRows = db
-					.query(`
+				const toolCallRows = yield* queryRows<SpanRow>(
+					`
 					SELECT span_id, operation_name, duration_ms, status, attributes_json
 					FROM spans
 					WHERE trace_id = ? AND parent_span_id = ? AND operation_name LIKE 'ai.toolCall%'
 					ORDER BY start_time_ms ASC
-				`)
-					.all(row.trace_id, row.span_id) as SpanRow[]
+				`,
+					[row.trace_id, row.span_id],
+				)
 
 				const toolCalls = toolCallRows.map((tc) => {
 					const tcAttrs = JSON.parse(tc.attributes_json) as Record<
@@ -3156,11 +3001,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				})
 
 				// Load correlated logs
-				const logRows = db
-					.query(`
-					SELECT * FROM logs WHERE span_id = ? ORDER BY timestamp_ms ASC
-				`)
-					.all(row.span_id) as LogRow[]
+				const logRows = yield* queryRows<LogRow>(
+					`SELECT * FROM logs WHERE span_id = ? ORDER BY timestamp_ms ASC`,
+					[row.span_id],
+				)
 				const logs = logRows.map(parseLogRow)
 
 				// Parse prompt - try as JSON first for structured display
@@ -3244,25 +3088,26 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						1000
 				const limit = input.limit ?? 20
 
-				return yield* Effect.sync(() => {
+				return yield* Effect.gen(function* () {
 					const { clauses, params } = buildAiWhereClauses(input, cutoff)
 
 					// For status groupBy, we can do it purely from the spans table
 					if (input.groupBy === "status") {
-						const rows = db
-							.query(`
+						const rows = yield* queryRows<{
+							grp: string
+							count: number
+							avg_dur: number
+						}>(
+							`
 						SELECT s.status AS grp, COUNT(*) AS count, AVG(s.duration_ms) AS avg_dur
 						FROM spans AS s
 						WHERE ${clauses.join(" AND ")}
 						GROUP BY s.status
 						ORDER BY count DESC
 						LIMIT ?
-					`)
-							.all(...params, limit) as Array<{
-							grp: string
-							count: number
-							avg_dur: number
-						}>
+					`,
+							[...params, limit],
+						)
 
 						if (input.agg === "count")
 							return rows.map((r) => ({
@@ -3293,8 +3138,13 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					if (!groupByAttrKey) return []
 
 					// First get the matching spans with their group values
-					const rows = db
-						.query(`
+					const rows = yield* queryRows<{
+						grp: string
+						span_id: string
+						duration_ms: number
+						status: string
+					}>(
+						`
 					SELECT
 						COALESCE(ga.value, 'unknown') AS grp,
 						s.span_id,
@@ -3304,13 +3154,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					LEFT JOIN span_attributes AS ga
 						ON ga.trace_id = s.trace_id AND ga.span_id = s.span_id AND ga.key = ?
 					WHERE ${clauses.join(" AND ")}
-				`)
-						.all(groupByAttrKey, ...params) as Array<{
-						grp: string
-						span_id: string
-						duration_ms: number
-						status: string
-					}>
+				`,
+						[groupByAttrKey, ...params],
+					)
 
 					// Group and aggregate in JS (need p95 and token aggregation)
 					const groups = new Map<
@@ -3341,16 +3187,17 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						const allSpanIds = [...groups.values()].flatMap((b) => b.spanIds)
 						if (allSpanIds.length > 0) {
 							const placeholders = allSpanIds.map(() => "?").join(", ")
-							const tokenRows = db
-								.query(`
+							const tokenRows = yield* queryRows<{
+								span_id: string
+								tokens: number
+							}>(
+								`
 							SELECT span_id, CAST(value AS REAL) AS tokens
 							FROM span_attributes
 							WHERE key = ? AND span_id IN (${placeholders})
-						`)
-								.all(tokenKey, ...allSpanIds) as Array<{
-								span_id: string
-								tokens: number
-							}>
+						`,
+								[tokenKey, ...allSpanIds],
+							)
 
 							const tokenBySpan = new Map(
 								tokenRows.map((r) => [r.span_id, r.tokens]),
