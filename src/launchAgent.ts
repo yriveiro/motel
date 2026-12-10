@@ -392,7 +392,11 @@ export type LaunchAgentStatus = {
 	}
 }
 
+export const MACOS_ONLY_MESSAGE =
+	"Motel service management is available only on macOS LaunchAgent hosts."
+
 export type LaunchAgentManager = {
+	readonly available: boolean
 	readonly status: Effect.Effect<LaunchAgentStatus, LaunchAgentError>
 	readonly install: (
 		replace: boolean,
@@ -1028,6 +1032,13 @@ export const createLaunchAgentManager = (
 	}
 	const timeoutMs = options.readinessTimeoutMs ?? 30_000
 	const pollMs = options.readinessPollMs ?? 100
+	const available = operations.platform === "darwin"
+	const macOnly = <A>(effect: Effect.Effect<A, LaunchAgentError>) =>
+		available
+			? effect
+			: Effect.fail(
+					new LaunchAgentError("unsupported-platform", MACOS_ONLY_MESSAGE),
+				)
 	const run = <A>(effect: () => Promise<A>) =>
 		Effect.tryPromise({
 			try: effect,
@@ -1037,12 +1048,13 @@ export const createLaunchAgentManager = (
 					: new LaunchAgentError("command-failed", errorMessage(error), error),
 		})
 	return {
-		status: run(() => buildStatus(operations, spec)),
+		available,
+		status: macOnly(run(() => buildStatus(operations, spec))),
 		install: (replace) =>
-			run(() => install(replace, operations, spec, timeoutMs, pollMs)),
-		uninstall: run(() => uninstall(operations, spec)),
-		start: run(() => start(operations, spec, timeoutMs, pollMs)),
-		stop: run(() => stop(operations, spec, timeoutMs, pollMs)),
-		restart: run(() => restart(operations, spec, timeoutMs, pollMs)),
+			macOnly(run(() => install(replace, operations, spec, timeoutMs, pollMs))),
+		uninstall: macOnly(run(() => uninstall(operations, spec))),
+		start: macOnly(run(() => start(operations, spec, timeoutMs, pollMs))),
+		stop: macOnly(run(() => stop(operations, spec, timeoutMs, pollMs))),
+		restart: macOnly(run(() => restart(operations, spec, timeoutMs, pollMs))),
 	}
 }
