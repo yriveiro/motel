@@ -1295,7 +1295,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							),
 						),
 					),
-					Schedule.spaced(`${config.otel.retentionIntervalSeconds} seconds`),
+					Schedule.fixed(`${config.otel.retentionIntervalSeconds} seconds`),
 				),
 			)
 
@@ -1306,7 +1306,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// catch up adaptively (see VACUUM_PAGES_BUSY/PANIC) without
 			// changing the cost of the heavier delete sweep.
 			yield* Effect.forkScoped(
-				Effect.repeat(reclaimSpace(), Schedule.spaced("10 seconds")),
+				Effect.repeat(reclaimSpace(), Schedule.fixed("10 seconds")),
 			)
 
 			// Periodically refresh query planner stats. `PRAGMA optimize` is a
@@ -1316,7 +1316,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// frequent enough that the attribute picker stays snappy.
 			const refreshPlannerStats = execute(`PRAGMA optimize`).pipe(Effect.ignore)
 			yield* Effect.forkScoped(
-				Effect.repeat(refreshPlannerStats, Schedule.spaced("15 minutes")),
+				Effect.repeat(refreshPlannerStats, Schedule.fixed("15 minutes")),
 			)
 		}
 
