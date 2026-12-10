@@ -1,32 +1,20 @@
 import path from "node:path"
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
-import { ByteSize, Effect, FileSystem, Layer } from "effect"
+import { ByteSize, Duration, Effect, FileSystem, Layer } from "effect"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpMiddleware from "effect/http/HttpMiddleware"
 import * as HttpRouter from "effect/http/HttpRouter"
-import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as HttpStaticServer from "effect/http/HttpStaticServer"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { config } from "./config.js"
 import type { LogItem, TraceItem } from "./domain.js"
-import { MotelHttpApi } from "./httpApi.js"
+import { MotelHttpApi, NotFoundError } from "./httpApi.js"
 import {
-	AI_LIST,
-	parseListParams as decodeListParams,
 	requestUrl as decodeRequestUrl,
-	type ListBounds,
-	type ListParams,
-	LOG_LIST,
-	LOG_STATS,
 	listMeta,
 	logCursorArgs,
 	paginateLogs,
 	paginateSummaries,
-	parseLimit,
-	parseLookbackMinutes,
-	SPAN_LIST,
-	TRACE_LIST,
-	TRACE_STATS,
 	traceCursorArgs,
 } from "./httpListPolicy.js"
 import { escapeMarkup } from "./markup.js"
@@ -47,6 +35,10 @@ import {
 	encodeProtobufTraceSuccess,
 } from "./otlpProtobuf.js"
 import {
+	attributeContainsFiltersFromEntries,
+	attributeFiltersFromEntries,
+} from "./queryFilters.js"
+import {
 	MOTEL_SERVICE_ID,
 	MOTEL_VERSION,
 	processIdentity,
@@ -66,17 +58,17 @@ let serverStartedAt: string = new Date().toISOString()
 
 const requestUrl = (request: { readonly url: string }) =>
 	decodeRequestUrl(request, config.otel.baseUrl)
-const parseListParams = (
-	request: { readonly url: string },
-	bounds: ListBounds,
-) => decodeListParams(request, bounds, config.otel.baseUrl)
 
-const jsonResponse = (value: unknown, status = 200) =>
-	HttpServerResponse.jsonUnsafe(value, { status })
-const textResponse = (value: string) => HttpServerResponse.text(value)
-const htmlResponse = (value: string) => HttpServerResponse.html(value)
-const notFoundResponse = (message = "Not found") =>
-	jsonResponse({ error: message }, 404)
+const readAttributeFilters = (request: { readonly url: string }) => {
+	const url = requestUrl(request)
+	return {
+		attributeFilters: attributeFiltersFromEntries(url.searchParams.entries()),
+		attributeContainsFilters: attributeContainsFiltersFromEntries(
+			url.searchParams.entries(),
+		),
+	}
+}
+
 const healthPayload = () => ({
 	ok: true,
 	service: MOTEL_SERVICE_ID,
@@ -96,22 +88,6 @@ const errorMessage = (error: unknown): string =>
 const withRead = <A>(
 	f: (store: TelemetryStoreReadonly["Service"]) => Effect.Effect<A, Error>,
 ) => Effect.flatMap(TelemetryStoreReadonly, f)
-// Response-building helpers are generic in R so a handler can depend
-// on AsyncIngest (worker-RPC path) or TelemetryStoreReadonly (query
-// path) without forcing every handler onto the same service surface.
-const respondJson = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
-	Effect.match(effect, {
-		onFailure: (error) => jsonResponse({ error: errorMessage(error) }, 500),
-		onSuccess: (value) => jsonResponse(value),
-	})
-const respondRaw = <R>(
-	effect: Effect.Effect<ReturnType<typeof jsonResponse>, unknown, R>,
-) =>
-	Effect.match(effect, {
-		onFailure: (error) => jsonResponse({ error: errorMessage(error) }, 500),
-		onSuccess: (value) => value,
-	})
-
 const INSERTED_SPANS_HEADER = "x-motel-inserted-spans"
 const INSERTED_LOGS_HEADER = "x-motel-inserted-logs"
 
@@ -130,8 +106,16 @@ const logIngest = (
 // filter values (service, severity, traceId, spanId, body), runs the
 // store query with limit+1 to detect a next page, and shapes the
 // paginated response.
+type LogPageQuery = {
+	readonly limit: number
+	readonly lookbackMinutes: number
+	readonly cursor: Parameters<typeof logCursorArgs>[0]
+	readonly attributeFilters: Readonly<Record<string, string>>
+	readonly attributeContainsFilters: Readonly<Record<string, string>>
+}
+
 const loadLogsPage = (
-	params: ListParams,
+	query: LogPageQuery,
 	filters: {
 		readonly serviceName?: string | null
 		readonly severity?: string | null
@@ -144,30 +128,14 @@ const loadLogsPage = (
 		withRead((store) =>
 			store.searchLogs({
 				...filters,
-				...logCursorArgs(params.cursor),
-				attributeFilters: params.attributeFilters,
-				attributeContainsFilters: params.attributeContainsFilters,
-				lookbackMinutes: params.lookbackMinutes,
-				limit: params.limit + 1,
+				...logCursorArgs(query.cursor),
+				attributeFilters: query.attributeFilters,
+				attributeContainsFilters: query.attributeContainsFilters,
+				lookbackMinutes: query.lookbackMinutes,
+				limit: query.limit + 1,
 			}),
 		),
-		(logs) => paginateLogs(logs, params),
-	)
-
-const handleLogSearch = (request: { readonly url: string }) =>
-	respondRaw(
-		Effect.gen(function* () {
-			const params = parseListParams(request, LOG_LIST)
-			return jsonResponse(
-				yield* loadLogsPage(params, {
-					serviceName: params.url.searchParams.get("service"),
-					severity: params.url.searchParams.get("severity"),
-					traceId: params.url.searchParams.get("traceId"),
-					spanId: params.url.searchParams.get("spanId"),
-					body: params.url.searchParams.get("body"),
-				}),
-			)
-		}),
+		(logs) => paginateLogs(logs, query),
 	)
 
 const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
@@ -242,11 +210,9 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 	"telemetry",
 	(handlers) =>
 		handlers
-			.handleRaw("root", () =>
+			.handle("root", () =>
 				Effect.succeed(
-					textResponse(
-						"motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n",
-					),
+					"motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n",
 				),
 			)
 			.handle("health", () =>
@@ -370,224 +336,198 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					}),
 				),
 			)
-			.handleRaw("services", () =>
-				respondJson(
-					Effect.map(
-						withRead((store) => store.listServices),
-						(data) => ({ data }),
-					),
-				),
+			.handle("services", () =>
+				Effect.map(
+					withRead((store) => store.listServices),
+					(data) => ({ data }),
+				).pipe(Effect.orDie),
 			)
-			.handleRaw("traces", ({ request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, TRACE_LIST)
-						const data = yield* withRead((store) =>
-							store.listTraceSummaries(params.url.searchParams.get("service"), {
-								limit: params.limit + 1,
-								lookbackMinutes: params.lookbackMinutes,
-								...traceCursorArgs(params.cursor),
-							}),
-						)
-						return jsonResponse(paginateSummaries(data, params))
-					}),
-				),
+			.handle("traces", ({ query }) =>
+				Effect.gen(function* () {
+					const lookbackMinutes = Duration.toMinutes(query.lookback)
+					const data = yield* withRead((store) =>
+						store.listTraceSummaries(query.service ?? null, {
+							limit: query.limit + 1,
+							lookbackMinutes,
+							...traceCursorArgs(query.cursor ?? null),
+						}),
+					).pipe(Effect.orDie)
+					return paginateSummaries(data, {
+						limit: query.limit,
+						lookbackMinutes,
+					})
+				}),
 			)
-			.handleRaw("searchTraces", ({ request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, TRACE_LIST)
-						const data = yield* withRead((store) =>
-							store.searchTraceSummaries({
-								serviceName: params.url.searchParams.get("service"),
-								operation: params.url.searchParams.get("operation"),
-								status:
-									(params.url.searchParams.get("status") as
-										| "ok"
-										| "error"
-										| null) ?? null,
-								minDurationMs: params.url.searchParams.get("minDurationMs")
-									? Number.parseFloat(
-											params.url.searchParams.get("minDurationMs") ?? "",
-										)
-									: null,
-								attributeFilters: params.attributeFilters,
-								aiText: params.url.searchParams.get("aiText"),
-								limit: params.limit + 1,
-								lookbackMinutes: params.lookbackMinutes,
-								...traceCursorArgs(params.cursor),
-							}),
-						)
-						return jsonResponse(paginateSummaries(data, params))
-					}),
-				),
+			.handle("searchTraces", ({ query, request }) =>
+				Effect.gen(function* () {
+					const lookbackMinutes = Duration.toMinutes(query.lookback)
+					const data = yield* withRead((store) =>
+						store.searchTraceSummaries({
+							serviceName: query.service ?? null,
+							operation: query.operation ?? null,
+							status: query.status ?? null,
+							minDurationMs: query.minDurationMs ?? null,
+							...readAttributeFilters(request),
+							aiText: query.aiText ?? null,
+							limit: query.limit + 1,
+							lookbackMinutes,
+							...traceCursorArgs(query.cursor ?? null),
+						}),
+					).pipe(Effect.orDie)
+					return paginateSummaries(data, {
+						limit: query.limit,
+						lookbackMinutes,
+					})
+				}),
 			)
-			.handleRaw("traceStats", ({ request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, TRACE_STATS)
-						const groupBy = params.url.searchParams.get("groupBy")
-						const agg = params.url.searchParams.get("agg")
-						if (
-							!groupBy ||
-							(agg !== "count" &&
-								agg !== "avg_duration" &&
-								agg !== "p95_duration" &&
-								agg !== "error_rate")
-						) {
-							return jsonResponse(
-								{
-									error:
-										"Expected groupBy and agg=count|avg_duration|p95_duration|error_rate",
-								},
-								400,
-							)
-						}
-						const data = yield* withRead((store) =>
-							store.traceStats({
-								groupBy,
-								agg,
-								serviceName: params.url.searchParams.get("service"),
-								operation: params.url.searchParams.get("operation"),
-								status:
-									(params.url.searchParams.get("status") as
-										| "ok"
-										| "error"
-										| null) ?? null,
-								minDurationMs: params.url.searchParams.get("minDurationMs")
-									? Number.parseFloat(
-											params.url.searchParams.get("minDurationMs") ?? "",
-										)
-									: null,
-								attributeFilters: params.attributeFilters,
-								limit: params.limit,
-								lookbackMinutes: params.lookbackMinutes,
-							}),
-						)
-						return jsonResponse({ data })
-					}),
-				),
+			.handle("traceStats", ({ query, request }) =>
+				Effect.gen(function* () {
+					const data = yield* withRead((store) =>
+						store.traceStats({
+							groupBy: query.groupBy,
+							agg: query.agg,
+							serviceName: query.service ?? null,
+							operation: query.operation ?? null,
+							status: query.status ?? null,
+							minDurationMs: query.minDurationMs ?? null,
+							...readAttributeFilters(request),
+							limit: query.limit,
+							lookbackMinutes: Duration.toMinutes(query.lookback),
+						}),
+					).pipe(Effect.orDie)
+					return { data }
+				}),
 			)
-			.handleRaw("searchSpans", ({ request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, SPAN_LIST)
-						const data = yield* withRead((store) =>
-							store.searchSpans({
-								serviceName: params.url.searchParams.get("service"),
-								traceId: params.url.searchParams.get("traceId"),
-								operation: params.url.searchParams.get("operation"),
-								parentOperation: params.url.searchParams.get("parentOperation"),
-								status:
-									(params.url.searchParams.get("status") as
-										| "ok"
-										| "error"
-										| null) ?? null,
-								attributeFilters: params.attributeFilters,
-								attributeContainsFilters: params.attributeContainsFilters,
-								limit: params.limit + 1,
-								lookbackMinutes: params.lookbackMinutes,
-							}),
-						)
-						const truncated = data.length > params.limit
-						const page = truncated ? data.slice(0, params.limit) : data
-						return jsonResponse({
-							data: page,
-							meta: listMeta({
-								limit: params.limit,
-								lookbackMinutes: params.lookbackMinutes,
-								returned: page.length,
-								truncated,
-								nextCursor: null,
-							}),
-						})
-					}),
-				),
+			.handle("searchSpans", ({ query, request }) =>
+				Effect.gen(function* () {
+					const lookbackMinutes = Duration.toMinutes(query.lookback)
+					const data = yield* withRead((store) =>
+						store.searchSpans({
+							serviceName: query.service ?? null,
+							traceId: query.traceId ?? null,
+							operation: query.operation ?? null,
+							parentOperation: query.parentOperation ?? null,
+							status: query.status ?? null,
+							...readAttributeFilters(request),
+							limit: query.limit + 1,
+							lookbackMinutes,
+						}),
+					).pipe(Effect.orDie)
+					const truncated = data.length > query.limit
+					const page = truncated ? data.slice(0, query.limit) : data
+					return {
+						data: page,
+						meta: listMeta({
+							limit: query.limit,
+							lookbackMinutes,
+							returned: page.length,
+							truncated,
+							nextCursor: null,
+						}),
+					}
+				}),
 			)
-			.handleRaw("traceLogs", ({ params: route, request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, LOG_LIST)
-						return jsonResponse(
-							yield* loadLogsPage(params, { traceId: route.traceId }),
-						)
-					}),
-				),
+			.handle("traceLogs", ({ params, query, request }) =>
+				loadLogsPage(
+					{
+						limit: query.limit,
+						lookbackMinutes: Duration.toMinutes(query.lookback),
+						cursor: query.cursor ?? null,
+						...readAttributeFilters(request),
+					},
+					{ traceId: params.traceId },
+				).pipe(Effect.orDie),
 			)
-			.handleRaw("traceSpans", ({ params }) =>
-				respondJson(
-					Effect.map(
-						withRead((store) => store.listTraceSpans(params.traceId)),
-						(data) => ({ data }),
-					),
-				),
+			.handle("traceSpans", ({ params }) =>
+				Effect.map(
+					withRead((store) => store.listTraceSpans(params.traceId)),
+					(data) => ({ data }),
+				).pipe(Effect.orDie),
 			)
-			.handleRaw("spanLogs", ({ params: route, request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, LOG_LIST)
-						return jsonResponse(
-							yield* loadLogsPage(params, { spanId: route.spanId }),
-						)
-					}),
-				),
+			.handle("spanLogs", ({ params, query, request }) =>
+				loadLogsPage(
+					{
+						limit: query.limit,
+						lookbackMinutes: Duration.toMinutes(query.lookback),
+						cursor: query.cursor ?? null,
+						...readAttributeFilters(request),
+					},
+					{ spanId: params.spanId },
+				).pipe(Effect.orDie),
 			)
-			.handleRaw("span", ({ params }) =>
-				respondRaw(
-					Effect.flatMap(
-						withRead((store) => store.getSpan(params.spanId)),
-						(data) =>
-							Effect.succeed(
-								data
-									? jsonResponse({ data })
-									: notFoundResponse("Span not found"),
-							),
-					),
-				),
+			.handle("span", ({ params }) =>
+				Effect.gen(function* () {
+					const data = yield* withRead((store) =>
+						store.getSpan(params.spanId),
+					).pipe(Effect.orDie)
+					if (!data) {
+						return yield* new NotFoundError({ error: "Span not found" })
+					}
+					return { data }
+				}),
 			)
-			.handleRaw("trace", ({ params }) =>
-				respondRaw(
-					Effect.flatMap(
-						withRead((store) => store.getTrace(params.traceId)),
-						(data) =>
-							Effect.succeed(
-								data
-									? jsonResponse({ data })
-									: notFoundResponse("Trace not found"),
-							),
-					),
-				),
+			.handle("trace", ({ params }) =>
+				Effect.gen(function* () {
+					const data = yield* withRead((store) =>
+						store.getTrace(params.traceId),
+					).pipe(Effect.orDie)
+					if (!data) {
+						return yield* new NotFoundError({ error: "Trace not found" })
+					}
+					return { data }
+				}),
 			)
-			.handleRaw("logs", ({ request }) => handleLogSearch(request))
-			.handleRaw("searchLogs", ({ request }) => handleLogSearch(request))
-			.handleRaw("logStats", ({ request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, LOG_STATS)
-						const groupBy = params.url.searchParams.get("groupBy")
-						const agg = params.url.searchParams.get("agg")
-						if (!groupBy || agg !== "count") {
-							return jsonResponse(
-								{ error: "Expected groupBy and agg=count" },
-								400,
-							)
-						}
-						const data = yield* withRead((store) =>
-							store.logStats({
-								groupBy,
-								agg: "count",
-								serviceName: params.url.searchParams.get("service"),
-								traceId: params.url.searchParams.get("traceId"),
-								spanId: params.url.searchParams.get("spanId"),
-								body: params.url.searchParams.get("body"),
-								attributeFilters: params.attributeFilters,
-								limit: params.limit,
-								lookbackMinutes: params.lookbackMinutes,
-							}),
-						)
-						return jsonResponse({ data })
-					}),
-				),
+			.handle("logs", ({ query, request }) =>
+				loadLogsPage(
+					{
+						limit: query.limit,
+						lookbackMinutes: Duration.toMinutes(query.lookback),
+						cursor: query.cursor ?? null,
+						...readAttributeFilters(request),
+					},
+					{
+						serviceName: query.service ?? null,
+						severity: query.severity ?? null,
+						traceId: query.traceId ?? null,
+						spanId: query.spanId ?? null,
+						body: query.body ?? null,
+					},
+				).pipe(Effect.orDie),
+			)
+			.handle("searchLogs", ({ query, request }) =>
+				loadLogsPage(
+					{
+						limit: query.limit,
+						lookbackMinutes: Duration.toMinutes(query.lookback),
+						cursor: query.cursor ?? null,
+						...readAttributeFilters(request),
+					},
+					{
+						serviceName: query.service ?? null,
+						severity: query.severity ?? null,
+						traceId: query.traceId ?? null,
+						spanId: query.spanId ?? null,
+						body: query.body ?? null,
+					},
+				).pipe(Effect.orDie),
+			)
+			.handle("logStats", ({ query, request }) =>
+				Effect.gen(function* () {
+					const data = yield* withRead((store) =>
+						store.logStats({
+							groupBy: query.groupBy,
+							agg: "count",
+							serviceName: query.service ?? null,
+							traceId: query.traceId ?? null,
+							spanId: query.spanId ?? null,
+							body: query.body ?? null,
+							...readAttributeFilters(request),
+							limit: query.limit,
+							lookbackMinutes: Duration.toMinutes(query.lookback),
+						}),
+					).pipe(Effect.orDie)
+					return { data }
+				}),
 			)
 			.handle("docs", () =>
 				Effect.succeed({
@@ -605,179 +545,128 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					],
 				}),
 			)
-			.handleRaw("doc", ({ params }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const fileSystem = yield* FileSystem.FileSystem
-						const docFiles: Record<string, string> = {
-							debug: path.resolve(
-								import.meta.dir,
-								"../skills/motel-debug/SKILL.md",
-							),
-							effect: path.resolve(
-								import.meta.dir,
-								"../skills/motel-debug/references/effect.md",
-							),
-						}
-						const filePath = docFiles[params.name]
-						if (!filePath)
-							return notFoundResponse(
-								`Unknown doc: ${params.name}. Available: ${Object.keys(docFiles).join(", ")}`,
-							)
-						return yield* fileSystem.readFileString(filePath).pipe(
-							Effect.map(textResponse),
-							Effect.catch(() =>
-								Effect.succeed(
-									notFoundResponse(`Doc file not found: ${params.name}`),
-								),
-							),
-						)
-					}),
-				),
-			)
-			.handleRaw("facets", ({ request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const url = requestUrl(request)
-						const type = url.searchParams.get("type")
-						const field = url.searchParams.get("field")
-						if ((type !== "traces" && type !== "logs") || !field) {
-							return jsonResponse(
-								{ error: "Expected type=traces|logs and field=<name>" },
-								400,
-							)
-						}
-						const data = yield* withRead((store) =>
-							store.listFacets({
-								type,
-								field,
-								serviceName: url.searchParams.get("service"),
-								key: url.searchParams.get("key"),
-								lookbackMinutes: parseLookbackMinutes(
-									url.searchParams.get("lookback"),
-									config.otel.traceLookbackMinutes,
-								),
-								limit: parseLimit(url.searchParams.get("limit"), 20),
-							}),
-						)
-						return jsonResponse({ data })
-					}),
-				),
-			)
-			.handleRaw("aiCalls", ({ request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, AI_LIST)
-						const data = yield* withRead((store) =>
-							store.searchAiCalls({
-								service: params.url.searchParams.get("service"),
-								traceId: params.url.searchParams.get("traceId"),
-								sessionId: params.url.searchParams.get("sessionId"),
-								functionId: params.url.searchParams.get("functionId"),
-								provider: params.url.searchParams.get("provider"),
-								model: params.url.searchParams.get("model"),
-								operation: params.url.searchParams.get("operation"),
-								status:
-									(params.url.searchParams.get("status") as
-										| "ok"
-										| "error"
-										| null) ?? null,
-								minDurationMs: params.url.searchParams.get("minDurationMs")
-									? Number(params.url.searchParams.get("minDurationMs"))
-									: null,
-								text: params.url.searchParams.get("text"),
-								lookbackMinutes: params.lookbackMinutes,
-								limit: params.limit,
-							}),
-						)
-						return jsonResponse({
-							data,
-							meta: listMeta({
-								limit: params.limit,
-								lookbackMinutes: params.lookbackMinutes,
-								returned: data.length,
-								truncated: false,
-								nextCursor: null,
-							}),
+			.handle("doc", ({ params }) =>
+				Effect.gen(function* () {
+					const fileSystem = yield* FileSystem.FileSystem
+					const docFiles: Record<string, string> = {
+						debug: path.resolve(
+							import.meta.dir,
+							"../skills/motel-debug/SKILL.md",
+						),
+						effect: path.resolve(
+							import.meta.dir,
+							"../skills/motel-debug/references/effect.md",
+						),
+					}
+					const filePath = docFiles[params.name]
+					if (!filePath) {
+						return yield* new NotFoundError({
+							error: `Unknown doc: ${params.name}. Available: ${Object.keys(docFiles).join(", ")}`,
 						})
-					}),
-				),
+					}
+					return yield* fileSystem.readFileString(filePath).pipe(
+						Effect.catch(() =>
+							Effect.fail(
+								new NotFoundError({
+									error: `Doc file not found: ${params.name}`,
+								}),
+							),
+						),
+					)
+				}),
 			)
-			.handleRaw("aiCall", ({ params }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const data = yield* withRead((store) =>
-							store.getAiCall(params.spanId),
-						)
-						if (!data) return notFoundResponse("AI call not found")
-						return jsonResponse({ data })
-					}),
-				),
+			.handle("facets", ({ query }) =>
+				Effect.gen(function* () {
+					const data = yield* withRead((store) =>
+						store.listFacets({
+							type: query.type,
+							field: query.field,
+							serviceName: query.service ?? null,
+							key: query.key ?? null,
+							lookbackMinutes: Duration.toMinutes(query.lookback),
+							limit: query.limit,
+						}),
+					).pipe(Effect.orDie)
+					return { data }
+				}),
 			)
-			.handleRaw("aiStats", ({ request }) =>
-				respondRaw(
-					Effect.gen(function* () {
-						const params = parseListParams(request, AI_LIST)
-						const groupBy = params.url.searchParams.get("groupBy") as
-							| "provider"
-							| "model"
-							| "functionId"
-							| "sessionId"
-							| "status"
-							| null
-						const agg = params.url.searchParams.get("agg") as
-							| "count"
-							| "avg_duration"
-							| "p95_duration"
-							| "total_input_tokens"
-							| "total_output_tokens"
-							| null
-						if (!groupBy || !agg) {
-							return jsonResponse(
-								{ error: "Expected groupBy and agg parameters" },
-								400,
-							)
-						}
-						const data = yield* withRead((store) =>
-							store.aiCallStats({
-								groupBy,
-								agg,
-								service: params.url.searchParams.get("service"),
-								traceId: params.url.searchParams.get("traceId"),
-								sessionId: params.url.searchParams.get("sessionId"),
-								functionId: params.url.searchParams.get("functionId"),
-								provider: params.url.searchParams.get("provider"),
-								model: params.url.searchParams.get("model"),
-								operation: params.url.searchParams.get("operation"),
-								status:
-									(params.url.searchParams.get("status") as
-										| "ok"
-										| "error"
-										| null) ?? null,
-								minDurationMs: params.url.searchParams.get("minDurationMs")
-									? Number(params.url.searchParams.get("minDurationMs"))
-									: null,
-								lookbackMinutes: params.lookbackMinutes,
-								limit: params.limit,
-							}),
-						)
-						return jsonResponse({ data })
-					}),
-				),
+			.handle("aiCalls", ({ query }) =>
+				Effect.gen(function* () {
+					const lookbackMinutes = Duration.toMinutes(query.lookback)
+					const data = yield* withRead((store) =>
+						store.searchAiCalls({
+							service: query.service ?? null,
+							traceId: query.traceId ?? null,
+							sessionId: query.sessionId ?? null,
+							functionId: query.functionId ?? null,
+							provider: query.provider ?? null,
+							model: query.model ?? null,
+							operation: query.operation ?? null,
+							status: query.status ?? null,
+							minDurationMs: query.minDurationMs ?? null,
+							text: query.text ?? null,
+							lookbackMinutes,
+							limit: query.limit,
+						}),
+					).pipe(Effect.orDie)
+					return {
+						data,
+						meta: listMeta({
+							limit: query.limit,
+							lookbackMinutes,
+							returned: data.length,
+							truncated: false,
+							nextCursor: null,
+						}),
+					}
+				}),
 			)
-			.handleRaw("tracePage", ({ params }) =>
-				respondRaw(
-					Effect.flatMap(
-						withRead((store) => store.getTrace(params.traceId)),
-						(trace) =>
-							trace
-								? Effect.map(
-										withRead((store) => store.listTraceLogs(params.traceId)),
-										(logs) => htmlResponse(renderTracePage(trace, logs)),
-									)
-								: Effect.succeed(notFoundResponse("Trace not found")),
-					),
-				),
+			.handle("aiCall", ({ params }) =>
+				Effect.gen(function* () {
+					const data = yield* withRead((store) =>
+						store.getAiCall(params.spanId),
+					).pipe(Effect.orDie)
+					if (!data) {
+						return yield* new NotFoundError({ error: "AI call not found" })
+					}
+					return { data }
+				}),
+			)
+			.handle("aiStats", ({ query }) =>
+				Effect.gen(function* () {
+					const data = yield* withRead((store) =>
+						store.aiCallStats({
+							groupBy: query.groupBy,
+							agg: query.agg,
+							service: query.service ?? null,
+							traceId: query.traceId ?? null,
+							sessionId: query.sessionId ?? null,
+							functionId: query.functionId ?? null,
+							provider: query.provider ?? null,
+							model: query.model ?? null,
+							operation: query.operation ?? null,
+							status: query.status ?? null,
+							minDurationMs: query.minDurationMs ?? null,
+							lookbackMinutes: Duration.toMinutes(query.lookback),
+							limit: query.limit,
+						}),
+					).pipe(Effect.orDie)
+					return { data }
+				}),
+			)
+			.handle("tracePage", ({ params }) =>
+				Effect.gen(function* () {
+					const trace = yield* withRead((store) =>
+						store.getTrace(params.traceId),
+					).pipe(Effect.orDie)
+					if (!trace) {
+						return yield* new NotFoundError({ error: "Trace not found" })
+					}
+					const logs = yield* withRead((store) =>
+						store.listTraceLogs(params.traceId),
+					).pipe(Effect.orDie)
+					return renderTracePage(trace, logs)
+				}),
 			),
 )
 

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import type { AsyncResult } from "effect/reactivity"
 import { Fragment, Suspense, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { MotelClient, queryRetention } from "../api"
+import { defaultLookback, MotelClient, queryRetention } from "../api"
 import {
 	EmptyState,
 	ErrorState,
@@ -27,6 +27,7 @@ export function AiCallsPage() {
 					...(model ? { model } : {}),
 					...(provider ? { provider } : {}),
 					limit: 100,
+					lookback: defaultLookback,
 				},
 			}),
 		[service, model, provider],

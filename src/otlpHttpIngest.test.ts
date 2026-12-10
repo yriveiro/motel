@@ -133,7 +133,7 @@ const waitFor = async <A>(
 
 const findSpanOperation = async (service: string, operation: string) => {
 	const response = await fetch(
-		`${baseUrl}/api/spans/search?service=${encodeURIComponent(service)}&lookback=1440`,
+		`${baseUrl}/api/spans/search?service=${encodeURIComponent(service)}&lookback=1d`,
 	)
 	const body = (await response.json()) as {
 		data: ReadonlyArray<{ span: { operationName: string } }>
@@ -143,7 +143,7 @@ const findSpanOperation = async (service: string, operation: string) => {
 
 const findLogBody = async (service: string, text: string) => {
 	const response = await fetch(
-		`${baseUrl}/api/logs/search?service=${encodeURIComponent(service)}&body=${encodeURIComponent(text)}&lookback=1440`,
+		`${baseUrl}/api/logs/search?service=${encodeURIComponent(service)}&body=${encodeURIComponent(text)}&lookback=1d`,
 	)
 	const body = (await response.json()) as {
 		data: ReadonlyArray<{ body: string }>

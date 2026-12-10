@@ -1,5 +1,5 @@
 import { MotelHttpApi } from "@motel/httpApi"
-import { Layer } from "effect"
+import { Duration, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { AtomHttpApi } from "effect/reactivity"
 
@@ -13,3 +13,5 @@ export const queryRetention = {
 	timeToLive: "5 minutes",
 	staleTime: "10 seconds",
 } as const
+
+export const defaultLookback = Duration.minutes(60)

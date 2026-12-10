@@ -1,73 +1,47 @@
 import { describe, expect, it } from "bun:test"
 import type { LogItem, TraceSummaryItem } from "./domain.js"
 import {
-	LOG_LIST,
-	LOG_STATS,
+	logCursorArgs,
 	paginateLogs,
 	paginateSummaries,
-	parseListParams,
 	traceCursorArgs,
 } from "./httpListPolicy.js"
 
-const BASE_URL = "http://127.0.0.1:27686"
+const trace = (traceId: string, startedAt: number): TraceSummaryItem => ({
+	traceId,
+	serviceName: "api",
+	rootOperationName: `GET /${traceId}`,
+	startedAt: new Date(startedAt),
+	isRunning: false,
+	durationMs: 2,
+	spanCount: 1,
+	errorCount: 0,
+	warnings: [],
+})
 
 describe("HTTP list policy", () => {
-	it("bounds list parameters and extracts attribute filters", () => {
-		const params = parseListParams(
+	it("emits a structured trace cursor and maps it to store args", () => {
+		const page = paginateSummaries(
+			[trace("trace-1", 1000), trace("trace-2", 900)],
 			{
-				url: "/api/logs?limit=9999&lookback=9d&attr.session.id=abc&attrContains.message=failed",
+				limit: 1,
+				lookbackMinutes: 60,
 			},
-			LOG_LIST,
-			BASE_URL,
-		)
-
-		expect(params.limit).toBe(500)
-		expect(params.lookbackMinutes).toBe(24 * 60)
-		expect(params.attributeFilters).toEqual({ "session.id": "abc" })
-		expect(params.attributeContainsFilters).toEqual({ message: "failed" })
-	})
-
-	it("round-trips a trace cursor through page metadata", () => {
-		const traces: readonly TraceSummaryItem[] = [
-			{
-				traceId: "trace-1",
-				serviceName: "api",
-				rootOperationName: "GET /first",
-				startedAt: new Date(1000),
-				isRunning: false,
-				durationMs: 2,
-				spanCount: 1,
-				errorCount: 0,
-				warnings: [],
-			},
-			{
-				traceId: "trace-2",
-				serviceName: "api",
-				rootOperationName: "GET /second",
-				startedAt: new Date(900),
-				isRunning: false,
-				durationMs: 1,
-				spanCount: 1,
-				errorCount: 0,
-				warnings: [],
-			},
-		]
-
-		const page = paginateSummaries(traces, { limit: 1, lookbackMinutes: 60 })
-		const parsed = parseListParams(
-			{ url: `/api/traces?cursor=${page.meta.nextCursor}` },
-			LOG_LIST,
-			BASE_URL,
 		)
 
 		expect(page.meta.truncated).toBe(true)
-		expect(traceCursorArgs(parsed.cursor)).toEqual({
+		expect(page.meta.nextCursor).toEqual({
+			kind: "trace",
+			startedAt: 1000,
+			id: "trace-1",
+		})
+		expect(traceCursorArgs(page.meta.nextCursor)).toEqual({
 			cursorStartedAtMs: 1000,
 			cursorTraceId: "trace-1",
 		})
 	})
 
-	it("formats log page metadata and emits a cursor", () => {
+	it("formats log page metadata and emits a structured cursor", () => {
 		const logs: readonly LogItem[] = [
 			{
 				id: "12",
@@ -90,16 +64,14 @@ describe("HTTP list policy", () => {
 			returned: 1,
 			truncated: false,
 		})
-		expect(page.meta.nextCursor).not.toBeNull()
-	})
-
-	it("keeps aggregate log queries bounded to twenty groups by default", () => {
-		const params = parseListParams(
-			{ url: "/api/logs/stats?groupBy=service&agg=count" },
-			LOG_STATS,
-			BASE_URL,
-		)
-
-		expect(params.limit).toBe(20)
+		expect(page.meta.nextCursor).toEqual({
+			kind: "log",
+			timestamp: 1200,
+			id: "12",
+		})
+		expect(logCursorArgs(page.meta.nextCursor)).toEqual({
+			cursorTimestampMs: 1200,
+			cursorId: "12",
+		})
 	})
 })

@@ -116,7 +116,7 @@ describe("OTel self-telemetry", () => {
 
 			const trace = await waitFor(async () => {
 				const response = await fetch(
-					`${baseUrl}/api/traces?service=otel-probe&lookback=1440`,
+					`${baseUrl}/api/traces?service=otel-probe&lookback=1d`,
 				)
 				const body = (await response.json()) as {
 					data: ReadonlyArray<{
@@ -135,7 +135,7 @@ describe("OTel self-telemetry", () => {
 
 			const log = await waitFor(async () => {
 				const response = await fetch(
-					`${baseUrl}/api/logs?service=otel-probe&lookback=1440`,
+					`${baseUrl}/api/logs?service=otel-probe&lookback=1d`,
 				)
 				const body = (await response.json()) as {
 					data: ReadonlyArray<{ body: string; traceId: string | null }>
