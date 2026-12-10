@@ -9,6 +9,10 @@
 - Stop the managed daemon: `bun run stop`
 - Daemon status JSON: `bun run status`
 - Restart daemon + relaunch TUI: `bun run restart`
+- Install the macOS LaunchAgent: `bun run service:install` (use
+  `motel service install --replace` to rewrite a diverged plist)
+- Inspect the macOS LaunchAgent: `bun run service:status`
+- Remove the macOS LaunchAgent: `bun run service:uninstall`
 - Run the local server in the foreground (no daemon, no TUI): `bun run server`
 - Run tests: `bun run test`
 - Query services via CLI: `bun run cli services`
@@ -102,6 +106,10 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `src/httpListPolicy.ts` owns pure HTTP list/search parameter decoding, bounds, cursors, and pagination metadata shaping.
 - `src/server.ts` runs the local server without the TUI.
 - `src/instructions.ts` contains the copied setup instructions for other Effect apps.
+- `src/launchAgent.ts` is the macOS LaunchAgent adapter: it builds the spec, renders the plist, and runs the fail-closed launchctl state machine behind `createLaunchAgentManager`.
+- `src/serviceLifecycle.ts` routes start/status/stop/restart to the LaunchAgent when the runtime is the machine-global one, otherwise to the detached daemon, and always returns `DaemonStatus`.
+- `src/serviceCommand.ts` parses and executes `motel service install|status|uninstall`, including the isolated-runtime refusal.
+- `src/startupLifecycle.ts` holds the TUI startup helpers (daemon read/start, LaunchAgent-aware conflict inspection) so `StartupGate` never sees launchd types.
 - `src/services/TelemetryStore.ts` persists traces and logs in SQLite and exposes indexed queries through writer and read-only service identifiers.
 - `src/services/TelemetryQuery.ts` proxies read-only store calls to `src/services/telemetryQueryWorker.ts`, keeping synchronous Bun SQLite queries off the HTTP event loop.
 - `src/config.ts` is the source of truth for ports and env-driven OTEL settings.
@@ -122,6 +130,11 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
     by child processes. `tuistory` is a pinned devDependency; when the
     binary is absent the suites report as skipped, with the reason, instead
     of passing without running.
+  - `src/launchAgent.integration.test.ts` drives real launchd with a unique
+    `dev.motel.test-<uuid>` label and a temp plist under `mkdtemp`. It is
+    skipped unless the platform is darwin and `MOTEL_LAUNCHD_INTEGRATION=1`,
+    skips (with the `launchctl` reason) when there is no GUI session, and
+    never touches the user's `dev.motel.local-server` agent.
 
 ## Effect Observability Guidance
 - Inspect the target repo’s existing Effect runtime and observability wiring before adding anything new.
@@ -147,7 +160,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `MOTEL_OTEL_LOGS_EXPORTER_URL`: defaults to `http://127.0.0.1:27686/v1/logs`
 - `MOTEL_OTEL_QUERY_URL`: defaults to `http://127.0.0.1:27686`
 - `MOTEL_OTEL_DB_PATH`: defaults to `${XDG_STATE_HOME:-~/.local/state}/motel/telemetry.sqlite` (one shared DB per machine; daemon log + lock + instance registry live in the same directory)
-- `MOTEL_RUNTIME_DIR`: overrides the daemon log, lock, and instance-registry directory (primarily for isolated tests and custom managed instances)
+- `MOTEL_RUNTIME_DIR`: overrides the daemon log, lock, and instance-registry directory (primarily for isolated tests and custom managed instances). An isolated runtime (`MOTEL_RUNTIME_DIR` or `MOTEL_OTEL_*` overrides) never installs, uninstalls, or stops the machine-global LaunchAgent.
 - `MOTEL_OTEL_TRACE_LOOKBACK_MINUTES`: defaults to `1440` (24h)
 - `MOTEL_OTEL_TRACE_LIMIT`: defaults to `100`
 - `MOTEL_OTEL_LOG_LIMIT`: defaults to `80`

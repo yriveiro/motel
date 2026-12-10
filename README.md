@@ -52,6 +52,52 @@ for any Effect/OTEL app you want to trace.
 
 Requirements: [Bun](https://bun.sh/) matching `package.json` `engines.bun` (`>=1.4.5`).
 
+## Run motel as a macOS service
+
+On macOS you can install motel as a per-user LaunchAgent so the collector
+survives terminal closes, logouts, and reboots. The agent runs the pinned
+`~/.bun/bin/bun ~/.bun/bin/motel server` paths, so keep both binaries in
+place.
+
+For a maintained checkout:
+
+```bash
+bun install --frozen-lockfile && bun run web:build && bun link
+motel service install
+```
+
+`motel service install` writes
+`~/Library/LaunchAgents/dev.motel.local-server.plist`, bootstraps it into
+`gui/<uid>`, enables it, and starts it. It reuses an equivalent plist and
+loads it if the job is not loaded.
+
+```bash
+motel service status      # plist, launchd state, job pid, health, version drift
+motel service install --replace   # rewrite a diverged or malformed plist
+motel service uninstall   # boot the job out and remove the plist
+```
+
+Retention settings survive reinstalls. The installer reads the existing
+plist and carries recognized retention values forward, so this keeps a
+larger cap:
+
+```bash
+MOTEL_OTEL_MAX_DB_SIZE_MB=4096 motel service install --replace
+```
+
+`motel stop` boots the agent out only when the job is loaded and its plist
+matches; otherwise it stops the detached daemon. `motel start` and the TUI use
+the agent when the runtime is the machine-global one and the plist matches, and
+fall back to the detached daemon otherwise.
+
+An isolated runtime — `MOTEL_RUNTIME_DIR` or any `MOTEL_OTEL_*` override
+that moves the port, database, or base URL — never installs, uninstalls, or
+stops the machine-global agent.
+
+SSH caveat: `launchctl bootstrap gui/<uid>` needs an Aqua/GUI session. Run
+`motel service install` from a terminal inside the logged-in GUI session, not
+from an `ssh` shell.
+
 ## How your app connects
 
 Once motel is running, point your app's OTLP/HTTP exporters at these

@@ -106,6 +106,8 @@ try {
 	const help = await run([motel, "--help"], consumerDir)
 	if (!help.includes("motel daemon"))
 		throw new Error("Packed motel binary did not print its help output")
+	if (!help.includes("motel service"))
+		throw new Error("Packed motel binary help is missing the service commands")
 	const runtimeDir = path.join(temp, "runtime")
 	await mkdir(runtimeDir)
 	const runtimeEnv = {
