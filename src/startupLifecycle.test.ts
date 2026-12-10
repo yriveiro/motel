@@ -33,6 +33,7 @@ const conflictStatus = (
 	logPath: "/tmp/motel-test/daemon.log",
 	lockPath: "/tmp/motel-test/daemon.lock",
 	registryPid: null,
+	ingest: "ready",
 	...overrides,
 })
 

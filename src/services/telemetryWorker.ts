@@ -49,6 +49,12 @@ const IngestHandlers = IngestRpcs.toLayer(
 							(cause) => new IngestError({ message: String(cause) }),
 						),
 					),
+			ping: () =>
+				store.checkWritable.pipe(
+					Effect.mapError(
+						(cause) => new IngestError({ message: String(cause) }),
+					),
+				),
 		}
 	}),
 )

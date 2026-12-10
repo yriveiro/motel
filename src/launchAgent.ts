@@ -7,7 +7,6 @@ import {
 	createDaemonManager,
 	type DaemonIdentity,
 	type DaemonStatus,
-	probeIngest,
 	resolveDaemonIdentity,
 } from "./daemon.js"
 import { escapeMarkup } from "./markup.js"
@@ -360,7 +359,6 @@ export type LaunchAgentOperations = {
 	) => Promise<CommandResult>
 	readonly getDaemonStatus: () => Promise<DaemonStatus>
 	readonly stopDaemon: () => Promise<DaemonStatus>
-	readonly probeIngest: () => Promise<boolean>
 	readonly version: string
 }
 
@@ -547,7 +545,7 @@ const waitForReady = async (
 			health.managed &&
 			health.url === spec.identity.baseUrl &&
 			health.databasePath === spec.identity.databasePath &&
-			(await operations.probeIngest())
+			health.ingest === "ready"
 		) {
 			return
 		}
@@ -1017,7 +1015,6 @@ export const defaultLaunchAgentOperations = (
 		},
 		getDaemonStatus: () => Effect.runPromise(daemon.getStatus),
 		stopDaemon: () => Effect.runPromise(daemon.stop),
-		probeIngest: () => probeIngest(spec.identity.baseUrl),
 		version: MOTEL_VERSION,
 	}
 }

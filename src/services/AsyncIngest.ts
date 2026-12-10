@@ -24,6 +24,7 @@ import { Context, Duration, Effect, Exit, Layer, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
+import { setIngestReadiness } from "./ingestReadiness.js"
 import { IngestRpcs } from "./ingestRpc.ts"
 
 // RpcClient.make always surfaces RpcClientError in addition to the
@@ -51,6 +52,7 @@ export const AsyncIngestLive = Layer.effect(
 	AsyncIngest,
 	Effect.gen(function* () {
 		const scope = yield* Scope.Scope
+		yield* Effect.sync(() => setIngestReadiness("starting"))
 		// Keep daemon startup cheap: creating the RPC client here would eagerly
 		// spawn the worker and make /api/health wait on the worker's SQLite
 		// bootstrap. Cache a lazy initializer instead so the worker only starts
@@ -70,11 +72,25 @@ export const AsyncIngestLive = Layer.effect(
 			}),
 			Duration.infinity,
 		)
+		const markReady = Effect.sync(() => setIngestReadiness("ready"))
+		const markFailed = Effect.sync(() => setIngestReadiness("failed"))
+		const failClient = (clientScope: Parameters<typeof Scope.close>[0]) =>
+			Effect.andThen(
+				markFailed,
+				Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient),
+			)
 		// Start the sole writer/maintenance worker immediately, but do not make
-		// HTTP health wait for SQLite bootstrap. Managed readiness still verifies
-		// the worker through explicit ingest probes.
+		// HTTP health wait for SQLite bootstrap. The ping proves the writer can
+		// take the SQLite write lock; its result is cached for /api/health.
 		yield* Effect.forkScoped(
 			getClient.pipe(
+				Effect.flatMap(({ client, clientScope }) =>
+					client
+						.ping(undefined)
+						.pipe(Effect.onError(() => failClient(clientScope))),
+				),
+				Effect.tap(() => markReady),
+				Effect.onError(() => markFailed),
 				Effect.ignore({
 					log: "Unhandled",
 					message: "motel.AsyncIngest.prewarm",
@@ -84,30 +100,20 @@ export const AsyncIngestLive = Layer.effect(
 		return {
 			ingestTraces: (input, options) =>
 				Effect.flatMap(getClient, ({ client, clientScope }) =>
-					client
-						.ingestTraces(input, options)
-						.pipe(
-							Effect.onError(() =>
-								Effect.andThen(
-									Scope.close(clientScope, Exit.void),
-									invalidateClient,
-								),
-							),
-						),
+					client.ingestTraces(input, options).pipe(
+						Effect.tap(() => markReady),
+						Effect.onError(() => failClient(clientScope)),
+					),
 				),
 			ingestLogs: (input, options) =>
 				Effect.flatMap(getClient, ({ client, clientScope }) =>
-					client
-						.ingestLogs(input, options)
-						.pipe(
-							Effect.onError(() =>
-								Effect.andThen(
-									Scope.close(clientScope, Exit.void),
-									invalidateClient,
-								),
-							),
-						),
+					client.ingestLogs(input, options).pipe(
+						Effect.tap(() => markReady),
+						Effect.onError(() => failClient(clientScope)),
+					),
 				),
+			ping: (input, options) =>
+				Effect.flatMap(getClient, ({ client }) => client.ping(input, options)),
 		}
 	}),
 )

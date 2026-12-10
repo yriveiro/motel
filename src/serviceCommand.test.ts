@@ -24,6 +24,7 @@ const daemonStatus = (): DaemonStatus => ({
 	logPath: "/tmp/state/motel/daemon.log",
 	lockPath: "/tmp/state/motel/daemon.lock",
 	registryPid: 2000,
+	ingest: "ready",
 })
 
 const serviceStatus = (): LaunchAgentStatus => ({

@@ -40,4 +40,5 @@ export const IngestRpcs = RpcGroup.make(
 		success: Schema.Struct({ insertedLogs: Schema.Number }),
 		error: IngestError,
 	}),
+	Rpc.make("ping", { error: IngestError }),
 )

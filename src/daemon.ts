@@ -12,6 +12,7 @@ import {
 	type RegistryEntry,
 	removeRegistryEntry,
 } from "./registry.js"
+import type { IngestReadiness } from "./services/ingestReadiness.js"
 import { START_TIMEOUT_MS } from "./timeouts.js"
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")
@@ -25,15 +26,12 @@ const POLL_INTERVAL_MS = 150
  *  every POLL_INTERVAL_MS, so a generous budget would stall the loop. */
 const HEALTH_FAST_TIMEOUT_MS = 750
 /** Patient probe used on critical paths: the first getStatus() call
- *  in ensure(), and the final pre-throw check after a spawned child
- *  dies. A real daemon with a busy SQLite writer (FTS backfill, big
- *  DB) can easily take 1-2s to answer /api/health — if we declare
- *  the port empty at 750ms we'll spawn a duplicate and collide with
- *  EADDRINUSE. 3s is long enough to tolerate a slow healthy daemon
- *  and short enough that a truly-down daemon is still detected
- *  before START_TIMEOUT_MS fires. */
+ *  in ensure(). A false negative there drops into the spawn path and
+ *  collides with a slow-but-healthy daemon sitting on the port. 3s
+ *  tolerates event-loop stalls during warm-up and still trips before
+ *  START_TIMEOUT_MS fires. */
 const HEALTH_PATIENT_TIMEOUT_MS = 3_000
-const INGEST_PROBE_TIMEOUT_MS = 3_000
+const INGEST_READY_TIMEOUT_MS = 3_000
 
 type HealthShape = {
 	readonly ok: boolean
@@ -45,6 +43,7 @@ type HealthShape = {
 	readonly startedAt: string
 	readonly version: string
 	readonly instanceId?: string
+	readonly ingest?: IngestReadiness
 }
 
 type LockShape = {
@@ -76,6 +75,10 @@ class NotHealthyYet extends Error {
 	readonly _tag = "NotHealthyYet"
 }
 
+class NotReadyYet extends Error {
+	readonly _tag = "NotReadyYet"
+}
+
 export type DaemonStatus = {
 	readonly running: boolean
 	readonly managed: boolean
@@ -91,6 +94,7 @@ export type DaemonStatus = {
 	readonly logPath: string
 	readonly lockPath: string
 	readonly registryPid: number | null
+	readonly ingest: IngestReadiness | null
 }
 
 export type DaemonManager = {
@@ -124,6 +128,7 @@ type DaemonOptions = {
 	readonly host?: string
 	readonly port?: number
 	readonly startTimeoutMs?: number
+	readonly lockTimeoutMs?: number
 	readonly gracefulStopTimeoutMs?: number
 	readonly forceStopTimeoutMs?: number
 	readonly statusTimeoutMs?: number
@@ -187,28 +192,6 @@ const resolveConfig = (options: DaemonOptions = {}): DaemonConfig => {
 		workdir,
 		logPath: path.join(identity.runtimeDir, "daemon.log"),
 		lockPath: path.join(identity.runtimeDir, "daemon.lock"),
-	}
-}
-
-export const probeIngest = async (
-	baseUrl: string,
-	timeoutMs = INGEST_PROBE_TIMEOUT_MS,
-): Promise<boolean> => {
-	try {
-		const postEmpty = (path: string) =>
-			fetch(`${baseUrl}${path}`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: "{}",
-				signal: AbortSignal.timeout(timeoutMs),
-			})
-		const [traces, logs] = await Promise.all([
-			postEmpty("/v1/traces"),
-			postEmpty("/v1/logs"),
-		])
-		return traces.ok && logs.ok
-	} catch {
-		return false
 	}
 }
 
@@ -302,6 +285,7 @@ export const createDaemonManager = (
 ): DaemonManager => {
 	const config = resolveConfig(options)
 	const startTimeoutMs = options.startTimeoutMs ?? START_TIMEOUT_MS
+	const lockTimeoutMs = options.lockTimeoutMs ?? LOCK_TIMEOUT_MS
 	const statusTimeoutMs = options.statusTimeoutMs ?? HEALTH_FAST_TIMEOUT_MS
 	const gracefulStopTimeoutMs = options.gracefulStopTimeoutMs ?? STOP_TIMEOUT_MS
 	const forceStopTimeoutMs = options.forceStopTimeoutMs ?? 2_000
@@ -332,8 +316,25 @@ export const createDaemonManager = (
 	): Effect.Effect<HealthShape | null> =>
 		Effect.promise(() => fetchHealth(timeoutMs))
 
-	const fetchIngestProbe = (): Effect.Effect<boolean> =>
-		Effect.promise(() => probeIngest(config.baseUrl))
+	const waitForIngestReady = (
+		timeoutMs: number = INGEST_READY_TIMEOUT_MS,
+	): Effect.Effect<boolean> => {
+		const poll = Effect.gen(function* () {
+			const health = yield* fetchHealthEffect()
+			if (!health) return false
+			if (health.ingest === undefined || health.ingest === "ready") return true
+			return yield* Effect.fail(new NotReadyYet("ingest not ready"))
+		})
+		return poll.pipe(
+			Effect.retry({
+				schedule: Schedule.spaced(POLL_INTERVAL_MS).pipe(
+					Schedule.upTo({ duration: timeoutMs }),
+				),
+				while: (error) => error._tag === "NotReadyYet",
+			}),
+			Effect.catchTag("NotReadyYet", () => Effect.succeed(false)),
+		)
+	}
 
 	const describeManagedMismatch = (health: HealthShape) => {
 		if (health.service !== MOTEL_SERVICE_ID) {
@@ -381,7 +382,7 @@ export const createDaemonManager = (
 
 	const acquireStartupLock: Effect.Effect<LockHandle, DaemonError> = Effect.gen(
 		function* () {
-			const deadline = (yield* Clock.currentTimeMillis) + LOCK_TIMEOUT_MS
+			const deadline = (yield* Clock.currentTimeMillis) + lockTimeoutMs
 			yield* Effect.tryPromise({
 				try: () => fsp.mkdir(config.runtimeDir, { recursive: true }),
 				catch: toDaemonError,
@@ -467,7 +468,7 @@ export const createDaemonManager = (
 					registry?.pid === pid &&
 					registry.instanceId === instanceId &&
 					isManagedDaemonProcess(registry) &&
-					(yield* fetchIngestProbe())
+					(health.ingest === undefined || health.ingest === "ready")
 				)
 					return health
 			}
@@ -584,6 +585,7 @@ export const createDaemonManager = (
 					logPath: config.logPath,
 					lockPath: config.lockPath,
 					registryPid: registry?.pid ?? null,
+					ingest: null,
 				}
 			}
 
@@ -612,6 +614,7 @@ export const createDaemonManager = (
 				logPath: config.logPath,
 				lockPath: config.lockPath,
 				registryPid: registry?.pid ?? null,
+				ingest: health.ingest ?? "ready",
 			}
 		})
 
@@ -658,6 +661,7 @@ export const createDaemonManager = (
 				logPath: config.logPath,
 				lockPath: config.lockPath,
 				registryPid: health.pid,
+				ingest: "ready",
 			}
 		})
 
@@ -666,7 +670,7 @@ export const createDaemonManager = (
 			const existing = yield* getStatus(HEALTH_PATIENT_TIMEOUT_MS)
 			const existingEntry = yield* Effect.sync(readRegistryEntry)
 			if (existing.managed && existing.running) {
-				if (existing.pid === process.pid || (yield* fetchIngestProbe()))
+				if (existing.pid === process.pid || (yield* waitForIngestReady()))
 					return existing
 				if (existingEntry) yield* stopPid(existingEntry)
 			}
@@ -687,7 +691,7 @@ export const createDaemonManager = (
 					})
 					const rechecked = yield* getStatus(HEALTH_PATIENT_TIMEOUT_MS)
 					if (rechecked.managed && rechecked.running) {
-						if (rechecked.pid === process.pid || (yield* fetchIngestProbe()))
+						if (rechecked.pid === process.pid || (yield* waitForIngestReady()))
 							return rechecked
 						const recheckedEntry = yield* Effect.sync(readRegistryEntry)
 						if (recheckedEntry) yield* stopPid(recheckedEntry)

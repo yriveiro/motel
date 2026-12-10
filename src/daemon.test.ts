@@ -90,6 +90,7 @@ const startFakeDaemon = (opts: {
 				workdir: process.cwd(),
 				startedAt,
 				version: "0.0.0-test",
+				ingest: "ready",
 			})
 		},
 	})
@@ -378,10 +379,12 @@ describe("daemon manager", () => {
 
 		const initial = await Effect.runPromise(harness.manager.getStatus)
 		expect(initial.running).toBe(false)
+		expect(initial.ingest).toBe(null)
 
 		const started = await Effect.runPromise(harness.manager.ensure)
 		expect(started.running).toBe(true)
 		expect(started.managed).toBe(true)
+		expect(started.ingest).toBe("ready")
 		expect(typeof started.pid).toBe("number")
 		expect(started.databasePath).toBe(
 			path.join(harness.runtimeDir, "telemetry.sqlite"),
@@ -416,6 +419,31 @@ describe("daemon manager", () => {
 		)
 	})
 
+	test("times out on a live startup lock without removing it", async () => {
+		const harness = makeHarness()
+		activeHarnesses.push(harness)
+		const lockPath = path.join(harness.runtimeDir, "daemon.lock")
+		const contents = JSON.stringify({
+			pid: process.pid,
+			createdAt: new Date().toISOString(),
+		})
+		fs.writeFileSync(lockPath, contents, "utf8")
+		const manager = createDaemonManager({
+			repoRoot,
+			runtimeDir: harness.runtimeDir,
+			databasePath: harness.databasePath,
+			port: harness.port,
+			lockTimeoutMs: 250,
+		})
+
+		const startedAt = performance.now()
+		await expect(Effect.runPromise(manager.ensure)).rejects.toThrow(
+			"Timed out waiting for daemon startup lock",
+		)
+		expect(performance.now() - startedAt).toBeLessThan(1_500)
+		expect(fs.readFileSync(lockPath, "utf8")).toBe(contents)
+	})
+
 	test("health responds while ingest readiness waits for a write lock", async () => {
 		const harness = makeHarness()
 		activeHarnesses.push(harness)
@@ -445,12 +473,19 @@ describe("daemon manager", () => {
 			expect(response?.ok).toBe(true)
 			expect(elapsed).toBeLessThan(2_000)
 			expect(settled).toBe(false)
+			const lockedHealth = (await response?.json()) as { ingest?: string }
+			expect(lockedHealth.ingest).toBe("starting")
 		} finally {
 			locker.exec("ROLLBACK")
 			locker.close()
 		}
 		const restarted = await restarting
 		expect(restarted.running).toBe(true)
+		expect(restarted.ingest).toBe("ready")
+		const readyHealth = (await (
+			await fetch(`http://127.0.0.1:${harness.port}/api/health`)
+		).json()) as { ingest?: string }
+		expect(readyHealth.ingest).toBe("ready")
 	}, 20_000)
 
 	test("force-kills an identity-verified daemon that ignores graceful shutdown", async () => {

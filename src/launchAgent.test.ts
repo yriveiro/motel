@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { loadConfig } from "./config.js"
+import { loadConfig } from "./configLoader.js"
 import {
 	buildLaunchAgentSpec,
 	compareLaunchAgent,

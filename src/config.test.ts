@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import * as path from "node:path"
-import { parsePositiveInt } from "./config.js"
+import { parsePositiveInt } from "./configLoader.js"
 
 const repoRoot = path.resolve(import.meta.dir, "..")
 const configModule = path.join(repoRoot, "src/config.ts")
