@@ -4,6 +4,7 @@ import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { QueryRpcs } from "./queryRpc.js"
+import { isTransportFailure } from "./rpcClientLifetime.js"
 import {
 	type TelemetryStoreReader,
 	TelemetryStoreReadonly,
@@ -37,8 +38,13 @@ const query = <A>(
 		client
 			.query({ method, args })
 			.pipe(
-				Effect.onError(() =>
-					Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient),
+				Effect.tapError((error) =>
+					isTransportFailure(error)
+						? Effect.andThen(
+								Scope.close(clientScope, Exit.void),
+								invalidateClient,
+							)
+						: Effect.void,
 				),
 			),
 	).pipe(
