@@ -862,12 +862,12 @@ export const ServerLive = HttpRouter.serve(
 	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer),
 	{
 		// Decompress gzip and deflate request bodies before the OTLP readers
-		// run. Other codings get a 415, and the decompressed output stays
-		// capped at 128 MiB.
+		// run. Other codings get a 415, and the decompressed output uses the
+		// same configured body limit as the compressed input.
 		middleware: (effect) =>
-			HttpMiddleware.decompression({ maxDecompressedSize: "128 MiB" })(
-				HttpMiddleware.tracer(effect),
-			),
+			HttpMiddleware.decompression({
+				maxDecompressedSize: ByteSize.mebibytes(config.otel.maxBodySizeMb),
+			})(HttpMiddleware.tracer(effect)),
 	},
 ).pipe(
 	// OTLP ingest paths are NOT traced by the middleware, otherwise
