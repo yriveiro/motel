@@ -3,89 +3,18 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { deflateSync } from "node:zlib"
-import { Root } from "protobufjs"
 import { motelOpenApiSpec } from "./httpApi.js"
+import {
+	decodeProtobufStatus,
+	encodeProtobufLogsRequest,
+	encodeProtobufTraceRequest,
+} from "./otlpProtobuf.js"
 
 const repoRoot = path.resolve(import.meta.dir, "..")
 const port = 27697
 const baseUrl = `http://127.0.0.1:${port}`
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-otlp-http-"))
 const dbPath = path.join(tempDir, "telemetry.sqlite")
-
-const root = Root.fromJSON({
-	nested: {
-		ExportTraceServiceRequest: {
-			fields: {
-				resourceSpans: { rule: "repeated", type: "ResourceSpans", id: 1 },
-			},
-		},
-		ResourceSpans: {
-			fields: {
-				resource: { type: "Resource", id: 1 },
-				scopeSpans: { rule: "repeated", type: "ScopeSpans", id: 2 },
-			},
-		},
-		Resource: {
-			fields: { attributes: { rule: "repeated", type: "KeyValue", id: 1 } },
-		},
-		KeyValue: {
-			fields: {
-				key: { type: "string", id: 1 },
-				value: { type: "AnyValue", id: 2 },
-			},
-		},
-		AnyValue: { fields: { stringValue: { type: "string", id: 1 } } },
-		ScopeSpans: {
-			fields: {
-				scope: { type: "InstrumentationScope", id: 1 },
-				spans: { rule: "repeated", type: "Span", id: 2 },
-			},
-		},
-		InstrumentationScope: { fields: { name: { type: "string", id: 1 } } },
-		Span: {
-			fields: {
-				traceId: { type: "bytes", id: 1 },
-				spanId: { type: "bytes", id: 2 },
-				name: { type: "string", id: 5 },
-				startTimeUnixNano: { type: "fixed64", id: 7 },
-				endTimeUnixNano: { type: "fixed64", id: 8 },
-			},
-		},
-		ExportLogsServiceRequest: {
-			fields: {
-				resourceLogs: { rule: "repeated", type: "ResourceLogs", id: 1 },
-			},
-		},
-		ResourceLogs: {
-			fields: {
-				resource: { type: "Resource", id: 1 },
-				scopeLogs: { rule: "repeated", type: "ScopeLogs", id: 2 },
-			},
-		},
-		ScopeLogs: {
-			fields: {
-				scope: { type: "InstrumentationScope", id: 1 },
-				logRecords: { rule: "repeated", type: "LogRecord", id: 2 },
-			},
-		},
-		LogRecord: {
-			fields: {
-				timeUnixNano: { type: "fixed64", id: 1 },
-				body: { type: "AnyValue", id: 5 },
-			},
-		},
-		GoogleRpcStatus: {
-			fields: {
-				code: { type: "int32", id: 1 },
-				message: { type: "string", id: 2 },
-			},
-		},
-	},
-})
-
-const traceRequestType = root.lookupType("ExportTraceServiceRequest")
-const logsRequestType = root.lookupType("ExportLogsServiceRequest")
-const statusType = root.lookupType("GoogleRpcStatus")
 
 const nowNanos = () => String(BigInt(Date.now()) * 1_000_000n)
 
@@ -135,59 +64,59 @@ const logsJson = (service: string, body: string) => ({
 	],
 })
 
+const nowNanosBigInt = () => BigInt(Date.now()) * 1_000_000n
+const fixtureScope = { name: "fixture" }
+const serviceResource = (service: string) => ({
+	attributes: [
+		{
+			key: "service.name",
+			value: { value: { _tag: "stringValue", value: service } },
+		},
+	],
+})
+
 const encodeTraceRequest = (service: string, operation: string) =>
-	traceRequestType
-		.encode({
-			resourceSpans: [
-				{
-					resource: {
-						attributes: [
-							{ key: "service.name", value: { stringValue: service } },
+	encodeProtobufTraceRequest({
+		resourceSpans: [
+			{
+				resource: serviceResource(service),
+				scopeSpans: [
+					{
+						scope: fixtureScope,
+						spans: [
+							{
+								traceId: new Uint8Array(16).fill(3),
+								spanId: new Uint8Array(8).fill(4),
+								name: operation,
+								startTimeUnixNano: BigInt(Date.now() - 1_000) * 1_000_000n,
+								endTimeUnixNano: nowNanosBigInt(),
+							},
 						],
 					},
-					scopeSpans: [
-						{
-							scope: { name: "fixture" },
-							spans: [
-								{
-									traceId: Buffer.alloc(16, 3),
-									spanId: Buffer.alloc(8, 4),
-									name: operation,
-									startTimeUnixNano: String(
-										BigInt(Date.now() - 1_000) * 1_000_000n,
-									),
-									endTimeUnixNano: nowNanos(),
-								},
-							],
-						},
-					],
-				},
-			],
-		})
-		.finish()
+				],
+			},
+		],
+	})
 
 const encodeLogsRequest = (service: string, body: string) =>
-	logsRequestType
-		.encode({
-			resourceLogs: [
-				{
-					resource: {
-						attributes: [
-							{ key: "service.name", value: { stringValue: service } },
+	encodeProtobufLogsRequest({
+		resourceLogs: [
+			{
+				resource: serviceResource(service),
+				scopeLogs: [
+					{
+						scope: fixtureScope,
+						logRecords: [
+							{
+								timeUnixNano: nowNanosBigInt(),
+								body: { value: { _tag: "stringValue", value: body } },
+							},
 						],
 					},
-					scopeLogs: [
-						{
-							scope: { name: "fixture" },
-							logRecords: [
-								{ timeUnixNano: nowNanos(), body: { stringValue: body } },
-							],
-						},
-					],
-				},
-			],
-		})
-		.finish()
+				],
+			},
+		],
+	})
 
 const waitFor = async <A>(
 	read: () => Promise<A | null>,
@@ -517,10 +446,7 @@ describe("OTLP HTTP ingest negotiation", () => {
 		)
 		const bytes = new Uint8Array(await response.arrayBuffer())
 		expect([bytes[0], bytes[1]]).toEqual([0x08, 0x03])
-		const status = statusType.toObject(statusType.decode(bytes)) as {
-			code: number
-			message: string
-		}
+		const status = decodeProtobufStatus(bytes)
 		expect(status.code).toBe(3)
 		expect(status.message.length).toBeGreaterThan(0)
 	}, 10_000)
