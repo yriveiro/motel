@@ -1,29 +1,22 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
-import { Effect } from "effect"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { App } from "./App.js"
-import {
-	createDaemonManager,
-	type DaemonStatus,
-	ensureManagedDaemon,
-	getManagedDaemonStatus,
-} from "./daemon.js"
+import type { DaemonStatus } from "./daemon.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
+import {
+	type ConflictingDaemonStatus,
+	readDaemonStatus,
+	startDaemon,
+	stopConflictingDaemon,
+} from "./startupLifecycle.js"
 import { Divider, PlainLine, TextLine } from "./ui/primitives.tsx"
 import { colors } from "./ui/theme.ts"
-
-type ConflictStatus = DaemonStatus & {
-	readonly service: typeof MOTEL_SERVICE_ID
-	readonly pid: number
-	readonly workdir: string
-	readonly reason: string
-}
 
 type ConflictScreenState = {
 	kind: "conflict"
 	message: string
-	status: ConflictStatus
+	status: ConflictingDaemonStatus
 	busy: boolean
 	notice: string | null
 }
@@ -48,36 +41,14 @@ type RecoveryAction = {
 	readonly disabled?: boolean
 }
 
-const readStatus = () => Effect.runPromise(getManagedDaemonStatus)
-const startDaemon = () => Effect.runPromise(ensureManagedDaemon)
-
-const parsePort = (url: string) => {
-	try {
-		const port = Number(new URL(url).port)
-		return Number.isFinite(port) && port > 0 ? port : undefined
-	} catch {
-		return undefined
-	}
-}
-
 const isRecoverableConflict = (
 	status: DaemonStatus | null,
-): status is ConflictStatus =>
+): status is ConflictingDaemonStatus =>
 	status !== null &&
 	status.service === MOTEL_SERVICE_ID &&
 	status.pid !== null &&
 	status.workdir !== null &&
 	status.reason !== null
-
-const stopConflictingDaemon = async (status: ConflictStatus) => {
-	const port = parsePort(status.url)
-	const manager = createDaemonManager({
-		workdir: status.workdir ?? undefined,
-		databasePath: status.databasePath,
-		port,
-	})
-	await Effect.runPromise(manager.stop)
-}
 
 const LoadingScreen = ({
 	width,
@@ -204,7 +175,9 @@ const RecoveryScreen = ({
 						text={
 							busy
 								? "Working..."
-								: "j/k or ↑↓ select · enter run · r retry · k stop incompatible daemon · q quit"
+								: actions.some((action) => action.key === "k")
+									? "↑↓ or j select · enter run · r retry · k stop incompatible daemon · q quit"
+									: "↑↓ or j/k select · enter run · r retry · q quit"
 						}
 						fg={colors.count}
 					/>
@@ -230,7 +203,7 @@ export const StartupGate = () => {
 			setStartupState({ kind: "ready" })
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error)
-			const status = await readStatus().catch(() => null)
+			const status = await readDaemonStatus().catch(() => null)
 			if (isRecoverableConflict(status)) {
 				setSelectedIndex(0)
 				setStartupState({
@@ -317,7 +290,8 @@ export const StartupGate = () => {
 			renderer.destroy()
 			return
 		}
-		if (key.name === "up" || key.name === "k") {
+		const stopAction = actions.some((action) => action.key === "k")
+		if (key.name === "up" || (key.name === "k" && !stopAction)) {
 			setSelectedIndex(
 				(current) => (current + actions.length - 1) % actions.length,
 			)
@@ -327,12 +301,9 @@ export const StartupGate = () => {
 			setSelectedIndex((current) => (current + 1) % actions.length)
 			return
 		}
-		if (key.name === "r") {
-			void actions.find((action) => action.key === "r")?.run()
-			return
-		}
-		if (key.name === "k") {
-			void actions.find((action) => action.key === "k")?.run()
+		const action = actions.find((candidate) => candidate.key === key.name)
+		if (action) {
+			void action.run()
 			return
 		}
 		if (key.name === "return" || key.name === "enter") {
