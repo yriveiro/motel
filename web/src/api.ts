@@ -8,3 +8,8 @@ export const MotelClient = AtomHttpApi.Service()("MotelClient", {
 	httpClient: FetchHttpClient.layer,
 	baseUrl: window.location.origin,
 })
+
+export const queryRetention = {
+	timeToLive: "5 minutes",
+	staleTime: "10 seconds",
+} as const

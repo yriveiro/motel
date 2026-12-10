@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import type { AsyncResult } from "effect/reactivity"
 import { Suspense, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { MotelClient } from "../api"
+import { MotelClient, queryRetention } from "../api"
 import {
 	EmptyState,
 	ErrorState,
@@ -26,6 +26,7 @@ export function LogsPage() {
 	const logsAtom = useMemo(
 		() =>
 			MotelClient.query("telemetry", "logs", {
+				...queryRetention,
 				query: {
 					...(service ? { service } : {}),
 					...(severity ? { severity } : {}),

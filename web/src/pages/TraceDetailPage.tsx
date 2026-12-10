@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { useMemo, useState } from "react"
 import { Link, useParams } from "react-router-dom"
 
-import { MotelClient } from "../api"
+import { MotelClient, queryRetention } from "../api"
 import { SpanDetailPanel } from "../components/SpanDetail"
 import {
 	EmptyState,
@@ -24,12 +24,17 @@ export function TraceDetailPage() {
 	const [activeTab, setActiveTab] = useState<"waterfall" | "logs">("waterfall")
 
 	const traceAtom = useMemo(
-		() => MotelClient.query("telemetry", "trace", { params: { traceId } }),
+		() =>
+			MotelClient.query("telemetry", "trace", {
+				...queryRetention,
+				params: { traceId },
+			}),
 		[traceId],
 	)
 	const logsAtom = useMemo(
 		() =>
 			MotelClient.query("telemetry", "traceLogs", {
+				...queryRetention,
 				params: { traceId },
 				query: { limit: 200 },
 			}),
