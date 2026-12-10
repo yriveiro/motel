@@ -24,7 +24,9 @@ const waitFor = async <A>(
 const waitForStoreReady = (baseUrl: string) =>
 	waitFor(async () => {
 		try {
-			const response = await fetch(`${baseUrl}/api/services`)
+			const response = await fetch(`${baseUrl}/api/services`, {
+				signal: AbortSignal.timeout(1_000),
+			})
 			return response.ok ? response : null
 		} catch {
 			return null
@@ -54,7 +56,9 @@ const startMotelServer = async (dir: string) => {
 	try {
 		await waitFor(async () => {
 			try {
-				const response = await fetch(`${baseUrl}/api/health`)
+				const response = await fetch(`${baseUrl}/api/health`, {
+					signal: AbortSignal.timeout(1_000),
+				})
 				return response.ok ? response : null
 			} catch {
 				return null
@@ -63,12 +67,57 @@ const startMotelServer = async (dir: string) => {
 
 		await waitForStoreReady(baseUrl)
 	} catch (error) {
-		server.kill()
+		server.kill("SIGKILL")
 		await server.exited
 		throw error
 	}
 
 	return { server, baseUrl, dbPath }
+}
+
+const waitForExit = async (
+	proc: Bun.Subprocess<"ignore", "ignore", "pipe">,
+	timeoutMs = 10_000,
+) => {
+	const result = await Promise.race([
+		proc.exited,
+		Bun.sleep(timeoutMs).then(() => "timeout" as const),
+	])
+	if (result === "timeout") {
+		proc.kill("SIGKILL")
+		await proc.exited
+		throw new Error(`process did not exit within ${timeoutMs}ms`)
+	}
+	return result
+}
+
+const prepareDatabase = async (dir: string) => {
+	const dbPath = path.join(dir, "telemetry.sqlite")
+	const script = `
+		const { Effect } = await import("effect")
+		const { storeRuntime } = await import(${JSON.stringify(path.join(repoRoot, "src/runtime.ts"))})
+		const { TelemetryStore } = await import(${JSON.stringify(path.join(repoRoot, "src/services/TelemetryStore.ts"))})
+		await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices))
+		await storeRuntime.dispose()
+	`
+	const child = Bun.spawn([process.execPath, "-e", script], {
+		cwd: repoRoot,
+		env: {
+			...process.env,
+			MOTEL_RUNTIME_DIR: path.join(dir, "runtime"),
+			MOTEL_OTEL_DB_PATH: dbPath,
+			MOTEL_OTEL_ENABLED: "false",
+		},
+		stdout: "ignore",
+		stderr: "pipe",
+	})
+	const exitCode = await child.exited
+	if (exitCode !== 0) {
+		throw new Error(
+			`database preparation failed: ${await new Response(child.stderr).text()}`,
+		)
+	}
+	return dbPath
 }
 
 afterEach(() => {
@@ -107,7 +156,7 @@ describe("OTel self-telemetry", () => {
 				stdout: "ignore",
 				stderr: "pipe",
 			})
-			const exitCode = await probe.exited
+			const exitCode = await waitForExit(probe)
 			if (exitCode !== 0) {
 				throw new Error(
 					`OTel probe failed: ${await new Response(probe.stderr).text()}`,
@@ -117,6 +166,7 @@ describe("OTel self-telemetry", () => {
 			const trace = await waitFor(async () => {
 				const response = await fetch(
 					`${baseUrl}/api/traces?service=otel-probe&lookback=1d`,
+					{ signal: AbortSignal.timeout(2_000) },
 				)
 				const body = (await response.json()) as {
 					data: ReadonlyArray<{
@@ -136,6 +186,7 @@ describe("OTel self-telemetry", () => {
 			const log = await waitFor(async () => {
 				const response = await fetch(
 					`${baseUrl}/api/logs?service=otel-probe&lookback=1d`,
+					{ signal: AbortSignal.timeout(2_000) },
 				)
 				const body = (await response.json()) as {
 					data: ReadonlyArray<{ body: string; traceId: string | null }>
@@ -144,7 +195,7 @@ describe("OTel self-telemetry", () => {
 			})
 			expect(log.traceId).toBe(trace.traceId)
 		} finally {
-			server.kill()
+			server.kill("SIGKILL")
 			await server.exited
 		}
 	}, 20_000)
@@ -152,7 +203,7 @@ describe("OTel self-telemetry", () => {
 	test("posts to separate exporter URLs without exporting metrics", async () => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-otel-"))
 		tempDirs.push(dir)
-		const { server, dbPath } = await startMotelServer(dir)
+		const dbPath = await prepareDatabase(dir)
 
 		const requests: Array<{
 			path: string
@@ -197,7 +248,7 @@ describe("OTel self-telemetry", () => {
 				stdout: "ignore",
 				stderr: "pipe",
 			})
-			const exitCode = await probe.exited
+			const exitCode = await waitForExit(probe)
 			if (exitCode !== 0) {
 				throw new Error(
 					`OTel export probe failed: ${await new Response(probe.stderr).text()}`,
@@ -264,8 +315,6 @@ describe("OTel self-telemetry", () => {
 			expect(record.traceId).toBe(span.traceId)
 		} finally {
 			collector.stop(true)
-			server.kill()
-			await server.exited
 		}
 	}, 20_000)
 })
