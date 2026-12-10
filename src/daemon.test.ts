@@ -628,7 +628,7 @@ describe("daemon manager", () => {
 		await Effect.runPromise(harness.manager.ensure)
 
 		const query = fetch(
-			`http://127.0.0.1:${harness.port}/api/traces/stats?groupBy=service&agg=p95_duration&lookback=1440`,
+			`http://127.0.0.1:${harness.port}/api/traces/stats?groupBy=service&agg=p95_duration&lookback=1d`,
 		)
 		await Bun.sleep(5)
 		const healthStartedAt = performance.now()
