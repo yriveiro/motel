@@ -1,6 +1,6 @@
-import { useAtomValue } from "@effect/atom-react"
-import type { AsyncResult } from "effect/reactivity"
-import { Suspense, useMemo, useState } from "react"
+import { useAtomSuspense } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import { Suspense, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { defaultLookback, MotelClient, queryRetention } from "../api"
 import {
@@ -17,26 +17,24 @@ import { formatTimestamp, serviceColor } from "../format"
 
 const SEVERITIES = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"] as const
 
+type LogsAtom = ReturnType<typeof MotelClient.query<"telemetry", "logs">>
+
 export function LogsPage() {
 	const [searchParams, setSearchParams] = useSearchParams()
 	const service = searchParams.get("service") || undefined
 	const severity = searchParams.get("severity") || undefined
 	const [bodySearch, setBodySearch] = useState(searchParams.get("body") || "")
 
-	const logsAtom = useMemo(
-		() =>
-			MotelClient.query("telemetry", "logs", {
-				...queryRetention,
-				query: {
-					...(service ? { service } : {}),
-					...(severity ? { severity } : {}),
-					...(bodySearch ? { body: bodySearch } : {}),
-					limit: 200,
-					lookback: defaultLookback,
-				},
-			}),
-		[service, severity, bodySearch],
-	)
+	const logsAtom = MotelClient.query("telemetry", "logs", {
+		...queryRetention,
+		query: {
+			...(service ? { service } : {}),
+			...(severity ? { severity } : {}),
+			...(bodySearch ? { body: bodySearch } : {}),
+			limit: 200,
+			lookback: defaultLookback,
+		},
+	})
 
 	const toggleSeverity = (sev: string) => {
 		const p = new URLSearchParams(searchParams)
@@ -94,78 +92,67 @@ export function LogsPage() {
 	)
 }
 
-function LogTable({ atom }: { atom: any }) {
-	const result = useAtomValue(atom) as AsyncResult.AsyncResult<{
-		data: Array<{
-			id: string
-			timestamp: Date
-			serviceName: string
-			severityText: string
-			body: string
-			traceId: string | null
-		}>
-	}>
+function LogTable({ atom }: { atom: LogsAtom }) {
+	const result = useAtomSuspense(atom, { includeFailure: true })
 
-	if (result._tag !== "Success") {
-		if (result._tag === "Failure")
-			return <ErrorState message="Failed to load logs" />
-		return <LoadingState message="Loading logs..." />
-	}
+	return AsyncResult.builder(result)
+		.onSuccess(({ data: logs }) => {
+			if (!logs.length) return <EmptyState title="No logs found" />
 
-	const logs = result.value.data
-	if (!logs.length) return <EmptyState title="No logs found" />
-
-	return (
-		<table className="w-full">
-			<thead>
-				<tr className="text-left text-sm text-zinc-500 sticky top-0 bg-zinc-950">
-					<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">
-						Time
-					</th>
-					<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">
-						Level
-					</th>
-					<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-28">
-						Service
-					</th>
-					<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">
-						Body
-					</th>
-				</tr>
-			</thead>
-			<tbody>
-				{logs.map((log) => (
-					<tr
-						key={log.id}
-						className="border-t border-white/5 hover:bg-white/[0.03]"
-					>
-						<td className="py-2 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top whitespace-nowrap">
-							{formatTimestamp(log.timestamp)}
-						</td>
-						<td className="py-2 px-4 align-top">
-							<SeverityBadge severity={log.severityText} />
-						</td>
-						<td
-							className="py-2 px-4 text-sm align-top whitespace-nowrap"
-							style={{ color: serviceColor(log.serviceName) }}
-						>
-							{log.serviceName}
-						</td>
-						<td className="py-2 pl-4 pr-6 text-sm text-zinc-300 whitespace-pre-wrap break-words align-top">
-							{log.traceId ? (
-								<Link
-									to={`/trace/${log.traceId}`}
-									className="text-inherit no-underline hover:text-accent"
+			return (
+				<table className="w-full">
+					<thead>
+						<tr className="text-left text-sm text-zinc-500 sticky top-0 bg-zinc-950">
+							<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">
+								Time
+							</th>
+							<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">
+								Level
+							</th>
+							<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-28">
+								Service
+							</th>
+							<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">
+								Body
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{logs.map((log) => (
+							<tr
+								key={log.id}
+								className="border-t border-white/5 hover:bg-white/[0.03]"
+							>
+								<td className="py-2 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top whitespace-nowrap">
+									{formatTimestamp(log.timestamp)}
+								</td>
+								<td className="py-2 px-4 align-top">
+									<SeverityBadge severity={log.severityText} />
+								</td>
+								<td
+									className="py-2 px-4 text-sm align-top whitespace-nowrap"
+									style={{ color: serviceColor(log.serviceName) }}
 								>
-									{log.body}
-								</Link>
-							) : (
-								log.body
-							)}
-						</td>
-					</tr>
-				))}
-			</tbody>
-		</table>
-	)
+									{log.serviceName}
+								</td>
+								<td className="py-2 pl-4 pr-6 text-sm text-zinc-300 whitespace-pre-wrap break-words align-top">
+									{log.traceId ? (
+										<Link
+											to={`/trace/${log.traceId}`}
+											className="text-inherit no-underline hover:text-accent"
+										>
+											{log.body}
+										</Link>
+									) : (
+										log.body
+									)}
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			)
+		})
+		.onFailure(() => <ErrorState message="Failed to load logs" />)
+		.exhaustive()
 }

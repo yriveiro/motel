@@ -5,7 +5,7 @@ import { Section, ServiceBadge, SeverityBadge, StatusBadge } from "./shared"
 
 interface Props {
 	span: TraceSpanItem
-	logs: Array<{
+	logs: ReadonlyArray<{
 		id: string
 		timestamp: Date
 		severityText: string

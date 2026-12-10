@@ -1,4 +1,5 @@
 import { useAtomRefresh } from "@effect/atom-react"
+import type { Atom } from "effect/reactivity"
 import type { ReactNode } from "react"
 
 // ---------------------------------------------------------------------------
@@ -104,7 +105,7 @@ export function ErrorState({
 // Buttons & controls
 // ---------------------------------------------------------------------------
 
-export function RefreshButton({ atom }: { atom: any }) {
+export function RefreshButton<A>({ atom }: { atom: Atom.Atom<A> }) {
 	const refresh = useAtomRefresh(atom)
 	return (
 		<button
