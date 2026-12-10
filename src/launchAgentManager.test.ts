@@ -7,6 +7,7 @@ import {
 	createLaunchAgentManager,
 	type LaunchAgentOperations,
 	type LaunchAgentSpec,
+	MACOS_ONLY_MESSAGE,
 } from "./launchAgent.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
 
@@ -58,6 +59,7 @@ const makeHarness = (
 		readonly probeIngest?: boolean
 		readonly bootoutFails?: boolean
 		readonly malformed?: boolean
+		readonly platform?: NodeJS.Platform
 	} = {},
 ) => {
 	let installed = options.installed ?? false
@@ -69,11 +71,13 @@ const makeHarness = (
 	const files = new Set<string>()
 	let writes = 0
 	let written = ""
+	let touches = 0
 	const expectedPlist = options.expectedPlist ?? plistValue(spec)
 
 	const operations: LaunchAgentOperations = {
-		platform: "darwin",
+		platform: options.platform ?? "darwin",
 		exists: async (file) => {
+			touches += 1
 			if (file === spec.plistPath) return installed
 			if (
 				file === spec.programArguments[0] ||
@@ -177,7 +181,10 @@ const makeHarness = (
 			}
 			return ok
 		},
-		getDaemonStatus: async () => health,
+		getDaemonStatus: async () => {
+			touches += 1
+			return health
+		},
 		stopDaemon: async () => {
 			commands.push("daemon stop")
 			health = {
@@ -216,6 +223,9 @@ const makeHarness = (
 		get written() {
 			return written
 		},
+		get touches() {
+			return touches
+		},
 	}
 }
 
@@ -234,6 +244,7 @@ describe("LaunchAgent manager", () => {
 		const harness = makeHarness()
 		const status = await Effect.runPromise(harness.manager.install(false))
 
+		expect(harness.manager.available).toBe(true)
 		expect(status.configuration).toBe("equivalent")
 		expect(status.manager).toBe("loaded")
 		expect(status.running).toBe(true)
@@ -537,5 +548,31 @@ describe("LaunchAgent manager", () => {
 			Effect.runPromise(harness.manager.install(false)),
 		).rejects.toThrow(/required executable is missing/)
 		expect(harness.writes).toBe(0)
+	})
+
+	test("fails closed on non-macOS hosts without spawning anything", async () => {
+		const harness = makeHarness({ platform: "linux" })
+
+		expect(harness.manager.available).toBe(false)
+		await expect(Effect.runPromise(harness.manager.status)).rejects.toThrow(
+			MACOS_ONLY_MESSAGE,
+		)
+		await expect(
+			Effect.runPromise(harness.manager.install(false)),
+		).rejects.toThrow(MACOS_ONLY_MESSAGE)
+		await expect(Effect.runPromise(harness.manager.uninstall)).rejects.toThrow(
+			MACOS_ONLY_MESSAGE,
+		)
+		await expect(Effect.runPromise(harness.manager.start)).rejects.toThrow(
+			MACOS_ONLY_MESSAGE,
+		)
+		await expect(Effect.runPromise(harness.manager.stop)).rejects.toThrow(
+			MACOS_ONLY_MESSAGE,
+		)
+		await expect(Effect.runPromise(harness.manager.restart)).rejects.toThrow(
+			MACOS_ONLY_MESSAGE,
+		)
+		expect(harness.commands).toHaveLength(0)
+		expect(harness.touches).toBe(0)
 	})
 })
