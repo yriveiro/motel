@@ -12,7 +12,7 @@ import {
 	Schedule,
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
-import { config, START_TIMEOUT_MS } from "../config.js"
+import { config } from "../config.js"
 import type {
 	AiCallDetail,
 	AiCallSummary,
@@ -42,6 +42,7 @@ import {
 	spanStatusLabel,
 	stringifyValue,
 } from "../otlp.js"
+import { START_TIMEOUT_MS } from "../timeouts.js"
 
 const isSqliteLockError = (error: unknown) =>
 	error instanceof Error &&

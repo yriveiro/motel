@@ -15,10 +15,6 @@ export const parsePositiveInt = (
 	return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultValue
 }
 
-// Shared startup budget: the daemon's health wait and the query worker's
-// bootstrap retry.
-export const START_TIMEOUT_MS = 30_000
-
 const baseUrl =
 	process.env.MOTEL_OTEL_BASE_URL?.trim() ||
 	process.env.MOTEL_OTEL_QUERY_URL?.trim() ||
