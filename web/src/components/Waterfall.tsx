@@ -10,12 +10,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { formatDuration, serviceColor, statusColor } from "../format"
 
 interface WaterfallProps {
-	spans: TraceSpanItem[]
+	spans: ReadonlyArray<TraceSpanItem>
 	traceStartMs: number
 	traceDurationMs: number
 	selectedSpanId: string | null
 	onSelectSpan: (spanId: string | null) => void
-	logs: Array<{ spanId: string | null }>
+	logs: ReadonlyArray<{ spanId: string | null }>
 }
 
 const ROW_HEIGHT = 26
