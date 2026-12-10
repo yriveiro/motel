@@ -90,6 +90,22 @@ export type DaemonManager = {
 	readonly stop: Effect.Effect<DaemonStatus, DaemonError>
 }
 
+export type DaemonIdentity = {
+	readonly runtimeDir: string
+	readonly databasePath: string
+	readonly baseUrl: string
+	readonly host: string
+	readonly port: number
+}
+
+export type DaemonIdentityOptions = {
+	readonly runtimeDir?: string
+	readonly databasePath?: string
+	readonly host?: string
+	readonly port?: number
+	readonly environment?: NodeJS.ProcessEnv
+}
+
 type DaemonOptions = {
 	readonly repoRoot?: string
 	readonly workdir?: string
@@ -111,40 +127,57 @@ export class DaemonError extends Error {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-const resolveConfig = (options: DaemonOptions = {}): DaemonConfig => {
+export const resolveDaemonIdentity = (
+	options: DaemonIdentityOptions = {},
+): DaemonIdentity => {
+	const environment = options.environment ?? process.env
 	const envBaseUrl = new URL(
-		process.env.MOTEL_OTEL_BASE_URL?.trim() ||
-			process.env.MOTEL_OTEL_QUERY_URL?.trim() ||
+		environment.MOTEL_OTEL_BASE_URL?.trim() ||
+			environment.MOTEL_OTEL_QUERY_URL?.trim() ||
 			`http://${DEFAULT_HOST}:${DEFAULT_PORT}`,
 	)
-	const repoRoot = path.resolve(options.repoRoot ?? DEFAULT_REPO_ROOT)
-	const workdir = path.resolve(options.workdir ?? process.cwd())
-	const runtimeDir = path.resolve(options.runtimeDir ?? motelStateDir())
+	const runtimeDir = path.resolve(
+		options.runtimeDir ?? motelStateDir(environment),
+	)
 	const databasePath = path.resolve(
 		options.databasePath ??
-			process.env.MOTEL_OTEL_DB_PATH?.trim() ??
-			path.join(runtimeDir, "telemetry.sqlite"),
+			(environment.MOTEL_OTEL_DB_PATH?.trim() ||
+				path.join(runtimeDir, "telemetry.sqlite")),
 	)
 	const host =
-		options.host ?? process.env.MOTEL_OTEL_HOST?.trim() ?? envBaseUrl.hostname
+		options.host ?? (environment.MOTEL_OTEL_HOST?.trim() || envBaseUrl.hostname)
 	const envPort = Number.parseInt(
-		process.env.MOTEL_OTEL_PORT?.trim() || envBaseUrl.port,
+		environment.MOTEL_OTEL_PORT?.trim() || envBaseUrl.port,
 		10,
 	)
 	const port =
 		options.port ??
 		(Number.isFinite(envPort) && envPort > 0 ? envPort : DEFAULT_PORT)
 	return {
-		repoRoot,
-		serverEntry: path.join(repoRoot, "src/server.ts"),
-		workdir,
 		runtimeDir,
 		databasePath,
-		logPath: path.join(runtimeDir, "daemon.log"),
-		lockPath: path.join(runtimeDir, "daemon.lock"),
 		host,
 		port,
 		baseUrl: `http://${host}:${port}`,
+	}
+}
+
+const resolveConfig = (options: DaemonOptions = {}): DaemonConfig => {
+	const identity = resolveDaemonIdentity({
+		runtimeDir: options.runtimeDir,
+		databasePath: options.databasePath,
+		host: options.host,
+		port: options.port,
+	})
+	const repoRoot = path.resolve(options.repoRoot ?? DEFAULT_REPO_ROOT)
+	const workdir = path.resolve(options.workdir ?? process.cwd())
+	return {
+		...identity,
+		repoRoot,
+		serverEntry: path.join(repoRoot, "src/server.ts"),
+		workdir,
+		logPath: path.join(identity.runtimeDir, "daemon.log"),
+		lockPath: path.join(identity.runtimeDir, "daemon.lock"),
 	}
 }
 
