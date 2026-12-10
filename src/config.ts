@@ -1,78 +1,121 @@
 import * as path from "node:path"
+import { Config, ConfigProvider, Effect } from "effect"
 import { motelStateDir } from "./registry.js"
 
-const parseBoolean = (value: string | undefined, defaultValue: boolean) => {
-	const normalized = value?.trim().toLowerCase()
+const DEFAULT_BASE_URL = "http://127.0.0.1:27686"
+const DEFAULT_SERVICE_NAME = "motel-otel-tui"
+
+const parseBoolean = (value: string, defaultValue: boolean) => {
+	const normalized = value.trim().toLowerCase()
 	if (!normalized) return defaultValue
 	return !["0", "false", "no", "off"].includes(normalized)
+}
+
+const parseIntOr = <A>(value: string, fallback: A): number | A => {
+	const parsed = Number.parseInt(value, 10)
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
 export const parsePositiveInt = (
 	value: string | undefined,
 	defaultValue: number,
-) => {
-	const parsed = Number.parseInt(value ?? "", 10)
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultValue
+) => parseIntOr(value ?? "", defaultValue)
+
+const envValue = <A>(
+	name: string,
+	transform: (value: string) => A,
+	fallback: A,
+): Config.Config<A> =>
+	Config.String(name).pipe(
+		Config.map(transform),
+		Config.orElse(() => Config.succeed(fallback)),
+	)
+
+const boolean = (name: string, defaultValue: boolean) =>
+	envValue(name, (value) => parseBoolean(value, defaultValue), defaultValue)
+
+const positiveInt = (name: string, defaultValue: number) =>
+	envValue(name, (value) => parsePositiveInt(value, defaultValue), defaultValue)
+
+const parseOptionalPositiveInt = (value: string) => parseIntOr(value, undefined)
+
+const optionalPositiveInt = (name: string) =>
+	envValue(name, parseOptionalPositiveInt, undefined)
+
+const optionalTrimmedString = (name: string) =>
+	envValue(name, (value) => value.trim() || undefined, undefined)
+
+const otelConfig = Config.all({
+	enabled: boolean("MOTEL_OTEL_ENABLED", false),
+	serviceName: optionalTrimmedString("MOTEL_OTEL_SERVICE_NAME"),
+	baseUrl: optionalTrimmedString("MOTEL_OTEL_BASE_URL"),
+	queryUrl: optionalTrimmedString("MOTEL_OTEL_QUERY_URL"),
+	collectorUrl: optionalTrimmedString("MOTEL_OTEL_COLLECTOR_URL"),
+	host: optionalTrimmedString("MOTEL_OTEL_HOST"),
+	port: optionalPositiveInt("MOTEL_OTEL_PORT"),
+	exporterUrl: optionalTrimmedString("MOTEL_OTEL_EXPORTER_URL"),
+	logsExporterUrl: optionalTrimmedString("MOTEL_OTEL_LOGS_EXPORTER_URL"),
+	databasePath: optionalTrimmedString("MOTEL_OTEL_DB_PATH"),
+	traceLookbackMinutes: positiveInt("MOTEL_OTEL_TRACE_LOOKBACK_MINUTES", 1440),
+	traceFetchLimit: positiveInt("MOTEL_OTEL_TRACE_LIMIT", 100),
+	logFetchLimit: positiveInt("MOTEL_OTEL_LOG_LIMIT", 80),
+	retentionHours: positiveInt("MOTEL_OTEL_RETENTION_HOURS", 168),
+	maxDbSizeMb: positiveInt("MOTEL_OTEL_MAX_DB_SIZE_MB", 1024),
+	maxBodySizeMb: positiveInt("MOTEL_OTEL_MAX_BODY_MB", 128),
+	retentionTraceBatch: positiveInt("MOTEL_OTEL_RETENTION_TRACE_BATCH", 100),
+	retentionLogBatch: positiveInt("MOTEL_OTEL_RETENTION_LOG_BATCH", 5_000),
+	retentionIntervalSeconds: positiveInt(
+		"MOTEL_OTEL_RETENTION_INTERVAL_SECONDS",
+		10,
+	),
+})
+
+const resolveUrl = (base: URL, path: string) =>
+	new URL(path.startsWith("/") ? path.slice(1) : path, base).toString()
+
+export const loadConfig = (environment: NodeJS.ProcessEnv = process.env) => {
+	const raw = Effect.runSync(
+		otelConfig.parse(ConfigProvider.fromEnvRecord(environment)),
+	)
+	const baseUrl =
+		raw.baseUrl ?? raw.queryUrl ?? raw.collectorUrl ?? DEFAULT_BASE_URL
+	const parsedBaseUrl = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`)
+	const explicitServiceName = raw.serviceName ?? null
+	return {
+		otel: {
+			enabled: raw.enabled,
+			serviceName: explicitServiceName ?? DEFAULT_SERVICE_NAME,
+			baseUrl,
+			host: raw.host ?? parsedBaseUrl.hostname,
+			port: raw.port ?? Number.parseInt(parsedBaseUrl.port || "80", 10),
+			queryUrl: baseUrl,
+			exporterUrl: raw.exporterUrl ?? resolveUrl(parsedBaseUrl, "/v1/traces"),
+			logsExporterUrl:
+				raw.logsExporterUrl ?? resolveUrl(parsedBaseUrl, "/v1/logs"),
+			databasePath:
+				raw.databasePath ??
+				path.join(motelStateDir(environment), "telemetry.sqlite"),
+			traceLookbackMinutes: raw.traceLookbackMinutes,
+			traceFetchLimit: raw.traceFetchLimit,
+			logFetchLimit: raw.logFetchLimit,
+			retentionHours: raw.retentionHours,
+			maxDbSizeMb: raw.maxDbSizeMb,
+			maxBodySizeMb: raw.maxBodySizeMb,
+			retentionTraceBatch: raw.retentionTraceBatch,
+			retentionLogBatch: raw.retentionLogBatch,
+			retentionIntervalSeconds: raw.retentionIntervalSeconds,
+		},
+		explicitServiceName,
+	} as const
 }
 
-const baseUrl =
-	process.env.MOTEL_OTEL_BASE_URL?.trim() ||
-	process.env.MOTEL_OTEL_QUERY_URL?.trim() ||
-	process.env.MOTEL_OTEL_COLLECTOR_URL?.trim() ||
-	"http://127.0.0.1:27686"
+const loaded = loadConfig()
 
-const parsedBaseUrl = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`)
-export const resolveOtelUrl = (path: string) =>
-	new URL(path.startsWith("/") ? path.slice(1) : path, parsedBaseUrl).toString()
-const serverPort = parsePositiveInt(
-	process.env.MOTEL_OTEL_PORT,
-	Number.parseInt(parsedBaseUrl.port || "80", 10),
+export const config = { otel: loaded.otel } as const
+export const explicitServiceName = loaded.explicitServiceName
+const parsedBaseUrl = new URL(
+	config.otel.baseUrl.endsWith("/")
+		? config.otel.baseUrl
+		: `${config.otel.baseUrl}/`,
 )
-
-// Preserve whether a service was requested so the TUI can override remembered state.
-export const explicitServiceName =
-	process.env.MOTEL_OTEL_SERVICE_NAME?.trim() || null
-
-export const config = {
-	otel: {
-		enabled: parseBoolean(process.env.MOTEL_OTEL_ENABLED, false),
-		serviceName: explicitServiceName ?? "motel-otel-tui",
-		baseUrl,
-		host: process.env.MOTEL_OTEL_HOST?.trim() || parsedBaseUrl.hostname,
-		port: serverPort,
-		queryUrl: baseUrl,
-		exporterUrl:
-			process.env.MOTEL_OTEL_EXPORTER_URL?.trim() ||
-			resolveOtelUrl("/v1/traces"),
-		logsExporterUrl:
-			process.env.MOTEL_OTEL_LOGS_EXPORTER_URL?.trim() ||
-			resolveOtelUrl("/v1/logs"),
-		databasePath:
-			process.env.MOTEL_OTEL_DB_PATH?.trim() ||
-			path.join(motelStateDir(), "telemetry.sqlite"),
-		traceLookbackMinutes: parsePositiveInt(
-			process.env.MOTEL_OTEL_TRACE_LOOKBACK_MINUTES,
-			1440,
-		),
-		traceFetchLimit: parsePositiveInt(process.env.MOTEL_OTEL_TRACE_LIMIT, 100),
-		logFetchLimit: parsePositiveInt(process.env.MOTEL_OTEL_LOG_LIMIT, 80),
-		retentionHours: parsePositiveInt(
-			process.env.MOTEL_OTEL_RETENTION_HOURS,
-			168,
-		),
-		maxDbSizeMb: parsePositiveInt(process.env.MOTEL_OTEL_MAX_DB_SIZE_MB, 1024),
-		maxBodySizeMb: parsePositiveInt(process.env.MOTEL_OTEL_MAX_BODY_MB, 128),
-		retentionTraceBatch: parsePositiveInt(
-			process.env.MOTEL_OTEL_RETENTION_TRACE_BATCH,
-			100,
-		),
-		retentionLogBatch: parsePositiveInt(
-			process.env.MOTEL_OTEL_RETENTION_LOG_BATCH,
-			5_000,
-		),
-		retentionIntervalSeconds: parsePositiveInt(
-			process.env.MOTEL_OTEL_RETENTION_INTERVAL_SECONDS,
-			10,
-		),
-	},
-} as const
+export const resolveOtelUrl = (path: string) => resolveUrl(parsedBaseUrl, path)

@@ -398,6 +398,24 @@ describe("daemon manager", () => {
 		expect(finalStatus.running).toBe(false)
 	})
 
+	test("releases the startup lock when the spawned daemon cannot start", async () => {
+		const harness = makeHarness()
+		activeHarnesses.push(harness)
+		const broken = createDaemonManager({
+			repoRoot: path.join(harness.runtimeDir, "missing-repo"),
+			runtimeDir: harness.runtimeDir,
+			databasePath: harness.databasePath,
+			port: harness.port,
+		})
+
+		await expect(Effect.runPromise(broken.ensure)).rejects.toThrow(
+			"exited before becoming healthy",
+		)
+		expect(fs.existsSync(path.join(harness.runtimeDir, "daemon.lock"))).toBe(
+			false,
+		)
+	})
+
 	test("health responds while ingest readiness waits for a write lock", async () => {
 		const harness = makeHarness()
 		activeHarnesses.push(harness)
