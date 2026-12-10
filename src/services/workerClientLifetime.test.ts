@@ -16,7 +16,7 @@ const fakeClient = {
 	ingestTraces: () => respond({ insertedSpans: 1 }),
 	ingestLogs: () => respond({ insertedLogs: 1 }),
 	ping: () => Effect.void,
-	query: () => respond([] as ReadonlyArray<never>),
+	listServices: () => respond([] as ReadonlyArray<never>),
 }
 
 mock.module("effect/rpc/RpcClient", () => ({
