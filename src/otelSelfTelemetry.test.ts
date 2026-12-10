@@ -21,8 +21,15 @@ const waitFor = async <A>(
 	throw new Error(`condition was not met within ${timeoutMs}ms`)
 }
 
-const waitForWriterDatabase = (dbPath: string) =>
-	waitFor(async () => (fs.existsSync(dbPath) ? true : null))
+const waitForStoreReady = (baseUrl: string) =>
+	waitFor(async () => {
+		try {
+			const response = await fetch(`${baseUrl}/api/services`)
+			return response.ok ? response : null
+		} catch {
+			return null
+		}
+	})
 
 const startMotelServer = async (dir: string) => {
 	const port = randomPort()
@@ -54,7 +61,7 @@ const startMotelServer = async (dir: string) => {
 			}
 		})
 
-		await waitForWriterDatabase(dbPath)
+		await waitForStoreReady(baseUrl)
 	} catch (error) {
 		server.kill()
 		await server.exited
