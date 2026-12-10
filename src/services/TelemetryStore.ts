@@ -12,7 +12,7 @@ import {
 	Schedule,
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
-import { config } from "../config.js"
+import { config, START_TIMEOUT_MS } from "../config.js"
 import type {
 	AiCallDetail,
 	AiCallSummary,
@@ -3294,11 +3294,15 @@ export const TelemetryStoreReadonlyLive = Layer.effect(
 	makeTelemetryStoreEffect({ readonly: true, runRetention: false }),
 ).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
 
+export const queryWorkerBootstrapSchedule = Schedule.spaced("50 millis").pipe(
+	Schedule.upTo({ duration: START_TIMEOUT_MS }),
+)
+
 /** Query-worker reader that waits for the sole writer to finish schema bootstrap. */
 export const TelemetryStoreQueryWorkerLive = Layer.effect(
 	TelemetryStoreReadonly,
 	makeTelemetryStoreEffect({ readonly: true, runRetention: false }).pipe(
 		Effect.map((store) => TelemetryStoreReadonly.of(store)),
-		Effect.retry(Schedule.spaced("50 millis")),
+		Effect.retry(queryWorkerBootstrapSchedule),
 	),
 ).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))

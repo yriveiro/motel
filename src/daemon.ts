@@ -2,6 +2,7 @@ import * as fs from "node:fs"
 import { promises as fsp } from "node:fs"
 import * as path from "node:path"
 import { Effect } from "effect"
+import { START_TIMEOUT_MS } from "./config.js"
 import {
 	isAlive,
 	isManagedDaemonProcess,
@@ -16,7 +17,6 @@ import {
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")
 const DEFAULT_HOST = "127.0.0.1"
 const DEFAULT_PORT = 27686
-const START_TIMEOUT_MS = 30_000
 const STOP_TIMEOUT_MS = 10_000
 const LOCK_TIMEOUT_MS = 10_000
 const START_POLL_INTERVAL_MS = 25

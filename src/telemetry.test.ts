@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test"
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, References } from "effect"
+import { Effect, Exit, Fiber, References } from "effect"
+import { TestClock } from "effect/testing"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
 import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
 import { logsFixture, traceFixture } from "./otlpProtobufFixtures.js"
@@ -23,6 +24,9 @@ describe("motel telemetry store", () => {
 	let TelemetryStore: Awaited<
 		typeof import("./services/TelemetryStore.ts")
 	>["TelemetryStore"]
+	let queryWorkerBootstrapSchedule: Awaited<
+		typeof import("./services/TelemetryStore.ts")
+	>["queryWorkerBootstrapSchedule"]
 	let motelOpenApiSpec: Awaited<
 		typeof import("./httpApi.ts")
 	>["motelOpenApiSpec"]
@@ -32,7 +36,7 @@ describe("motel telemetry store", () => {
 		process.env.MOTEL_OTEL_RETENTION_HOURS = "24"
 		const suffix = `?test=${Date.now()}`
 		;({ storeRuntime } = await import(`./runtime.ts${suffix}`))
-		;({ TelemetryStore } = await import(
+		;({ TelemetryStore, queryWorkerBootstrapSchedule } = await import(
 			`./services/TelemetryStore.ts${suffix}`
 		))
 		;({ motelOpenApiSpec } = await import(`./httpApi.ts${suffix}`))
@@ -1744,5 +1748,29 @@ describe("motel telemetry store", () => {
 		expect(protobufLog?.body).toBe("hello")
 		expect(jsonLog?.body).toBe("hello")
 		expect(jsonLog?.attributes).toEqual(protobufLog?.attributes)
+	})
+
+	it("bounds the query worker bootstrap retry", async () => {
+		let attempts = 0
+		const failingBootstrap = Effect.sync(() => {
+			attempts += 1
+		}).pipe(Effect.andThen(Effect.fail(new Error("bootstrap failed"))))
+
+		const exit = await Effect.runPromise(
+			Effect.gen(function* () {
+				const fiber = yield* Effect.forkChild(
+					failingBootstrap.pipe(
+						Effect.retry(queryWorkerBootstrapSchedule),
+						Effect.exit,
+					),
+				)
+				yield* TestClock.adjust("31 seconds")
+				return yield* Fiber.join(fiber)
+			}).pipe(Effect.provide(TestClock.layer())),
+		)
+
+		expect(Exit.isFailure(exit)).toBe(true)
+		expect(attempts).toBeGreaterThanOrEqual(600)
+		expect(attempts).toBeLessThanOrEqual(603)
 	})
 })
