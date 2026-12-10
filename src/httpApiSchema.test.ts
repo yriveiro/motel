@@ -8,18 +8,21 @@ const port = 27698
 const baseUrl = `http://127.0.0.1:${port}`
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "motel-http-api-"))
 
-const waitForHealth = async () => {
+// The native /api/health route answers before the HttpApi router is
+// installed, so it can report healthy while other routes still return the
+// server's 503 placeholder. Probe a route that only the router can answer.
+const waitForRouter = async () => {
 	const deadline = Date.now() + 15_000
 	while (Date.now() < deadline) {
 		try {
-			const response = await fetch(`${baseUrl}/api/health`)
-			if (response.ok) return
+			const response = await fetch(`${baseUrl}/api/traces?limit=0`)
+			if (response.status === 400) return
 		} catch (error) {
 			if (!(error instanceof TypeError)) throw error
 		}
 		await Bun.sleep(250)
 	}
-	throw new Error("server did not become healthy")
+	throw new Error("server API did not become ready")
 }
 
 const server = Bun.spawn([process.execPath, "run", "src/server.ts"], {
@@ -37,7 +40,7 @@ const server = Bun.spawn([process.execPath, "run", "src/server.ts"], {
 	stderr: "ignore",
 })
 
-beforeAll(waitForHealth, 20_000)
+beforeAll(waitForRouter, 20_000)
 
 afterAll(async () => {
 	server.kill("SIGTERM")
