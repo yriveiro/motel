@@ -1,4 +1,4 @@
-import { useAtom } from "@effect/atom-react"
+import { useAtom, useAtomSet } from "@effect/atom-react"
 import { useKeyboard, useRenderer } from "@opentui/react"
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { isAiSpan, type TraceItem, type TraceSummaryItem } from "../domain.ts"
@@ -131,7 +131,7 @@ export const useKeyboardNav = (params: KeyboardNavParams) => {
 	)
 	const [detailView, setDetailView] = useAtom(detailViewAtom)
 	const [showHelp, setShowHelp] = useAtom(showHelpAtom)
-	const [, setRefreshNonce] = useAtom(refreshNonceAtom)
+	const setRefreshNonce = useAtomSet(refreshNonceAtom)
 	const [collapsedSpanIds, setCollapsedSpanIds] = useAtom(collapsedSpanIdsAtom)
 	const [autoRefresh, setAutoRefresh] = useAtom(autoRefreshAtom)
 	const [filterMode, setFilterMode] = useAtom(filterModeAtom)

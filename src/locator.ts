@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Ref } from "effect"
+import { Context, Duration, Effect, Exit, Layer } from "effect"
 import {
 	listAliveEntries,
 	MOTEL_SERVICE_ID,
@@ -134,16 +134,10 @@ export class Locator extends Context.Service<
 export const LocatorLive = Layer.effect(
 	Locator,
 	Effect.gen(function* () {
-		const cache = yield* Ref.make<Resolved | null>(null)
-		return {
-			resolve: Effect.gen(function* () {
-				const cached = yield* Ref.get(cache)
-				if (cached) return cached
-				const resolved = yield* discover()
-				yield* Ref.set(cache, resolved)
-				return resolved
-			}),
-			invalidate: Ref.set(cache, null),
-		}
+		const [resolve, invalidate] = yield* Effect.cachedInvalidateWithTTL(
+			discover(),
+			(exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+		)
+		return { resolve, invalidate }
 	}),
 )
