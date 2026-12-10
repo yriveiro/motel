@@ -1,15 +1,18 @@
 import { Database } from "bun:sqlite"
 import { dirname } from "node:path"
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
+import { SqliteClient } from "@effect/sql-sqlite-bun"
 import {
 	Cause,
 	Clock,
 	Context,
+	Duration,
 	Effect,
 	FileSystem,
 	Layer,
 	Schedule,
 } from "effect"
+import * as Reactivity from "effect/reactivity/Reactivity"
 import { config } from "../config.js"
 import type {
 	AiCallDetail,
@@ -1723,25 +1726,27 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			})
 		})
 
+		const sqlClient = yield* SqliteClient.make({
+			filename: config.otel.databasePath,
+			readonly: opts.readonly,
+			busyTimeout: Duration.seconds(15),
+		})
+
 		const listServices = Effect.fn("motel/TelemetryStore.listServices")(
 			function* () {
 				const cutoff =
 					(yield* Clock.currentTimeMillis) -
 					config.otel.traceLookbackMinutes * 60 * 1000
-				const services = yield* Effect.sync(() => {
-					// Discover recent activity from span rows, not trace starts: a
-					// long-running trace can emit a current child after its root ages
-					// outside the lookback window.
-					const rows = db
-						.query(`
-					SELECT service_name FROM spans WHERE start_time_ms >= ?
+				// Discover recent activity from span rows, not trace starts: a
+				// long-running trace can emit a current child after its root ages
+				// outside the lookback window.
+				const rows = yield* sqlClient<{ service_name: string }>`
+					SELECT service_name FROM spans WHERE start_time_ms >= ${cutoff}
 					UNION
-					SELECT service_name FROM logs WHERE timestamp_ms >= ?
+					SELECT service_name FROM logs WHERE timestamp_ms >= ${cutoff}
 					ORDER BY service_name ASC
-				`)
-						.all(cutoff, cutoff) as Array<{ service_name: string }>
-					return rows.map((row) => row.service_name)
-				})
+				`
+				const services = rows.map((row) => row.service_name)
 				yield* Effect.annotateCurrentSpan(
 					"trace.service_count",
 					services.length,
@@ -3412,6 +3417,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) =>
 	Layer.effect(TelemetryStore, makeTelemetryStoreEffect(opts)).pipe(
 		Layer.provide(BunFileSystem.layer),
+		Layer.provide(Reactivity.layer),
 	)
 
 /**
@@ -3439,7 +3445,7 @@ export const TelemetryStoreWorkerLive = TelemetryStoreLive
 export const TelemetryStoreReadonlyLive = Layer.effect(
 	TelemetryStoreReadonly,
 	makeTelemetryStoreEffect({ readonly: true, runRetention: false }),
-).pipe(Layer.provide(BunFileSystem.layer))
+).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
 
 /** Query-worker reader that waits for the sole writer to finish schema bootstrap. */
 export const TelemetryStoreQueryWorkerLive = Layer.effect(
@@ -3448,4 +3454,4 @@ export const TelemetryStoreQueryWorkerLive = Layer.effect(
 		Effect.map((store) => TelemetryStoreReadonly.of(store)),
 		Effect.retry(Schedule.spaced("50 millis")),
 	),
-).pipe(Layer.provide(BunFileSystem.layer))
+).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
