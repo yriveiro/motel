@@ -57,6 +57,7 @@ export const processIdentity = (pid: number): string | null => {
 	try {
 		const result = Bun.spawnSync({
 			cmd: ["ps", "-p", String(pid), "-o", "lstart="],
+			env: { ...process.env, LC_ALL: "C" },
 		})
 		if (result.exitCode !== 0) return null
 		const identity = result.stdout.toString().trim()
