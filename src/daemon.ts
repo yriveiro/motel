@@ -116,6 +116,7 @@ type DaemonOptions = {
 	readonly startTimeoutMs?: number
 	readonly gracefulStopTimeoutMs?: number
 	readonly forceStopTimeoutMs?: number
+	readonly statusTimeoutMs?: number
 }
 
 export class DaemonError extends Error {
@@ -181,6 +182,28 @@ const resolveConfig = (options: DaemonOptions = {}): DaemonConfig => {
 	}
 }
 
+export const probeIngest = async (
+	baseUrl: string,
+	timeoutMs = INGEST_PROBE_TIMEOUT_MS,
+): Promise<boolean> => {
+	try {
+		const postEmpty = (path: string) =>
+			fetch(`${baseUrl}${path}`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: "{}",
+				signal: AbortSignal.timeout(timeoutMs),
+			})
+		const [traces, logs] = await Promise.all([
+			postEmpty("/v1/traces"),
+			postEmpty("/v1/logs"),
+		])
+		return traces.ok && logs.ok
+	} catch {
+		return false
+	}
+}
+
 const workdirMatches = (targetWorkdir: string, daemonWorkdir: string) => {
 	const normalizedTarget = targetWorkdir.endsWith(path.sep)
 		? targetWorkdir
@@ -233,6 +256,7 @@ export const createDaemonManager = (
 ): DaemonManager => {
 	const config = resolveConfig(options)
 	const startTimeoutMs = options.startTimeoutMs ?? START_TIMEOUT_MS
+	const statusTimeoutMs = options.statusTimeoutMs ?? HEALTH_FAST_TIMEOUT_MS
 	const gracefulStopTimeoutMs = options.gracefulStopTimeoutMs ?? STOP_TIMEOUT_MS
 	const forceStopTimeoutMs = options.forceStopTimeoutMs ?? 2_000
 	const mapError = (error: unknown) =>
@@ -259,24 +283,7 @@ export const createDaemonManager = (
 		}
 	}
 
-	const fetchIngestProbe = async () => {
-		try {
-			const postEmpty = (path: string) =>
-				fetch(`${config.baseUrl}${path}`, {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: "{}",
-					signal: AbortSignal.timeout(INGEST_PROBE_TIMEOUT_MS),
-				})
-			const [traces, logs] = await Promise.all([
-				postEmpty("/v1/traces"),
-				postEmpty("/v1/logs"),
-			])
-			return traces.ok && logs.ok
-		} catch {
-			return false
-		}
-	}
+	const fetchIngestProbe = () => probeIngest(config.baseUrl)
 
 	const describeManagedMismatch = (health: HealthShape) => {
 		if (health.service !== MOTEL_SERVICE_ID) {
@@ -624,7 +631,7 @@ export const createDaemonManager = (
 				// Wrapped so Effect.tryPromise only sees the no-arg call
 				// signature — the optional timeoutMs parameter is an
 				// internal detail used by ensure()'s critical probes.
-				try: () => getStatus(),
+				try: () => getStatus(statusTimeoutMs),
 				catch: mapError,
 			}),
 		)(),
