@@ -294,3 +294,21 @@ export const compareLaunchAgent = (
 		? { kind: "equivalent" }
 		: { kind: "divergent", fields }
 }
+
+export const preserveInstalledRetention = (
+	spec: LaunchAgentSpec,
+	inspection: LaunchAgentInspection,
+): LaunchAgentSpec => {
+	if (inspection.kind !== "valid") return spec
+	const installed = asRecord(inspection.value.EnvironmentVariables)
+	if (installed === null) return spec
+	const retention: Record<string, string> = {}
+	for (const key of RETENTION_ENV_KEYS) {
+		const raw = installed[key]
+		const value = typeof raw === "string" ? positiveInteger(raw) : null
+		if (value !== null) retention[key] = value
+	}
+	return Object.keys(retention).length === 0
+		? spec
+		: { ...spec, environment: { ...spec.environment, ...retention } }
+}

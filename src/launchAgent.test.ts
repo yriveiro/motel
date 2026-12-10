@@ -8,6 +8,7 @@ import {
 	LAUNCH_AGENT_LABEL,
 	type LaunchAgentSpec,
 	type LaunchAgentSpecOptions,
+	preserveInstalledRetention,
 	RETENTION_ENV_KEYS,
 	renderLaunchAgentPlist,
 } from "./launchAgent.js"
@@ -397,6 +398,83 @@ describe("compareLaunchAgent", () => {
 		expect(
 			compareLaunchAgent({ kind: "malformed", message: "bad plist" }, spec),
 		).toEqual({ kind: "malformed", message: "bad plist" })
+	})
+})
+
+describe("preserveInstalledRetention", () => {
+	test("copies installed retention values into a replacement spec", () => {
+		const spec = testSpec()
+		const installed = inspectLaunchAgentJson(
+			JSON.stringify({
+				...plistValue(spec),
+				EnvironmentVariables: {
+					...spec.environment,
+					MOTEL_OTEL_RETENTION_HOURS: "24",
+					MOTEL_OTEL_MAX_DB_SIZE_MB: "512",
+				},
+			}),
+		)
+		const merged = preserveInstalledRetention(spec, installed)
+
+		expect(merged.environment.MOTEL_OTEL_RETENTION_HOURS).toBe("24")
+		expect(merged.environment.MOTEL_OTEL_MAX_DB_SIZE_MB).toBe("512")
+		expect(merged.environment.MOTEL_DAEMON_INSTANCE_ID).toBe(
+			spec.environment.MOTEL_DAEMON_INSTANCE_ID,
+		)
+	})
+
+	test("installed retention wins over the new shell value", () => {
+		const spec = testSpec({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_OTEL_RETENTION_HOURS: "48",
+			},
+		})
+		const installed = inspectLaunchAgentJson(
+			JSON.stringify({
+				...plistValue(spec),
+				EnvironmentVariables: {
+					...spec.environment,
+					MOTEL_OTEL_RETENTION_HOURS: "24",
+				},
+			}),
+		)
+		const merged = preserveInstalledRetention(spec, installed)
+
+		expect(merged.environment.MOTEL_OTEL_RETENTION_HOURS).toBe("24")
+	})
+
+	test("ignores invalid installed retention values", () => {
+		const spec = testSpec({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_OTEL_RETENTION_HOURS: "48",
+			},
+		})
+		const installed = inspectLaunchAgentJson(
+			JSON.stringify({
+				...plistValue(spec),
+				EnvironmentVariables: {
+					...spec.environment,
+					MOTEL_OTEL_RETENTION_HOURS: "nope",
+				},
+			}),
+		)
+		const merged = preserveInstalledRetention(spec, installed)
+
+		expect(merged.environment.MOTEL_OTEL_RETENTION_HOURS).toBe("48")
+	})
+
+	test("leaves the spec unchanged for missing or malformed inspection", () => {
+		const spec = testSpec()
+
+		expect(preserveInstalledRetention(spec, { kind: "missing" })).toBe(spec)
+		expect(
+			preserveInstalledRetention(spec, {
+				kind: "malformed",
+				message: "bad",
+			}),
+		).toBe(spec)
 	})
 })
 
