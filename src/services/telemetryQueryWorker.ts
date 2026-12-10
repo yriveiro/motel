@@ -3,6 +3,7 @@ import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
 import { Effect, Layer } from "effect"
 import * as RpcServer from "effect/rpc/RpcServer"
 import { QueryError, QueryRpcs } from "./queryRpc.js"
+import { logInvalidRequest } from "./rpcDiagnostics.ts"
 import {
 	TelemetryStoreQueryWorkerLive,
 	type TelemetryStoreReader,
@@ -31,7 +32,9 @@ const QueryHandlers = QueryRpcs.toLayer(
 	}),
 )
 
-const WorkerLive = RpcServer.layer(QueryRpcs).pipe(
+const WorkerLive = RpcServer.layer(QueryRpcs, {
+	onInvalidRequest: logInvalidRequest,
+}).pipe(
 	Layer.provide(QueryHandlers),
 	Layer.provide(TelemetryStoreQueryWorkerLive),
 	Layer.provide(RpcServer.layerProtocolWorkerRunner),

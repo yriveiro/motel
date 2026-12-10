@@ -2,6 +2,7 @@ import { dirname } from "node:path"
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
 import { SqliteClient } from "@effect/sql-sqlite-bun"
 import {
+	ByteSize,
 	Cause,
 	Clock,
 	Context,
@@ -1070,7 +1071,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				)
 			})
 
-		const maxDbSizeBytes = config.otel.maxDbSizeMb * 1024 * 1024
+		const maxDbSizeBytes = ByteSize.toNumberUnsafe(
+			ByteSize.mebibytes(config.otel.maxDbSizeMb),
+		)
 
 		// Freelist-ratio thresholds for the adaptive reclaim loop. Below the
 		// LOW threshold there's nothing worth doing; above HIGH we are in the

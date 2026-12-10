@@ -20,7 +20,14 @@ const nowNanos = () => String(BigInt(Date.now()) * 1_000_000n)
 
 const serviceName = (suffix: string) => `otlp-http-${suffix}-${process.pid}`
 
-const traceJson = (service: string, operation: string) => ({
+const traceJson = (
+	service: string,
+	operation: string,
+	spanAttributes?: ReadonlyArray<{
+		readonly key: string
+		readonly value: { readonly stringValue: string }
+	}>,
+) => ({
 	resourceSpans: [
 		{
 			resource: {
@@ -38,6 +45,7 @@ const traceJson = (service: string, operation: string) => ({
 								BigInt(Date.now() - 1_000) * 1_000_000n,
 							),
 							endTimeUnixNano: nowNanos(),
+							...(spanAttributes ? { attributes: spanAttributes } : {}),
 						},
 					],
 				},
@@ -218,6 +226,51 @@ describe("OTLP HTTP ingest negotiation", () => {
 		expect(
 			await waitFor(() => findSpanOperation(service, "json-trace-op")),
 		).not.toBeNull()
+	}, 10_000)
+
+	test("filters span search by attr. and attrContains. query params", async () => {
+		const service = serviceName("attr-filters")
+		const operation = "attr-filter-op"
+		const response = await post("/v1/traces", {
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(
+				traceJson(service, operation, [
+					{ key: "custom.flag", value: { stringValue: "yes" } },
+				]),
+			),
+		})
+
+		expect(response.status).toBe(200)
+		await waitFor(() => findSpanOperation(service, operation))
+
+		const spanSearchUrl = (filter: string) =>
+			`${baseUrl}/api/spans/search?service=${encodeURIComponent(service)}&lookback=1d&${filter}`
+		const matching = await fetch(spanSearchUrl("attr.custom.flag=yes"))
+		expect(matching.status).toBe(200)
+		const matchingBody = (await matching.json()) as {
+			data: ReadonlyArray<{ span: { operationName: string } }>
+		}
+		expect(
+			matchingBody.data.some((item) => item.span.operationName === operation),
+		).toBe(true)
+
+		const missing = await fetch(spanSearchUrl("attr.custom.flag=no"))
+		expect(missing.status).toBe(200)
+		const missingBody = (await missing.json()) as {
+			data: ReadonlyArray<{ span: { operationName: string } }>
+		}
+		expect(
+			missingBody.data.some((item) => item.span.operationName === operation),
+		).toBe(false)
+
+		const contains = await fetch(spanSearchUrl("attrContains.custom.flag=ye"))
+		expect(contains.status).toBe(200)
+		const containsBody = (await contains.json()) as {
+			data: ReadonlyArray<{ span: { operationName: string } }>
+		}
+		expect(
+			containsBody.data.some((item) => item.span.operationName === operation),
+		).toBe(true)
 	}, 10_000)
 
 	test("accepts JSON logs in any content-type case and reports the inserted count", async () => {

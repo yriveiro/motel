@@ -4,11 +4,6 @@ type CursorShape =
 	| { readonly kind: "trace"; readonly startedAt: number; readonly id: string }
 	| { readonly kind: "log"; readonly timestamp: number; readonly id: string }
 
-export const requestUrl = (
-	request: { readonly url: string },
-	baseUrl: string,
-) => new URL(request.url, baseUrl)
-
 export const traceCursorArgs = (cursor: CursorShape | null) =>
 	cursor?.kind === "trace"
 		? { cursorStartedAtMs: cursor.startedAt, cursorTraceId: cursor.id }

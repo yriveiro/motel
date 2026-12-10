@@ -4,13 +4,13 @@ import { ByteSize, Duration, Effect, FileSystem, Layer } from "effect"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpMiddleware from "effect/http/HttpMiddleware"
 import * as HttpRouter from "effect/http/HttpRouter"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpStaticServer from "effect/http/HttpStaticServer"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { config } from "./config.js"
 import type { LogItem, TraceItem } from "./domain.js"
 import { MotelHttpApi, NotFoundError } from "./httpApi.js"
 import {
-	requestUrl as decodeRequestUrl,
 	listMeta,
 	logCursorArgs,
 	paginateLogs,
@@ -56,18 +56,23 @@ import { lifecycleLabel } from "./ui/format.js"
 // listen time rather than module-evaluation time.
 let serverStartedAt: string = new Date().toISOString()
 
-const requestUrl = (request: { readonly url: string }) =>
-	decodeRequestUrl(request, config.otel.baseUrl)
+type SearchParams = Readonly<Record<string, string | readonly string[]>>
 
-const readAttributeFilters = (request: { readonly url: string }) => {
-	const url = requestUrl(request)
+const searchParamEntries = (params: SearchParams) =>
+	Object.entries(params).flatMap(([key, value]) =>
+		typeof value === "string"
+			? [[key, value] as const]
+			: value.map((entry) => [key, entry] as const),
+	)
+
+const readAttributeFilters = Effect.gen(function* () {
+	const params = yield* HttpServerRequest.ParsedSearchParams
+	const entries = searchParamEntries(params)
 	return {
-		attributeFilters: attributeFiltersFromEntries(url.searchParams.entries()),
-		attributeContainsFilters: attributeContainsFiltersFromEntries(
-			url.searchParams.entries(),
-		),
+		attributeFilters: attributeFiltersFromEntries(entries),
+		attributeContainsFilters: attributeContainsFiltersFromEntries(entries),
 	}
-}
+})
 
 const healthPayload = () => ({
 	ok: true,
@@ -358,16 +363,17 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					})
 				}),
 			)
-			.handle("searchTraces", ({ query, request }) =>
+			.handle("searchTraces", ({ query }) =>
 				Effect.gen(function* () {
 					const lookbackMinutes = Duration.toMinutes(query.lookback)
+					const filters = yield* readAttributeFilters
 					const data = yield* withRead((store) =>
 						store.searchTraceSummaries({
 							serviceName: query.service ?? null,
 							operation: query.operation ?? null,
 							status: query.status ?? null,
 							minDurationMs: query.minDurationMs ?? null,
-							...readAttributeFilters(request),
+							...filters,
 							aiText: query.aiText ?? null,
 							limit: query.limit + 1,
 							lookbackMinutes,
@@ -380,8 +386,9 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					})
 				}),
 			)
-			.handle("traceStats", ({ query, request }) =>
+			.handle("traceStats", ({ query }) =>
 				Effect.gen(function* () {
+					const filters = yield* readAttributeFilters
 					const data = yield* withRead((store) =>
 						store.traceStats({
 							groupBy: query.groupBy,
@@ -390,7 +397,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							operation: query.operation ?? null,
 							status: query.status ?? null,
 							minDurationMs: query.minDurationMs ?? null,
-							...readAttributeFilters(request),
+							...filters,
 							limit: query.limit,
 							lookbackMinutes: Duration.toMinutes(query.lookback),
 						}),
@@ -398,9 +405,10 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					return { data }
 				}),
 			)
-			.handle("searchSpans", ({ query, request }) =>
+			.handle("searchSpans", ({ query }) =>
 				Effect.gen(function* () {
 					const lookbackMinutes = Duration.toMinutes(query.lookback)
+					const filters = yield* readAttributeFilters
 					const data = yield* withRead((store) =>
 						store.searchSpans({
 							serviceName: query.service ?? null,
@@ -408,7 +416,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							operation: query.operation ?? null,
 							parentOperation: query.parentOperation ?? null,
 							status: query.status ?? null,
-							...readAttributeFilters(request),
+							...filters,
 							limit: query.limit + 1,
 							lookbackMinutes,
 						}),
@@ -427,16 +435,19 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					}
 				}),
 			)
-			.handle("traceLogs", ({ params, query, request }) =>
-				loadLogsPage(
-					{
-						limit: query.limit,
-						lookbackMinutes: Duration.toMinutes(query.lookback),
-						cursor: query.cursor ?? null,
-						...readAttributeFilters(request),
-					},
-					{ traceId: params.traceId },
-				).pipe(Effect.orDie),
+			.handle("traceLogs", ({ params, query }) =>
+				Effect.gen(function* () {
+					const filters = yield* readAttributeFilters
+					return yield* loadLogsPage(
+						{
+							limit: query.limit,
+							lookbackMinutes: Duration.toMinutes(query.lookback),
+							cursor: query.cursor ?? null,
+							...filters,
+						},
+						{ traceId: params.traceId },
+					).pipe(Effect.orDie)
+				}),
 			)
 			.handle("traceSpans", ({ params }) =>
 				Effect.map(
@@ -444,16 +455,19 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					(data) => ({ data }),
 				).pipe(Effect.orDie),
 			)
-			.handle("spanLogs", ({ params, query, request }) =>
-				loadLogsPage(
-					{
-						limit: query.limit,
-						lookbackMinutes: Duration.toMinutes(query.lookback),
-						cursor: query.cursor ?? null,
-						...readAttributeFilters(request),
-					},
-					{ spanId: params.spanId },
-				).pipe(Effect.orDie),
+			.handle("spanLogs", ({ params, query }) =>
+				Effect.gen(function* () {
+					const filters = yield* readAttributeFilters
+					return yield* loadLogsPage(
+						{
+							limit: query.limit,
+							lookbackMinutes: Duration.toMinutes(query.lookback),
+							cursor: query.cursor ?? null,
+							...filters,
+						},
+						{ spanId: params.spanId },
+					).pipe(Effect.orDie)
+				}),
 			)
 			.handle("span", ({ params }) =>
 				Effect.gen(function* () {
@@ -477,42 +491,49 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					return { data }
 				}),
 			)
-			.handle("logs", ({ query, request }) =>
-				loadLogsPage(
-					{
-						limit: query.limit,
-						lookbackMinutes: Duration.toMinutes(query.lookback),
-						cursor: query.cursor ?? null,
-						...readAttributeFilters(request),
-					},
-					{
-						serviceName: query.service ?? null,
-						severity: query.severity ?? null,
-						traceId: query.traceId ?? null,
-						spanId: query.spanId ?? null,
-						body: query.body ?? null,
-					},
-				).pipe(Effect.orDie),
-			)
-			.handle("searchLogs", ({ query, request }) =>
-				loadLogsPage(
-					{
-						limit: query.limit,
-						lookbackMinutes: Duration.toMinutes(query.lookback),
-						cursor: query.cursor ?? null,
-						...readAttributeFilters(request),
-					},
-					{
-						serviceName: query.service ?? null,
-						severity: query.severity ?? null,
-						traceId: query.traceId ?? null,
-						spanId: query.spanId ?? null,
-						body: query.body ?? null,
-					},
-				).pipe(Effect.orDie),
-			)
-			.handle("logStats", ({ query, request }) =>
+			.handle("logs", ({ query }) =>
 				Effect.gen(function* () {
+					const filters = yield* readAttributeFilters
+					return yield* loadLogsPage(
+						{
+							limit: query.limit,
+							lookbackMinutes: Duration.toMinutes(query.lookback),
+							cursor: query.cursor ?? null,
+							...filters,
+						},
+						{
+							serviceName: query.service ?? null,
+							severity: query.severity ?? null,
+							traceId: query.traceId ?? null,
+							spanId: query.spanId ?? null,
+							body: query.body ?? null,
+						},
+					).pipe(Effect.orDie)
+				}),
+			)
+			.handle("searchLogs", ({ query }) =>
+				Effect.gen(function* () {
+					const filters = yield* readAttributeFilters
+					return yield* loadLogsPage(
+						{
+							limit: query.limit,
+							lookbackMinutes: Duration.toMinutes(query.lookback),
+							cursor: query.cursor ?? null,
+							...filters,
+						},
+						{
+							serviceName: query.service ?? null,
+							severity: query.severity ?? null,
+							traceId: query.traceId ?? null,
+							spanId: query.spanId ?? null,
+							body: query.body ?? null,
+						},
+					).pipe(Effect.orDie)
+				}),
+			)
+			.handle("logStats", ({ query }) =>
+				Effect.gen(function* () {
+					const filters = yield* readAttributeFilters
 					const data = yield* withRead((store) =>
 						store.logStats({
 							groupBy: query.groupBy,
@@ -521,7 +542,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							traceId: query.traceId ?? null,
 							spanId: query.spanId ?? null,
 							body: query.body ?? null,
-							...readAttributeFilters(request),
+							...filters,
 							limit: query.limit,
 							lookbackMinutes: Duration.toMinutes(query.lookback),
 						}),
