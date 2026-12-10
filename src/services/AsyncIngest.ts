@@ -73,7 +73,14 @@ export const AsyncIngestLive = Layer.effect(
 		// Start the sole writer/maintenance worker immediately, but do not make
 		// HTTP health wait for SQLite bootstrap. Managed readiness still verifies
 		// the worker through explicit ingest probes.
-		yield* Effect.forkScoped(getClient.pipe(Effect.ignore))
+		yield* Effect.forkScoped(
+			getClient.pipe(
+				Effect.ignore({
+					log: "Unhandled",
+					message: "motel.AsyncIngest.prewarm",
+				}),
+			),
+		)
 		return {
 			ingestTraces: (input, options) =>
 				Effect.flatMap(getClient, ({ client, clientScope }) =>

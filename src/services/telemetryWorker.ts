@@ -20,6 +20,7 @@ import { Effect, Layer } from "effect"
 import * as RpcServer from "effect/rpc/RpcServer"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
 import { IngestError, IngestRpcs } from "./ingestRpc.ts"
+import { logInvalidRequest } from "./rpcDiagnostics.ts"
 import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
 
 // Wire the two RPC methods to the existing TelemetryStore service.
@@ -52,7 +53,9 @@ const IngestHandlers = IngestRpcs.toLayer(
 	}),
 )
 
-const WorkerLive = RpcServer.layer(IngestRpcs).pipe(
+const WorkerLive = RpcServer.layer(IngestRpcs, {
+	onInvalidRequest: logInvalidRequest,
+}).pipe(
 	Layer.provide(IngestHandlers),
 	Layer.provide(TelemetryStoreWorkerLive),
 	Layer.provide(RpcServer.layerProtocolWorkerRunner),
