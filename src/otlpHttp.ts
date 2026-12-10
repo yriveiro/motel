@@ -1,4 +1,3 @@
-import { gunzipSync } from "node:zlib"
 import { Effect } from "effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { encodeProtobufStatus } from "./otlpProtobuf.js"
@@ -13,7 +12,6 @@ export interface OtlpEncoding {
 export interface OtlpHttpRequest {
 	readonly text: Effect.Effect<string, unknown>
 	readonly arrayBuffer: Effect.Effect<ArrayBuffer, unknown>
-	readonly headers: Readonly<Record<string, string | undefined>>
 }
 
 export type OtlpPayload<T> =
@@ -37,25 +35,6 @@ const invalid = (message: string): OtlpPayload<never> => ({
 	_tag: "invalid",
 	message,
 })
-
-export const isGzipEncoding = (
-	contentEncoding: string | undefined,
-): boolean => {
-	const tokens = (contentEncoding ?? "")
-		.split(",")
-		.map((token) => token.trim().toLowerCase())
-		.filter((token) => token.length > 0)
-	return tokens.length === 1 && (tokens[0] === "gzip" || tokens[0] === "x-gzip")
-}
-
-// Bun.gunzipSync accepts no output cap, so a gzip bomb would allocate its full
-// expansion on the request thread. zlib's maxOutputLength refuses it.
-const MAX_DECOMPRESSED_OTLP_BYTES = 128 * 1024 * 1024
-
-export const decompressOtlpBody = (
-	bytes: Uint8Array,
-	maxOutputLength = MAX_DECOMPRESSED_OTLP_BYTES,
-): Uint8Array => new Uint8Array(gunzipSync(bytes, { maxOutputLength }))
 
 const decodeJsonPayload = <T>(
 	text: string,
@@ -103,24 +82,6 @@ export const readOtlpPayload = <T>(
 	decodeProtobuf: (bytes: Uint8Array) => T,
 	invalidMessage: string,
 ): Effect.Effect<OtlpPayload<T>> => {
-	if (isGzipEncoding(request.headers["content-encoding"])) {
-		return Effect.match(request.arrayBuffer, {
-			onFailure: () => invalid(invalidMessage),
-			onSuccess: (buffer) => {
-				if (buffer.byteLength === 0) {
-					return { _tag: "payload", payload: {} as T }
-				}
-				try {
-					const bytes = decompressOtlpBody(new Uint8Array(buffer))
-					return encoding.kind === "protobuf"
-						? { _tag: "payload", payload: decodeProtobuf(bytes) }
-						: decodeJsonPayload(new TextDecoder().decode(bytes), invalidMessage)
-				} catch {
-					return invalid(invalidMessage)
-				}
-			},
-		})
-	}
 	return encoding.kind === "protobuf"
 		? Effect.match(request.arrayBuffer, {
 				onFailure: () => invalid(invalidMessage),

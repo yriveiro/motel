@@ -66,8 +66,9 @@ Both endpoints accept `application/json`, `application/x-protobuf`, or
 `application/protobuf` (alias); a missing `Content-Type` is read as JSON,
 and an empty body is an empty export request. Success returns an empty
 `Export*ServiceResponse` (`{}` / zero bytes) with the inserted count in
-`x-motel-inserted-spans` / `x-motel-inserted-logs`. Request bodies are capped
-at 128 MiB by default; set `MOTEL_OTEL_MAX_BODY_MB` to change the limit.
+`x-motel-inserted-spans` / `x-motel-inserted-logs`. Motel decompresses gzip and
+deflate request bodies before decoding. The server caps request bodies at
+128 MiB by default. Set `MOTEL_OTEL_MAX_BODY_MB` to change the limit.
 
 Motel keeps everything in a machine-global local SQLite database at
 `${XDG_STATE_HOME:-~/.local/state}/motel/telemetry.sqlite`. One managed

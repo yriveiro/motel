@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+import { deflateSync } from "node:zlib"
 import { Root } from "protobufjs"
 import { motelOpenApiSpec } from "./httpApi.js"
 
@@ -401,6 +402,45 @@ describe("OTLP HTTP ingest negotiation", () => {
 		expect(
 			await waitFor(() => findSpanOperation(service, "gzip-json-trace-op")),
 		).not.toBeNull()
+	}, 10_000)
+
+	test("accepts a deflate-compressed JSON trace export", async () => {
+		const service = serviceName("deflate-json-traces")
+		const response = await post("/v1/traces", {
+			headers: {
+				"content-type": "application/json",
+				"content-encoding": "deflate",
+			},
+			body: requestBody(
+				deflateSync(
+					JSON.stringify(traceJson(service, "deflate-json-trace-op")),
+				),
+			),
+		})
+
+		expect(response.status).toBe(200)
+		expect(await response.text()).toBe("{}")
+		expect(response.headers.get("x-motel-inserted-spans")).toBe("1")
+		expect(
+			await waitFor(() => findSpanOperation(service, "deflate-json-trace-op")),
+		).not.toBeNull()
+	}, 10_000)
+
+	test("rejects an unsupported content-encoding with 415", async () => {
+		const service = serviceName("unsupported-encoding")
+		const response = await post("/v1/traces", {
+			headers: {
+				"content-type": "application/json",
+				"content-encoding": "br",
+			},
+			body: JSON.stringify(traceJson(service, "unsupported-encoding-op")),
+		})
+
+		expect(response.status).toBe(415)
+		expect(response.headers.get("accept-encoding")).toContain("gzip")
+		expect(
+			await findSpanOperation(service, "unsupported-encoding-op"),
+		).toBeNull()
 	}, 10_000)
 
 	test("accepts a gzip-compressed protobuf log export", async () => {
