@@ -60,6 +60,7 @@ const makeHarness = (
 		readonly bootoutFails?: boolean
 		readonly malformed?: boolean
 		readonly platform?: NodeJS.Platform
+		readonly ingestAfterPolls?: number
 	} = {},
 ) => {
 	let installed = options.installed ?? false
@@ -72,6 +73,7 @@ const makeHarness = (
 	let writes = 0
 	let written = ""
 	let touches = 0
+	let statusPolls = 0
 	const expectedPlist = options.expectedPlist ?? plistValue(spec)
 
 	const operations: LaunchAgentOperations = {
@@ -183,6 +185,13 @@ const makeHarness = (
 		},
 		getDaemonStatus: async () => {
 			touches += 1
+			statusPolls += 1
+			if (
+				options.ingestAfterPolls !== undefined &&
+				statusPolls > options.ingestAfterPolls
+			) {
+				health = { ...health, ingest: "ready" }
+			}
 			return health
 		},
 		stopDaemon: async () => {
@@ -225,6 +234,9 @@ const makeHarness = (
 		get touches() {
 			return touches
 		},
+		get statusPolls() {
+			return statusPolls
+		},
 	}
 }
 
@@ -266,6 +278,26 @@ describe("LaunchAgent manager", () => {
 				command.startsWith("launchctl kickstart -k"),
 			),
 		).toBe(true)
+	})
+
+	test("does not report success until the daemon can ingest", async () => {
+		const harness = makeHarness({
+			health: { ingest: "starting" },
+			ingestAfterPolls: 3,
+		})
+		const status = await Effect.runPromise(harness.manager.install(false))
+
+		expect(status.running).toBe(true)
+		expect(status.health.ingest).toBe("ready")
+		expect(harness.statusPolls).toBeGreaterThan(3)
+	})
+
+	test("fails install when the daemon never becomes ingest-ready", async () => {
+		const harness = makeHarness({ health: { ingest: "starting" } })
+
+		await expect(
+			Effect.runPromise(harness.manager.install(false)),
+		).rejects.toThrow(/did not become ready/)
 	})
 
 	test("refuses a divergent plist unless replace is set", async () => {
