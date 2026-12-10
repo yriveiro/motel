@@ -1,4 +1,4 @@
-import { useAtom } from "@effect/atom-react"
+import { useAtom, useAtomSet } from "@effect/atom-react"
 import { useEffect } from "react"
 import {
 	attrFacetStateAtom,
@@ -24,7 +24,7 @@ import {
 export const useAttrFilterPicker = (selectedKey: string | null) => {
 	const [pickerMode] = useAtom(attrPickerModeAtom)
 	const [service] = useAtom(selectedTraceServiceAtom)
-	const [, setFacetState] = useAtom(attrFacetStateAtom)
+	const setFacetState = useAtomSet(attrFacetStateAtom)
 
 	useEffect(() => {
 		if (pickerMode === "off" || !service) {

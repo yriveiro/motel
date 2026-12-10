@@ -1,4 +1,4 @@
-import { useAtom } from "@effect/atom-react"
+import { useAtom, useAtomSet } from "@effect/atom-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { config } from "../../config.js"
 import type { LogItem, TraceItem, TraceSummaryItem } from "../../domain.ts"
@@ -147,9 +147,9 @@ export const useTraceScreenData = () => {
 	const [selectedSpanIndex, setSelectedSpanIndex] = useAtom(
 		selectedSpanIndexAtom,
 	)
-	const [, setSelectedAttrIndex] = useAtom(selectedAttrIndexAtom)
-	const [, setChatDetailChunkId] = useAtom(chatDetailChunkIdAtom)
-	const [, setChatDetailScrollOffset] = useAtom(chatDetailScrollOffsetAtom)
+	const setSelectedAttrIndex = useAtomSet(selectedAttrIndexAtom)
+	const setChatDetailChunkId = useAtomSet(chatDetailChunkIdAtom)
+	const setChatDetailScrollOffset = useAtomSet(chatDetailScrollOffsetAtom)
 	const [selectedChatChunkId, setSelectedChatChunkId] = useAtom(
 		selectedChatChunkIdAtom,
 	)
