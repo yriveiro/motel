@@ -1,0 +1,541 @@
+import { describe, expect, test } from "bun:test"
+import * as path from "node:path"
+import { Effect } from "effect"
+import type { DaemonStatus } from "./daemon.js"
+import {
+	buildLaunchAgentSpec,
+	createLaunchAgentManager,
+	type LaunchAgentOperations,
+	type LaunchAgentSpec,
+} from "./launchAgent.js"
+import { MOTEL_SERVICE_ID } from "./registry.js"
+
+const spec = buildLaunchAgentSpec({
+	home: "/Users/motel-test",
+	environment: {},
+})
+
+const plistValue = (value: LaunchAgentSpec) => ({
+	Label: value.label,
+	ProgramArguments: [...value.programArguments],
+	WorkingDirectory: value.workingDirectory,
+	EnvironmentVariables: { ...value.environment },
+	RunAtLoad: true,
+	KeepAlive: true,
+	ProcessType: value.processType,
+	StandardOutPath: value.logPath,
+	StandardErrorPath: value.logPath,
+})
+
+const baseHealth = (): DaemonStatus => ({
+	running: false,
+	managed: false,
+	service: null,
+	pid: null,
+	url: spec.identity.baseUrl,
+	databasePath: spec.identity.databasePath,
+	workdir: spec.identity.runtimeDir,
+	startedAt: null,
+	version: null,
+	sameWorkdir: true,
+	reason: null,
+	logPath: spec.logPath,
+	lockPath: path.join(spec.identity.runtimeDir, "daemon.lock"),
+	registryPid: null,
+})
+
+const ok = { exitCode: 0, stdout: "", stderr: "" }
+
+const makeHarness = (
+	options: {
+		readonly installed?: boolean
+		readonly plist?: Record<string, unknown> | null
+		readonly expectedPlist?: Record<string, unknown>
+		readonly launchctl?: "loaded" | "not-loaded" | "unknown"
+		readonly health?: Partial<DaemonStatus>
+		readonly lintFails?: boolean
+		readonly programExists?: boolean
+		readonly probeIngest?: boolean
+		readonly bootoutFails?: boolean
+		readonly malformed?: boolean
+	} = {},
+) => {
+	let installed = options.installed ?? false
+	let plist = options.plist ?? null
+	let malformed = options.malformed ?? false
+	let launchctl = options.launchctl ?? "not-loaded"
+	let health: DaemonStatus = { ...baseHealth(), ...options.health }
+	const commands: string[] = []
+	const files = new Set<string>()
+	let writes = 0
+	let written = ""
+	const expectedPlist = options.expectedPlist ?? plistValue(spec)
+
+	const operations: LaunchAgentOperations = {
+		platform: "darwin",
+		exists: async (file) => {
+			if (file === spec.plistPath) return installed
+			if (
+				file === spec.programArguments[0] ||
+				file === spec.programArguments[1]
+			) {
+				return options.programExists ?? true
+			}
+			return files.has(file)
+		},
+		mkdir: async () => undefined,
+		writeFile: async (file, contents) => {
+			writes += 1
+			written = contents
+			files.add(file)
+		},
+		rename: async (from, to) => {
+			files.delete(from)
+			if (to === spec.plistPath) {
+				installed = true
+				malformed = false
+				plist = expectedPlist
+			}
+		},
+		unlink: async (file) => {
+			files.delete(file)
+			if (file === spec.plistPath) installed = false
+		},
+		run: async (command, args) => {
+			commands.push([command, ...args].join(" "))
+			if (command === "plutil" && args[0] === "-lint") {
+				return options.lintFails
+					? { exitCode: 1, stdout: "", stderr: "bad plist" }
+					: { exitCode: 0, stdout: "OK", stderr: "" }
+			}
+			if (command === "plutil" && args[0] === "-convert") {
+				if (malformed) {
+					return { exitCode: 0, stdout: "{", stderr: "" }
+				}
+				if (!installed || plist === null) {
+					return { exitCode: 1, stdout: "", stderr: "missing" }
+				}
+				return { exitCode: 0, stdout: JSON.stringify(plist), stderr: "" }
+			}
+			if (command === "launchctl" && args[0] === "print") {
+				if (launchctl === "unknown") {
+					return { exitCode: 1, stdout: "", stderr: "unexpected state" }
+				}
+				if (launchctl === "loaded") {
+					const pid = health.running ? `pid = ${health.pid ?? 2000}\n` : ""
+					return {
+						exitCode: 0,
+						stdout: `state = ${health.running ? "running" : "stopped"}\n${pid}last exit code = 0`,
+						stderr: "",
+					}
+				}
+				return {
+					exitCode: 113,
+					stdout: "",
+					stderr: "Could not find service",
+				}
+			}
+			if (command === "launchctl" && args[0] === "bootstrap") {
+				launchctl = "loaded"
+				health = {
+					...health,
+					running: true,
+					managed: true,
+					service: MOTEL_SERVICE_ID,
+					pid: 2000,
+					registryPid: 2000,
+					version: "0.2.8",
+				}
+				return ok
+			}
+			if (command === "launchctl" && args[0] === "enable") return ok
+			if (command === "launchctl" && args[0] === "kickstart") {
+				health = {
+					...health,
+					running: true,
+					managed: true,
+					service: MOTEL_SERVICE_ID,
+					pid: 2000,
+					registryPid: 2000,
+					version: "0.2.8",
+				}
+				return ok
+			}
+			if (command === "launchctl" && args[0] === "bootout") {
+				if (options.bootoutFails) {
+					return { exitCode: 1, stdout: "", stderr: "bootout failed" }
+				}
+				launchctl = "not-loaded"
+				health = {
+					...health,
+					running: false,
+					managed: false,
+					pid: null,
+					registryPid: null,
+				}
+				return ok
+			}
+			return ok
+		},
+		getDaemonStatus: async () => health,
+		stopDaemon: async () => {
+			commands.push("daemon stop")
+			health = {
+				...health,
+				running: false,
+				managed: false,
+				pid: null,
+				registryPid: null,
+			}
+			return health
+		},
+		probeIngest: async () => options.probeIngest ?? true,
+		version: "0.2.8",
+	}
+
+	const manager = createLaunchAgentManager({
+		spec,
+		operations,
+		readinessTimeoutMs: 100,
+		readinessPollMs: 1,
+	})
+
+	return {
+		manager,
+		commands,
+		files,
+		get installed() {
+			return installed
+		},
+		get plist() {
+			return plist
+		},
+		get writes() {
+			return writes
+		},
+		get written() {
+			return written
+		},
+	}
+}
+
+describe("LaunchAgent manager", () => {
+	test("reports a missing service without failing", async () => {
+		const harness = makeHarness()
+		const status = await Effect.runPromise(harness.manager.status)
+
+		expect(status.configuration).toBe("missing")
+		expect(status.manager).toBe("not-loaded")
+		expect(status.running).toBe(false)
+		expect(status.jobPid).toBeNull()
+	})
+
+	test("installs a fresh service and waits for readiness", async () => {
+		const harness = makeHarness()
+		const status = await Effect.runPromise(harness.manager.install(false))
+
+		expect(status.configuration).toBe("equivalent")
+		expect(status.manager).toBe("loaded")
+		expect(status.running).toBe(true)
+		expect(harness.writes).toBe(1)
+		expect(
+			harness.commands.some((command) => command.startsWith("plutil -lint -s")),
+		).toBe(true)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootstrap"),
+			),
+		).toBe(true)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl enable"),
+			),
+		).toBe(true)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl kickstart -k"),
+			),
+		).toBe(true)
+	})
+
+	test("refuses a divergent plist unless replace is set", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: { ...plistValue(spec), Label: "other" },
+		})
+
+		await expect(
+			Effect.runPromise(harness.manager.install(false)),
+		).rejects.toThrow(/diverges/)
+
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootstrap"),
+			),
+		).toBe(false)
+		expect(harness.writes).toBe(0)
+	})
+
+	test("loads an equivalent but unloaded definition", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "not-loaded",
+		})
+
+		const status = await Effect.runPromise(harness.manager.install(false))
+
+		expect(status.configuration).toBe("equivalent")
+		expect(harness.writes).toBe(0)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootstrap"),
+			),
+		).toBe(true)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl kickstart -k"),
+			),
+		).toBe(true)
+	})
+
+	test("preserves installed retention on replace", async () => {
+		const installedPlist = {
+			...plistValue(spec),
+			Label: "other",
+			EnvironmentVariables: {
+				...spec.environment,
+				MOTEL_OTEL_RETENTION_HOURS: "24",
+			},
+		}
+		const expectedPlist = {
+			...plistValue(spec),
+			EnvironmentVariables: {
+				...spec.environment,
+				MOTEL_OTEL_RETENTION_HOURS: "24",
+			},
+		}
+		const harness = makeHarness({
+			installed: true,
+			plist: installedPlist,
+			expectedPlist,
+		})
+
+		const status = await Effect.runPromise(harness.manager.install(true))
+
+		expect(status.configuration).toBe("equivalent")
+		expect(harness.plist?.EnvironmentVariables).toMatchObject({
+			MOTEL_OTEL_RETENTION_HOURS: "24",
+		})
+		expect(harness.written).toContain("<key>MOTEL_OTEL_RETENTION_HOURS</key>")
+		expect(harness.written).toContain("<string>24</string>")
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootout"),
+			),
+		).toBe(true)
+	})
+
+	test("stops a same-identity detached daemon before install", async () => {
+		const harness = makeHarness({
+			health: {
+				running: true,
+				managed: true,
+				service: MOTEL_SERVICE_ID,
+				pid: 3000,
+				registryPid: 3000,
+			},
+		})
+
+		const status = await Effect.runPromise(harness.manager.install(false))
+
+		expect(harness.commands).toContain("daemon stop")
+		expect(status.running).toBe(true)
+	})
+
+	test("rejects a conflicting daemon on the same port", async () => {
+		const harness = makeHarness({
+			health: {
+				running: false,
+				managed: false,
+				service: MOTEL_SERVICE_ID,
+				pid: 3000,
+				registryPid: 3000,
+				databasePath: "/tmp/other.sqlite",
+				reason:
+					"Port 27686 is serving motel with /tmp/other.sqlite, expected the service database.",
+			},
+		})
+
+		await expect(
+			Effect.runPromise(harness.manager.install(false)),
+		).rejects.toThrow(/serving motel/)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootstrap"),
+			),
+		).toBe(false)
+	})
+
+	test("fails closed on unknown launchctl state", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "unknown",
+		})
+
+		await expect(
+			Effect.runPromise(harness.manager.install(true)),
+		).rejects.toThrow(/unknown/)
+		await expect(Effect.runPromise(harness.manager.start)).rejects.toThrow(
+			/unknown/,
+		)
+		await expect(Effect.runPromise(harness.manager.stop)).rejects.toThrow(
+			/unknown/,
+		)
+	})
+
+	test("stops and uninstalls a loaded service", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "loaded",
+			health: {
+				running: true,
+				managed: true,
+				service: MOTEL_SERVICE_ID,
+				pid: 2000,
+				registryPid: 2000,
+				version: "0.2.8",
+			},
+		})
+
+		const stopped = await Effect.runPromise(harness.manager.stop)
+		expect(stopped.running).toBe(false)
+		expect(stopped.manager).toBe("not-loaded")
+
+		const uninstalled = await Effect.runPromise(harness.manager.uninstall)
+		expect(uninstalled).toEqual({ removed: true, unloaded: false })
+		expect(harness.installed).toBe(false)
+	})
+
+	test("refuses to install when the rendered plist does not lint", async () => {
+		const harness = makeHarness({ lintFails: true })
+
+		await expect(
+			Effect.runPromise(harness.manager.install(false)),
+		).rejects.toThrow(/bad plist/)
+		expect(harness.installed).toBe(false)
+	})
+
+	test("accepts an equivalent loaded healthy service without rewriting", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "loaded",
+			health: {
+				running: true,
+				managed: true,
+				service: MOTEL_SERVICE_ID,
+				pid: 2000,
+				registryPid: 2000,
+				version: "0.2.8",
+			},
+		})
+
+		const status = await Effect.runPromise(harness.manager.install(false))
+
+		expect(status.configuration).toBe("equivalent")
+		expect(harness.writes).toBe(0)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootstrap"),
+			),
+		).toBe(false)
+	})
+
+	test("starts a loaded but stopped service", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "loaded",
+		})
+
+		const status = await Effect.runPromise(harness.manager.start)
+
+		expect(status.running).toBe(true)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl kickstart -k"),
+			),
+		).toBe(true)
+	})
+
+	test("replaces a malformed plist when replace is set", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			malformed: true,
+		})
+
+		const status = await Effect.runPromise(harness.manager.install(true))
+
+		expect(status.configuration).toBe("equivalent")
+		expect(harness.writes).toBe(1)
+	})
+
+	test("uninstalls an orphan loaded job with no plist", async () => {
+		const harness = makeHarness({
+			installed: false,
+			launchctl: "loaded",
+			health: {
+				running: true,
+				managed: true,
+				service: MOTEL_SERVICE_ID,
+				pid: 2000,
+				registryPid: 2000,
+				version: "0.2.8",
+			},
+		})
+
+		const result = await Effect.runPromise(harness.manager.uninstall)
+
+		expect(result).toEqual({ removed: false, unloaded: true })
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootout"),
+			),
+		).toBe(true)
+	})
+
+	test("does not unlink the plist when bootout fails", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "loaded",
+			bootoutFails: true,
+			health: {
+				running: true,
+				managed: true,
+				service: MOTEL_SERVICE_ID,
+				pid: 2000,
+				registryPid: 2000,
+				version: "0.2.8",
+			},
+		})
+
+		await expect(Effect.runPromise(harness.manager.stop)).rejects.toThrow(
+			/bootout failed/,
+		)
+		expect(harness.installed).toBe(true)
+	})
+
+	test("refuses install when the service executable is missing", async () => {
+		const harness = makeHarness({ programExists: false })
+
+		await expect(
+			Effect.runPromise(harness.manager.install(false)),
+		).rejects.toThrow(/required executable is missing/)
+		expect(harness.writes).toBe(0)
+	})
+})
