@@ -103,7 +103,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `src/runtime.ts` wires the Effect runtime and the `effect/observability` OTLP trace and log exporters (JSON over Bun's HTTP client).
 - `src/localServer.ts` starts the local Bun OTLP/query server.
 - `src/httpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
-- `src/httpListPolicy.ts` owns pure HTTP list/search parameter decoding, bounds, cursors, and pagination metadata shaping.
+- `src/httpListPolicy.ts` owns list/search pagination metadata shaping and cursor mapping; `src/httpApi.ts` owns the query bounds and decoding.
 - `src/server.ts` runs the local server without the TUI.
 - `src/instructions.ts` contains the copied setup instructions for other Effect apps.
 - `src/launchAgent.ts` is the macOS LaunchAgent adapter: it builds the spec, renders the plist, and runs the fail-closed launchctl state machine behind `createLaunchAgentManager`.
