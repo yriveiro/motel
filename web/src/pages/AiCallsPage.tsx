@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import type { AsyncResult } from "effect/reactivity"
 import { Fragment, Suspense, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { MotelClient } from "../api"
+import { MotelClient, queryRetention } from "../api"
 import {
 	EmptyState,
 	ErrorState,
@@ -21,6 +21,7 @@ export function AiCallsPage() {
 	const atom = useMemo(
 		() =>
 			MotelClient.query("telemetry", "aiCalls", {
+				...queryRetention,
 				query: {
 					...(service ? { service } : {}),
 					...(model ? { model } : {}),
