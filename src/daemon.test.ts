@@ -4,7 +4,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { Effect } from "effect"
-import { createDaemonManager } from "./daemon.js"
+import { createDaemonManager, resolveDaemonIdentity } from "./daemon.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
 
 const repoRoot = path.resolve(import.meta.dir, "..")
@@ -103,6 +103,161 @@ afterEach(async () => {
 		await Effect.runPromise(harness.manager.stop).catch(() => undefined)
 		fs.rmSync(harness.runtimeDir, { recursive: true, force: true })
 	}
+})
+
+describe("resolveDaemonIdentity", () => {
+	test("prefers explicit options over the environment", () => {
+		const identity = resolveDaemonIdentity({
+			runtimeDir: "/tmp/motel-runtime",
+			databasePath: "/tmp/motel.sqlite",
+			host: "127.0.0.1",
+			port: 28001,
+			environment: {
+				MOTEL_RUNTIME_DIR: "/tmp/env-runtime",
+				MOTEL_OTEL_DB_PATH: "/tmp/env.sqlite",
+				MOTEL_OTEL_HOST: "0.0.0.0",
+				MOTEL_OTEL_PORT: "28002",
+			},
+		})
+
+		expect(identity).toEqual({
+			runtimeDir: "/tmp/motel-runtime",
+			databasePath: "/tmp/motel.sqlite",
+			host: "127.0.0.1",
+			port: 28001,
+			baseUrl: "http://127.0.0.1:28001",
+		})
+	})
+
+	test("derives the state directory and endpoint from the environment", () => {
+		const identity = resolveDaemonIdentity({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_OTEL_BASE_URL: "http://localhost:28003",
+			},
+		})
+
+		expect(identity.runtimeDir).toBe("/tmp/motel-state/motel")
+		expect(identity.databasePath).toBe(
+			"/tmp/motel-state/motel/telemetry.sqlite",
+		)
+		expect(identity.host).toBe("localhost")
+		expect(identity.port).toBe(28003)
+		expect(identity.baseUrl).toBe("http://localhost:28003")
+	})
+
+	test("MOTEL_RUNTIME_DIR wins over XDG_STATE_HOME", () => {
+		const identity = resolveDaemonIdentity({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_RUNTIME_DIR: "/tmp/motel-runtime",
+			},
+		})
+
+		expect(identity.runtimeDir).toBe("/tmp/motel-runtime")
+		expect(identity.databasePath).toBe("/tmp/motel-runtime/telemetry.sqlite")
+	})
+
+	test("falls back to MOTEL_OTEL_QUERY_URL and MOTEL_OTEL_DB_PATH", () => {
+		const identity = resolveDaemonIdentity({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_OTEL_QUERY_URL: "http://localhost:28004",
+				MOTEL_OTEL_DB_PATH: "/tmp/motel-db/telemetry.sqlite",
+			},
+		})
+
+		expect(identity.databasePath).toBe("/tmp/motel-db/telemetry.sqlite")
+		expect(identity.host).toBe("localhost")
+		expect(identity.port).toBe(28004)
+		expect(identity.baseUrl).toBe("http://localhost:28004")
+	})
+
+	test("MOTEL_OTEL_HOST and MOTEL_OTEL_PORT win over the base URL", () => {
+		const identity = resolveDaemonIdentity({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_OTEL_BASE_URL: "http://localhost:28003",
+				MOTEL_OTEL_HOST: "0.0.0.0",
+				MOTEL_OTEL_PORT: "28005",
+			},
+		})
+
+		expect(identity.host).toBe("0.0.0.0")
+		expect(identity.port).toBe(28005)
+		expect(identity.baseUrl).toBe("http://0.0.0.0:28005")
+	})
+
+	test("an invalid port falls back to the default", () => {
+		const identity = resolveDaemonIdentity({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_OTEL_PORT: "not-a-port",
+			},
+		})
+
+		expect(identity.port).toBe(27686)
+	})
+
+	test("uses the default endpoint when no endpoint env is set", () => {
+		const identity = resolveDaemonIdentity({
+			environment: { XDG_STATE_HOME: "/tmp/motel-state" },
+		})
+
+		expect(identity.host).toBe("127.0.0.1")
+		expect(identity.port).toBe(27686)
+		expect(identity.baseUrl).toBe("http://127.0.0.1:27686")
+	})
+
+	test("blank host, port and database path fall back to their defaults", () => {
+		const identity = resolveDaemonIdentity({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_OTEL_BASE_URL: "http://localhost:28006",
+				MOTEL_OTEL_HOST: " ",
+				MOTEL_OTEL_PORT: " ",
+				MOTEL_OTEL_DB_PATH: " ",
+			},
+		})
+
+		expect(identity.host).toBe("localhost")
+		expect(identity.port).toBe(28006)
+		expect(identity.databasePath).toBe(
+			"/tmp/motel-state/motel/telemetry.sqlite",
+		)
+	})
+
+	test("uses HOME when XDG_STATE_HOME is absent", () => {
+		const identity = resolveDaemonIdentity({
+			environment: { HOME: "/tmp/motel-home" },
+		})
+
+		expect(identity.runtimeDir).toBe("/tmp/motel-home/.local/state/motel")
+		expect(identity.databasePath).toBe(
+			"/tmp/motel-home/.local/state/motel/telemetry.sqlite",
+		)
+	})
+
+	test("preserves an explicit port of zero", () => {
+		const identity = resolveDaemonIdentity({
+			port: 0,
+			environment: { XDG_STATE_HOME: "/tmp/motel-state" },
+		})
+
+		expect(identity.port).toBe(0)
+		expect(identity.baseUrl).toBe("http://127.0.0.1:0")
+	})
+
+	test("a negative env port falls back to the default", () => {
+		const identity = resolveDaemonIdentity({
+			environment: {
+				XDG_STATE_HOME: "/tmp/motel-state",
+				MOTEL_OTEL_PORT: "-1",
+			},
+		})
+
+		expect(identity.port).toBe(27686)
+	})
 })
 
 describe("daemon manager", () => {
