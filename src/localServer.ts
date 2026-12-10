@@ -860,7 +860,15 @@ const RegistryLayer = Layer.effectDiscard(
  */
 export const ServerLive = HttpRouter.serve(
 	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer),
-	{ middleware: HttpMiddleware.tracer },
+	{
+		// Decompress gzip and deflate request bodies before the OTLP readers
+		// run. Other codings get a 415, and the decompressed output uses the
+		// same configured body limit as the compressed input.
+		middleware: (effect) =>
+			HttpMiddleware.decompression({
+				maxDecompressedSize: ByteSize.mebibytes(config.otel.maxBodySizeMb),
+			})(HttpMiddleware.tracer(effect)),
+	},
 ).pipe(
 	// OTLP ingest paths are NOT traced by the middleware, otherwise
 	// MOTEL_OTEL_ENABLED creates a feedback loop: every outbound span

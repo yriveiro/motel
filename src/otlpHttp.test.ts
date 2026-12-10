@@ -1,8 +1,6 @@
 import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
 import {
-	decompressOtlpBody,
-	isGzipEncoding,
 	negotiateOtlpEncoding,
 	normalizeMediaType,
 	readOtlpPayload,
@@ -17,13 +15,11 @@ const protobufEncoding = {
 const fakeRequest = (options: {
 	readonly text: string
 	readonly arrayBuffer?: ArrayBuffer
-	readonly headers?: Readonly<Record<string, string | undefined>>
 }) => ({
 	text: Effect.succeed(options.text),
 	arrayBuffer: options.arrayBuffer
 		? Effect.succeed(options.arrayBuffer)
 		: Effect.die(new Error("arrayBuffer is not available")),
-	headers: options.headers ?? {},
 })
 
 const failDecode = (): never => {
@@ -151,139 +147,6 @@ describe("readOtlpPayload protobuf", () => {
 				"Invalid.",
 			),
 		)
-		expect(payload).toEqual({ _tag: "invalid", message: "Invalid." })
-	})
-})
-
-describe("isGzipEncoding", () => {
-	it("accepts gzip and its legacy alias", () => {
-		expect(isGzipEncoding("gzip")).toBe(true)
-		expect(isGzipEncoding("GZip")).toBe(true)
-		expect(isGzipEncoding("x-gzip")).toBe(true)
-	})
-
-	it("rejects other encodings and look-alikes", () => {
-		expect(isGzipEncoding(undefined)).toBe(false)
-		expect(isGzipEncoding("")).toBe(false)
-		expect(isGzipEncoding("br")).toBe(false)
-		expect(isGzipEncoding("notgzip")).toBe(false)
-		expect(isGzipEncoding("gzipx")).toBe(false)
-		expect(isGzipEncoding("gzip, br")).toBe(false)
-	})
-})
-
-describe("readOtlpPayload gzip", () => {
-	it("gunzips a JSON body before parsing", async () => {
-		const payload = await Effect.runPromise(
-			readOtlpPayload<Record<string, unknown>>(
-				fakeRequest({
-					text: "gzip text must not be read",
-					arrayBuffer: Bun.gzipSync('{"resourceSpans":[]}').buffer,
-					headers: { "content-encoding": "gzip" },
-				}),
-				jsonEncoding,
-				failDecode,
-				"Invalid.",
-			),
-		)
-
-		expect(payload).toEqual({
-			_tag: "payload",
-			payload: { resourceSpans: [] },
-		})
-	})
-
-	it("treats a gzip-compressed empty JSON body as an empty export request", async () => {
-		const payload = await Effect.runPromise(
-			readOtlpPayload<Record<string, unknown>>(
-				fakeRequest({
-					text: "",
-					arrayBuffer: Bun.gzipSync("").buffer,
-					headers: { "content-encoding": "gzip" },
-				}),
-				jsonEncoding,
-				failDecode,
-				"Invalid.",
-			),
-		)
-
-		expect(payload).toEqual({ _tag: "payload", payload: {} })
-	})
-
-	it("gunzips a protobuf body before decoding", async () => {
-		const payload = await Effect.runPromise(
-			readOtlpPayload(
-				fakeRequest({
-					text: "gzip text must not be read",
-					arrayBuffer: Bun.gzipSync(new Uint8Array([1, 2, 3])).buffer,
-					headers: { "content-encoding": "gzip" },
-				}),
-				protobufEncoding,
-				(bytes) => bytes.byteLength,
-				"Invalid.",
-			),
-		)
-
-		expect(payload).toEqual({ _tag: "payload", payload: 3 })
-	})
-
-	it("accepts a case-insensitive gzip content encoding", async () => {
-		const payload = await Effect.runPromise(
-			readOtlpPayload<Record<string, unknown>>(
-				fakeRequest({
-					text: "",
-					arrayBuffer: Bun.gzipSync('{"resourceSpans":[]}').buffer,
-					headers: { "content-encoding": "GZip" },
-				}),
-				jsonEncoding,
-				failDecode,
-				"Invalid.",
-			),
-		)
-
-		expect(payload).toEqual({
-			_tag: "payload",
-			payload: { resourceSpans: [] },
-		})
-	})
-
-	it("treats a zero-byte gzip body as an empty export request", async () => {
-		const payload = await Effect.runPromise(
-			readOtlpPayload<Record<string, unknown>>(
-				fakeRequest({
-					text: "",
-					arrayBuffer: new ArrayBuffer(0),
-					headers: { "content-encoding": "gzip" },
-				}),
-				jsonEncoding,
-				failDecode,
-				"Invalid.",
-			),
-		)
-
-		expect(payload).toEqual({ _tag: "payload", payload: {} })
-	})
-
-	it("rejects a body that expands past the decompression bound", () => {
-		const compressed = Bun.gzipSync(new Uint8Array(1_024))
-
-		expect(() => decompressOtlpBody(compressed, 100)).toThrow()
-	})
-
-	it("rejects undecodable gzip bytes", async () => {
-		const payload = await Effect.runPromise(
-			readOtlpPayload<Record<string, unknown>>(
-				fakeRequest({
-					text: "",
-					arrayBuffer: new Uint8Array([1, 2, 3]).buffer,
-					headers: { "content-encoding": "gzip" },
-				}),
-				jsonEncoding,
-				failDecode,
-				"Invalid.",
-			),
-		)
-
 		expect(payload).toEqual({ _tag: "invalid", message: "Invalid." })
 	})
 })
