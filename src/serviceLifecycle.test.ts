@@ -23,6 +23,7 @@ const daemonStatus = (overrides: Partial<DaemonStatus> = {}): DaemonStatus => ({
 	logPath: "/tmp/state/motel/daemon.log",
 	lockPath: "/tmp/state/motel/daemon.lock",
 	registryPid: 2000,
+	ingest: "ready",
 	...overrides,
 })
 

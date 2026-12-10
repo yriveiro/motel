@@ -46,6 +46,7 @@ import {
 	writeRegistryEntry,
 } from "./registry.js"
 import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
+import { getIngestReadiness } from "./services/ingestReadiness.js"
 import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
 import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
 import { lifecycleLabel } from "./ui/format.js"
@@ -84,6 +85,7 @@ const healthPayload = () => ({
 	startedAt: serverStartedAt,
 	version: MOTEL_VERSION,
 	instanceId: process.env.MOTEL_DAEMON_INSTANCE_ID?.trim(),
+	ingest: getIngestReadiness(),
 })
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error)

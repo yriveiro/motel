@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { loadConfig } from "./configLoader.js"
 import {
 	buildLaunchAgentSpec,
 	compareLaunchAgent,
@@ -479,14 +478,18 @@ describe("preserveInstalledRetention", () => {
 })
 
 describe("retention environment list", () => {
-	test("stays aligned with the config parser", () => {
-		const source = readFileSync(join(import.meta.dir, "config.ts"), "utf8")
-		const reads = [
-			...source.matchAll(
-				/process\.env\.(MOTEL_OTEL_(?:RETENTION_[A-Z_]+|MAX_DB_SIZE_MB))/g,
-			),
-		].map((match) => match[1])
+	const configFields = {
+		MOTEL_OTEL_RETENTION_HOURS: "retentionHours",
+		MOTEL_OTEL_MAX_DB_SIZE_MB: "maxDbSizeMb",
+		MOTEL_OTEL_RETENTION_TRACE_BATCH: "retentionTraceBatch",
+		MOTEL_OTEL_RETENTION_LOG_BATCH: "retentionLogBatch",
+		MOTEL_OTEL_RETENTION_INTERVAL_SECONDS: "retentionIntervalSeconds",
+	} as const
 
-		expect([...new Set(reads)].sort()).toEqual([...RETENTION_ENV_KEYS].sort())
+	test("stays aligned with the config parser", () => {
+		for (const key of RETENTION_ENV_KEYS) {
+			const field = configFields[key]
+			expect(loadConfig({ [key]: "7" }).otel[field]).toBe(7)
+		}
 	})
 })

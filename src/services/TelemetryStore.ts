@@ -641,6 +641,7 @@ export class TelemetryStore extends Context.Service<
 			payload: OtlpLogExportRequest,
 		) => Effect.Effect<{ readonly insertedLogs: number }, Error>
 		readonly runRetentionNow: Effect.Effect<void, Error>
+		readonly checkWritable: Effect.Effect<void, Error>
 	}
 >()("motel/TelemetryStore") {}
 
@@ -931,6 +932,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 		const execute = (sqlText: string, params: ReadonlyArray<unknown> = []) =>
 			sqlClient.unsafe<Record<string, unknown>>(sqlText, params)
+
+		const checkWritable = Effect.uninterruptible(
+			execute("BEGIN IMMEDIATE").pipe(Effect.andThen(execute("ROLLBACK"))),
+		)
 
 		const scalarNumber = (sqlText: string, key: string) =>
 			Effect.map(
@@ -3261,6 +3266,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			getAiCall,
 			aiCallStats,
 			runRetentionNow: cleanupExpired(),
+			checkWritable,
 		})
 	})
 

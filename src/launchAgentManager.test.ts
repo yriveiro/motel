@@ -43,6 +43,7 @@ const baseHealth = (): DaemonStatus => ({
 	logPath: spec.logPath,
 	lockPath: path.join(spec.identity.runtimeDir, "daemon.lock"),
 	registryPid: null,
+	ingest: "ready",
 })
 
 const ok = { exitCode: 0, stdout: "", stderr: "" }
@@ -56,7 +57,6 @@ const makeHarness = (
 		readonly health?: Partial<DaemonStatus>
 		readonly lintFails?: boolean
 		readonly programExists?: boolean
-		readonly probeIngest?: boolean
 		readonly bootoutFails?: boolean
 		readonly malformed?: boolean
 		readonly platform?: NodeJS.Platform
@@ -196,7 +196,6 @@ const makeHarness = (
 			}
 			return health
 		},
-		probeIngest: async () => options.probeIngest ?? true,
 		version: "0.2.8",
 	}
 

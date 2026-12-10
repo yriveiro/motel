@@ -93,9 +93,9 @@ describe.skipIf(skipReason !== null)("launchAgent launchd integration", () => {
 					logPath: spec.logPath,
 					lockPath: path.join(spec.identity.runtimeDir, "daemon.lock"),
 					registryPid: null,
+					ingest: "ready",
 				}
 			},
-			probeIngest: async () => true,
 		}
 		const manager = createLaunchAgentManager({
 			spec,

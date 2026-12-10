@@ -1,7 +1,7 @@
 import * as fs from "node:fs"
 import { promises as fsp } from "node:fs"
 import * as path from "node:path"
-import { Effect } from "effect"
+import { Clock, Effect, Schedule } from "effect"
 import {
 	isAlive,
 	isManagedDaemonProcess,
@@ -12,6 +12,7 @@ import {
 	type RegistryEntry,
 	removeRegistryEntry,
 } from "./registry.js"
+import type { IngestReadiness } from "./services/ingestReadiness.js"
 import { START_TIMEOUT_MS } from "./timeouts.js"
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")
@@ -25,15 +26,12 @@ const POLL_INTERVAL_MS = 150
  *  every POLL_INTERVAL_MS, so a generous budget would stall the loop. */
 const HEALTH_FAST_TIMEOUT_MS = 750
 /** Patient probe used on critical paths: the first getStatus() call
- *  in ensure(), and the final pre-throw check after a spawned child
- *  dies. A real daemon with a busy SQLite writer (FTS backfill, big
- *  DB) can easily take 1-2s to answer /api/health — if we declare
- *  the port empty at 750ms we'll spawn a duplicate and collide with
- *  EADDRINUSE. 3s is long enough to tolerate a slow healthy daemon
- *  and short enough that a truly-down daemon is still detected
- *  before START_TIMEOUT_MS fires. */
+ *  in ensure(). A false negative there drops into the spawn path and
+ *  collides with a slow-but-healthy daemon sitting on the port. 3s
+ *  tolerates event-loop stalls during warm-up and still trips before
+ *  START_TIMEOUT_MS fires. */
 const HEALTH_PATIENT_TIMEOUT_MS = 3_000
-const INGEST_PROBE_TIMEOUT_MS = 3_000
+const INGEST_READY_TIMEOUT_MS = 3_000
 
 type HealthShape = {
 	readonly ok: boolean
@@ -45,6 +43,7 @@ type HealthShape = {
 	readonly startedAt: string
 	readonly version: string
 	readonly instanceId?: string
+	readonly ingest?: IngestReadiness
 }
 
 type LockShape = {
@@ -66,6 +65,20 @@ type DaemonConfig = {
 	readonly baseUrl: string
 }
 
+type LockHandle = Awaited<ReturnType<typeof fsp.open>>
+
+class StillPresent extends Error {
+	readonly _tag = "StillPresent"
+}
+
+class NotHealthyYet extends Error {
+	readonly _tag = "NotHealthyYet"
+}
+
+class NotReadyYet extends Error {
+	readonly _tag = "NotReadyYet"
+}
+
 export type DaemonStatus = {
 	readonly running: boolean
 	readonly managed: boolean
@@ -81,6 +94,7 @@ export type DaemonStatus = {
 	readonly logPath: string
 	readonly lockPath: string
 	readonly registryPid: number | null
+	readonly ingest: IngestReadiness | null
 }
 
 export type DaemonManager = {
@@ -114,6 +128,7 @@ type DaemonOptions = {
 	readonly host?: string
 	readonly port?: number
 	readonly startTimeoutMs?: number
+	readonly lockTimeoutMs?: number
 	readonly gracefulStopTimeoutMs?: number
 	readonly forceStopTimeoutMs?: number
 	readonly statusTimeoutMs?: number
@@ -125,8 +140,6 @@ export class DaemonError extends Error {
 		super(message)
 	}
 }
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const resolveDaemonIdentity = (
 	options: DaemonIdentityOptions = {},
@@ -182,27 +195,43 @@ const resolveConfig = (options: DaemonOptions = {}): DaemonConfig => {
 	}
 }
 
-export const probeIngest = async (
-	baseUrl: string,
-	timeoutMs = INGEST_PROBE_TIMEOUT_MS,
-): Promise<boolean> => {
-	try {
-		const postEmpty = (path: string) =>
-			fetch(`${baseUrl}${path}`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: "{}",
-				signal: AbortSignal.timeout(timeoutMs),
-			})
-		const [traces, logs] = await Promise.all([
-			postEmpty("/v1/traces"),
-			postEmpty("/v1/logs"),
-		])
-		return traces.ok && logs.ok
-	} catch {
-		return false
-	}
-}
+const toDaemonError = (error: unknown) =>
+	error instanceof Error
+		? new DaemonError(error.message)
+		: new DaemonError(String(error))
+
+const waitUntilGone = (
+	isPresent: () => boolean,
+	timeoutMs: number,
+): Effect.Effect<boolean> =>
+	Effect.suspend(() =>
+		isPresent()
+			? Effect.fail(new StillPresent("still present"))
+			: Effect.succeed(true),
+	).pipe(
+		Effect.retry({
+			schedule: Schedule.spaced(POLL_INTERVAL_MS).pipe(
+				Schedule.upTo({ duration: timeoutMs }),
+			),
+			while: (error) => error._tag === "StillPresent",
+		}),
+		Effect.catchTag("StillPresent", () => Effect.sync(() => !isPresent())),
+	)
+
+const killPid = (
+	pid: number,
+	signal: NodeJS.Signals,
+): Effect.Effect<void, DaemonError> =>
+	Effect.tryPromise({
+		try: async () => {
+			try {
+				process.kill(pid, signal)
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
+			}
+		},
+		catch: toDaemonError,
+	})
 
 const workdirMatches = (targetWorkdir: string, daemonWorkdir: string) => {
 	const normalizedTarget = targetWorkdir.endsWith(path.sep)
@@ -256,11 +285,10 @@ export const createDaemonManager = (
 ): DaemonManager => {
 	const config = resolveConfig(options)
 	const startTimeoutMs = options.startTimeoutMs ?? START_TIMEOUT_MS
+	const lockTimeoutMs = options.lockTimeoutMs ?? LOCK_TIMEOUT_MS
 	const statusTimeoutMs = options.statusTimeoutMs ?? HEALTH_FAST_TIMEOUT_MS
 	const gracefulStopTimeoutMs = options.gracefulStopTimeoutMs ?? STOP_TIMEOUT_MS
 	const forceStopTimeoutMs = options.forceStopTimeoutMs ?? 2_000
-	const mapError = (error: unknown) =>
-		new DaemonError(error instanceof Error ? error.message : String(error))
 	const readRegistryEntry = () =>
 		pickByUrl(
 			listAliveEntries(config.runtimeDir),
@@ -283,7 +311,30 @@ export const createDaemonManager = (
 		}
 	}
 
-	const fetchIngestProbe = () => probeIngest(config.baseUrl)
+	const fetchHealthEffect = (
+		timeoutMs: number = HEALTH_FAST_TIMEOUT_MS,
+	): Effect.Effect<HealthShape | null> =>
+		Effect.promise(() => fetchHealth(timeoutMs))
+
+	const waitForIngestReady = (
+		timeoutMs: number = INGEST_READY_TIMEOUT_MS,
+	): Effect.Effect<boolean> => {
+		const poll = Effect.gen(function* () {
+			const health = yield* fetchHealthEffect()
+			if (!health) return false
+			if (health.ingest === undefined || health.ingest === "ready") return true
+			return yield* Effect.fail(new NotReadyYet("ingest not ready"))
+		})
+		return poll.pipe(
+			Effect.retry({
+				schedule: Schedule.spaced(POLL_INTERVAL_MS).pipe(
+					Schedule.upTo({ duration: timeoutMs }),
+				),
+				while: (error) => error._tag === "NotReadyYet",
+			}),
+			Effect.catchTag("NotReadyYet", () => Effect.succeed(false)),
+		)
+	}
 
 	const describeManagedMismatch = (health: HealthShape) => {
 		if (health.service !== MOTEL_SERVICE_ID) {
@@ -320,238 +371,281 @@ export const createDaemonManager = (
 		return true
 	}
 
-	const acquireStartupLock = async () => {
-		const deadline = Date.now() + LOCK_TIMEOUT_MS
-		await fsp.mkdir(config.runtimeDir, { recursive: true })
-
-		while (Date.now() < deadline) {
-			try {
-				const handle = await fsp.open(config.lockPath, "wx")
-				const contents = JSON.stringify({
-					pid: process.pid,
-					createdAt: new Date().toISOString(),
-					processIdentity: processIdentity(process.pid) ?? undefined,
-				} satisfies LockShape)
-				await handle.writeFile(contents, "utf8")
-				return {
-					release: async () => {
-						await handle.close().catch(() => undefined)
-						await fsp
-							.rm(config.lockPath, { force: true })
-							.catch(() => undefined)
-					},
-				}
-			} catch (error) {
-				const errno = error as NodeJS.ErrnoException
-				if (errno.code !== "EEXIST") throw error
-				if (await removeStaleLock()) continue
-				await sleep(POLL_INTERVAL_MS)
-			}
-		}
-
-		throw new Error(
-			`Timed out waiting for daemon startup lock at ${config.lockPath}`,
+	const releaseLock = (handle: LockHandle): Effect.Effect<void> =>
+		Effect.promise(() => handle.close().catch(() => undefined)).pipe(
+			Effect.andThen(() =>
+				Effect.promise(() =>
+					fsp.rm(config.lockPath, { force: true }).catch(() => undefined),
+				),
+			),
 		)
-	}
 
-	const openLogFile = async () => {
-		await fsp.mkdir(config.runtimeDir, { recursive: true })
-		return fs.openSync(config.logPath, "a")
-	}
+	const acquireStartupLock: Effect.Effect<LockHandle, DaemonError> = Effect.gen(
+		function* () {
+			const deadline = (yield* Clock.currentTimeMillis) + lockTimeoutMs
+			yield* Effect.tryPromise({
+				try: () => fsp.mkdir(config.runtimeDir, { recursive: true }),
+				catch: toDaemonError,
+			})
+			let acquired: LockHandle | undefined
+			let expired = false
+			yield* Effect.whileLoop({
+				while: () => acquired === undefined && !expired,
+				body: () =>
+					Effect.gen(function* () {
+						if ((yield* Clock.currentTimeMillis) >= deadline) {
+							expired = true
+							return
+						}
+						const opened = yield* Effect.tryPromise({
+							try: () => fsp.open(config.lockPath, "wx"),
+							catch: (error) => error as NodeJS.ErrnoException,
+						}).pipe(Effect.result)
+						if (opened._tag === "Success") {
+							acquired = opened.success
+							return
+						}
+						if (opened.failure.code !== "EEXIST") {
+							return yield* Effect.fail(toDaemonError(opened.failure))
+						}
+						if (
+							yield* Effect.tryPromise({
+								try: () => removeStaleLock(),
+								catch: toDaemonError,
+							})
+						)
+							return
+						yield* Effect.sleep(POLL_INTERVAL_MS)
+					}),
+				step: () => {},
+			})
+			if (acquired === undefined) {
+				return yield* Effect.fail(
+					new DaemonError(
+						`Timed out waiting for daemon startup lock at ${config.lockPath}`,
+					),
+				)
+			}
+			const handle = acquired
+			const contents = JSON.stringify({
+				pid: process.pid,
+				createdAt: new Date().toISOString(),
+				processIdentity: processIdentity(process.pid) ?? undefined,
+			} satisfies LockShape)
+			yield* Effect.tryPromise({
+				try: () => handle.writeFile(contents, "utf8"),
+				catch: toDaemonError,
+			}).pipe(Effect.onError(() => releaseLock(handle)))
+			return handle
+		},
+	)
 
-	const waitForHealthy = async (pid: number, instanceId: string) => {
-		const deadline = Date.now() + startTimeoutMs
-		while (Date.now() < deadline) {
-			const health = await fetchHealth()
+	const openLogFile = (): Effect.Effect<number, DaemonError> =>
+		Effect.gen(function* () {
+			yield* Effect.tryPromise({
+				try: () => fsp.mkdir(config.runtimeDir, { recursive: true }),
+				catch: toDaemonError,
+			})
+			return yield* Effect.tryPromise({
+				try: async () => fs.openSync(config.logPath, "a"),
+				catch: toDaemonError,
+			})
+		})
+
+	const waitForHealthy = (
+		pid: number,
+		instanceId: string,
+	): Effect.Effect<HealthShape, DaemonError> => {
+		const poll = Effect.gen(function* () {
+			const health = yield* fetchHealthEffect()
 			if (health) {
 				const mismatch = describeManagedMismatch(health)
-				const registry = readRegistryEntry()
+				if (mismatch) return yield* Effect.fail(new DaemonError(mismatch))
+				const registry = yield* Effect.sync(readRegistryEntry)
 				if (
-					!mismatch &&
 					health.pid === pid &&
 					health.instanceId === instanceId &&
 					registry?.pid === pid &&
 					registry.instanceId === instanceId &&
 					isManagedDaemonProcess(registry) &&
-					(await fetchIngestProbe())
+					(health.ingest === undefined || health.ingest === "ready")
 				)
 					return health
-				if (mismatch) throw new Error(mismatch)
 			}
 			if (!isAlive(pid)) {
-				throw new Error(
-					`Daemon process ${pid} exited before becoming healthy. See ${config.logPath}.`,
+				return yield* Effect.fail(
+					new DaemonError(
+						`Daemon process ${pid} exited before becoming healthy. See ${config.logPath}.`,
+					),
 				)
 			}
-			await sleep(START_POLL_INTERVAL_MS)
-		}
-		throw new Error(
-			`Timed out waiting for daemon health at ${config.baseUrl}/api/health. See ${config.logPath}.`,
+			return yield* Effect.fail(new NotHealthyYet("not healthy yet"))
+		})
+		return poll.pipe(
+			Effect.retry({
+				schedule: Schedule.spaced(START_POLL_INTERVAL_MS).pipe(
+					Schedule.upTo({ duration: startTimeoutMs }),
+				),
+				while: (error) => error._tag === "NotHealthyYet",
+			}),
+			Effect.catchTag("NotHealthyYet", () =>
+				Effect.fail(
+					new DaemonError(
+						`Timed out waiting for daemon health at ${config.baseUrl}/api/health. See ${config.logPath}.`,
+					),
+				),
+			),
 		)
 	}
 
-	const waitUntilNotOwned = async (entry: RegistryEntry, timeoutMs: number) => {
-		const deadline = Date.now() + timeoutMs
-		while (Date.now() < deadline) {
-			if (!isManagedDaemonProcess(entry)) return true
-			await sleep(POLL_INTERVAL_MS)
-		}
-		return !isManagedDaemonProcess(entry)
-	}
+	const stopPid = (entry: RegistryEntry): Effect.Effect<void, DaemonError> =>
+		Effect.uninterruptible(
+			Effect.gen(function* () {
+				if (!isManagedDaemonProcess(entry)) {
+					return yield* Effect.fail(
+						new DaemonError(
+							`Refusing to stop pid ${entry.pid}: registry identity does not match the running managed daemon.`,
+						),
+					)
+				}
+				yield* killPid(entry.pid, "SIGTERM")
+				if (
+					!(yield* waitUntilGone(
+						() => isManagedDaemonProcess(entry),
+						gracefulStopTimeoutMs,
+					))
+				) {
+					yield* killPid(entry.pid, "SIGKILL")
+					if (
+						!(yield* waitUntilGone(
+							() => isManagedDaemonProcess(entry),
+							forceStopTimeoutMs,
+						))
+					) {
+						return yield* Effect.fail(
+							new DaemonError(`Timed out force-killing daemon ${entry.pid}.`),
+						)
+					}
+				}
+				yield* Effect.sync(() => {
+					const current = readRegistryEntry()
+					if (
+						current?.pid === entry.pid &&
+						current.instanceId === entry.instanceId
+					)
+						removeRegistryEntry(entry.pid, config.runtimeDir)
+				})
+			}),
+		)
 
-	const stopPid = async (entry: RegistryEntry) => {
-		if (!isManagedDaemonProcess(entry)) {
-			throw new Error(
-				`Refusing to stop pid ${entry.pid}: registry identity does not match the running managed daemon.`,
+	const stopSpawnedProcess = (
+		pid: number,
+		identity: string | null,
+	): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			const entry = yield* Effect.sync(readRegistryEntry)
+			if (entry?.pid === pid) {
+				yield* stopPid(entry).pipe(Effect.ignore)
+				return
+			}
+			if (identity === null || processIdentity(pid) !== identity) return
+			yield* killPid(pid, "SIGTERM").pipe(Effect.ignore)
+			if (
+				!(yield* waitUntilGone(
+					() => processIdentity(pid) === identity,
+					gracefulStopTimeoutMs,
+				))
 			)
-		}
-		try {
-			process.kill(entry.pid, "SIGTERM")
-		} catch (error) {
-			const errno = error as NodeJS.ErrnoException
-			if (errno.code !== "ESRCH") throw error
-		}
+				yield* killPid(pid, "SIGKILL").pipe(Effect.ignore)
+		})
 
-		if (!(await waitUntilNotOwned(entry, gracefulStopTimeoutMs))) {
-			try {
-				process.kill(entry.pid, "SIGKILL")
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
-			}
-			if (!(await waitUntilNotOwned(entry, forceStopTimeoutMs))) {
-				throw new Error(`Timed out force-killing daemon ${entry.pid}.`)
-			}
-		}
-		const current = readRegistryEntry()
-		if (current?.pid === entry.pid && current.instanceId === entry.instanceId)
-			removeRegistryEntry(entry.pid, config.runtimeDir)
-	}
-
-	const getStatus = async (
+	const getStatus = (
 		timeoutMs: number = HEALTH_FAST_TIMEOUT_MS,
-	): Promise<DaemonStatus> => {
-		const registry = readRegistryEntry()
-		const health = await fetchHealth(timeoutMs)
-		if (!health) {
+	): Effect.Effect<DaemonStatus> =>
+		Effect.gen(function* () {
+			const registry = yield* Effect.sync(readRegistryEntry)
+			const health = yield* fetchHealthEffect(timeoutMs)
+			if (!health) {
+				return {
+					running: false,
+					managed: false,
+					service: null,
+					pid: registry?.pid ?? null,
+					url: config.baseUrl,
+					databasePath: config.databasePath,
+					workdir: registry?.workdir ?? null,
+					startedAt: registry?.startedAt ?? null,
+					version: registry?.version ?? null,
+					sameWorkdir: registry
+						? workdirMatches(config.workdir, registry.workdir)
+						: false,
+					reason: registry
+						? "Registry entry exists but daemon is not healthy."
+						: null,
+					logPath: config.logPath,
+					lockPath: config.lockPath,
+					registryPid: registry?.pid ?? null,
+					ingest: null,
+				}
+			}
+
+			const mismatch = describeManagedMismatch(health)
+			const managed =
+				mismatch === null &&
+				registry?.pid === health.pid &&
+				registry.instanceId === health.instanceId &&
+				isManagedDaemonProcess(registry)
 			return {
-				running: false,
-				managed: false,
-				service: null,
-				pid: registry?.pid ?? null,
-				url: config.baseUrl,
-				databasePath: config.databasePath,
-				workdir: registry?.workdir ?? null,
-				startedAt: registry?.startedAt ?? null,
-				version: registry?.version ?? null,
-				sameWorkdir: registry
-					? workdirMatches(config.workdir, registry.workdir)
-					: false,
-				reason: registry
-					? "Registry entry exists but daemon is not healthy."
-					: null,
+				running: mismatch === null,
+				managed,
+				service: health.service,
+				pid: health.pid,
+				url: health.url,
+				databasePath: health.databasePath,
+				workdir: health.workdir,
+				startedAt: health.startedAt,
+				version: health.version,
+				sameWorkdir: workdirMatches(config.workdir, health.workdir),
+				reason:
+					mismatch ??
+					(managed
+						? null
+						: "Responsive motel server is not an identity-verified managed daemon."),
 				logPath: config.logPath,
 				lockPath: config.lockPath,
 				registryPid: registry?.pid ?? null,
+				ingest: health.ingest ?? "ready",
 			}
-		}
+		})
 
-		const mismatch = describeManagedMismatch(health)
-		const managed =
-			mismatch === null &&
-			registry?.pid === health.pid &&
-			registry.instanceId === health.instanceId &&
-			isManagedDaemonProcess(registry)
-		return {
-			running: mismatch === null,
-			managed,
-			service: health.service,
-			pid: health.pid,
-			url: health.url,
-			databasePath: health.databasePath,
-			workdir: health.workdir,
-			startedAt: health.startedAt,
-			version: health.version,
-			sameWorkdir: workdirMatches(config.workdir, health.workdir),
-			reason:
-				mismatch ??
-				(managed
-					? null
-					: "Responsive motel server is not an identity-verified managed daemon."),
-			logPath: config.logPath,
-			lockPath: config.lockPath,
-			registryPid: registry?.pid ?? null,
-		}
-	}
-
-	const ensure = async (): Promise<DaemonStatus> => {
-		// Use the patient timeout for the initial probe — this is the
-		// critical "is there already a daemon here?" check. A false
-		// negative here drops us into the spawn path and collides with
-		// any slow-but-healthy daemon sitting on the port.
-		const existing = await getStatus(HEALTH_PATIENT_TIMEOUT_MS)
-		const existingEntry = readRegistryEntry()
-		if (existing.managed && existing.running) {
-			// /api/health can stay healthy after the lazy ingest worker/RPC path
-			// has been poisoned by an interrupted request. Empty OTLP posts are
-			// side-effect free and exercise the same path real exporters need.
-			if (existing.pid === process.pid || (await fetchIngestProbe()))
-				return existing
-			if (existingEntry) await stopPid(existingEntry)
-		}
-		if (
-			!existing.running &&
-			existingEntry &&
-			isManagedDaemonProcess(existingEntry)
-		)
-			await stopPid(existingEntry)
-		if (existing.service !== null && existing.reason) {
-			throw new Error(existing.reason)
-		}
-
-		const lock = await acquireStartupLock()
-		let spawnedPid: number | null = null
-		let spawnedIdentity: string | null = null
-		try {
-			// Same reasoning for the post-lock re-check: another ensure()
-			// may have spawned a daemon between our first probe and the
-			// lock grant, and its initial health response can be slow
-			// while the runtime warms up.
-			const rechecked = await getStatus(HEALTH_PATIENT_TIMEOUT_MS)
-			if (rechecked.managed && rechecked.running) {
-				if (rechecked.pid === process.pid || (await fetchIngestProbe()))
-					return rechecked
-				const recheckedEntry = readRegistryEntry()
-				if (recheckedEntry) await stopPid(recheckedEntry)
-			}
-			if (rechecked.service !== null && rechecked.reason) {
-				throw new Error(rechecked.reason)
-			}
-
-			const logFd = await openLogFile()
+	const spawnAndWait = (): Effect.Effect<DaemonStatus, DaemonError> =>
+		Effect.gen(function* () {
+			const logFd = yield* openLogFile()
 			const instanceId = crypto.randomUUID()
-			try {
-				const proc = Bun.spawn({
-					cmd: [process.execPath, "run", config.serverEntry],
-					cwd: config.workdir,
-					detached: true,
-					env: {
-						...process.env,
-						...expectedEnv(config, instanceId),
-					},
-					stdio: ["ignore", logFd, logFd],
+			const spawned = yield* Effect.gen(function* () {
+				const proc = yield* Effect.tryPromise({
+					try: async () =>
+						Bun.spawn({
+							cmd: [process.execPath, "run", config.serverEntry],
+							cwd: config.workdir,
+							detached: true,
+							env: {
+								...process.env,
+								...expectedEnv(config, instanceId),
+							},
+							stdio: ["ignore", logFd, logFd],
+						}),
+					catch: toDaemonError,
 				})
-				spawnedPid = proc.pid
-				spawnedIdentity = processIdentity(proc.pid)
+				const pid = proc.pid
+				const identity = processIdentity(pid)
 				proc.unref()
-			} finally {
-				fs.closeSync(logFd)
-			}
+				return { pid, identity }
+			}).pipe(Effect.ensuring(Effect.sync(() => fs.closeSync(logFd))))
 
-			if (spawnedPid === null) {
-				throw new Error("Daemon failed to spawn.")
-			}
-
-			const health = await waitForHealthy(spawnedPid, instanceId)
+			const health = yield* waitForHealthy(spawned.pid, instanceId).pipe(
+				Effect.onError(() => stopSpawnedProcess(spawned.pid, spawned.identity)),
+			)
 			return {
 				running: true,
 				managed: true,
@@ -567,58 +661,70 @@ export const createDaemonManager = (
 				logPath: config.logPath,
 				lockPath: config.lockPath,
 				registryPid: health.pid,
+				ingest: "ready",
 			}
-		} catch (error) {
-			if (spawnedPid !== null) {
-				const entry = readRegistryEntry()
-				if (entry?.pid === spawnedPid) {
-					await stopPid(entry).catch(() => undefined)
-				} else if (
-					spawnedIdentity &&
-					processIdentity(spawnedPid) === spawnedIdentity
-				) {
-					try {
-						process.kill(spawnedPid, "SIGTERM")
-					} catch {
-						/* already exited */
-					}
-					const deadline = Date.now() + gracefulStopTimeoutMs
-					while (
-						Date.now() < deadline &&
-						processIdentity(spawnedPid) === spawnedIdentity
-					)
-						await sleep(POLL_INTERVAL_MS)
-					if (processIdentity(spawnedPid) === spawnedIdentity) {
-						try {
-							process.kill(spawnedPid, "SIGKILL")
-						} catch {
-							/* already exited */
-						}
-					}
-				}
-			}
-			throw error
-		} finally {
-			await lock.release()
-		}
-	}
+		})
 
-	const stop = async (): Promise<DaemonStatus> => {
-		const status = await getStatus()
-		if (status.pid === null) return status
-		if (status.service !== null && status.service !== MOTEL_SERVICE_ID) {
-			throw new Error(
-				`Refusing to stop non-motel service ${status.service} on ${status.url}.`,
+	const ensure = (): Effect.Effect<DaemonStatus, DaemonError> =>
+		Effect.gen(function* () {
+			const existing = yield* getStatus(HEALTH_PATIENT_TIMEOUT_MS)
+			const existingEntry = yield* Effect.sync(readRegistryEntry)
+			if (existing.managed && existing.running) {
+				if (existing.pid === process.pid || (yield* waitForIngestReady()))
+					return existing
+				if (existingEntry) yield* stopPid(existingEntry)
+			}
+			if (
+				!existing.running &&
+				existingEntry &&
+				isManagedDaemonProcess(existingEntry)
 			)
-		}
-		const entry = readRegistryEntry()
-		if (!entry || entry.pid !== status.pid)
-			throw new Error(
-				`Refusing to stop pid ${status.pid}: no matching managed registry entry.`,
+				yield* stopPid(existingEntry)
+			if (existing.service !== null && existing.reason) {
+				return yield* Effect.fail(new DaemonError(existing.reason))
+			}
+
+			return yield* Effect.scoped(
+				Effect.gen(function* () {
+					yield* Effect.acquireRelease(acquireStartupLock, releaseLock, {
+						interruptible: false,
+					})
+					const rechecked = yield* getStatus(HEALTH_PATIENT_TIMEOUT_MS)
+					if (rechecked.managed && rechecked.running) {
+						if (rechecked.pid === process.pid || (yield* waitForIngestReady()))
+							return rechecked
+						const recheckedEntry = yield* Effect.sync(readRegistryEntry)
+						if (recheckedEntry) yield* stopPid(recheckedEntry)
+					}
+					if (rechecked.service !== null && rechecked.reason) {
+						return yield* Effect.fail(new DaemonError(rechecked.reason))
+					}
+					return yield* spawnAndWait()
+				}),
 			)
-		await stopPid(entry)
-		return await getStatus()
-	}
+		})
+
+	const stop = (): Effect.Effect<DaemonStatus, DaemonError> =>
+		Effect.gen(function* () {
+			const status = yield* getStatus()
+			if (status.pid === null) return status
+			if (status.service !== null && status.service !== MOTEL_SERVICE_ID) {
+				return yield* Effect.fail(
+					new DaemonError(
+						`Refusing to stop non-motel service ${status.service} on ${status.url}.`,
+					),
+				)
+			}
+			const entry = yield* Effect.sync(readRegistryEntry)
+			if (!entry || entry.pid !== status.pid)
+				return yield* Effect.fail(
+					new DaemonError(
+						`Refusing to stop pid ${status.pid}: no matching managed registry entry.`,
+					),
+				)
+			yield* stopPid(entry)
+			return yield* getStatus()
+		})
 
 	return {
 		applyEnv: Effect.sync(() => {
@@ -627,26 +733,10 @@ export const createDaemonManager = (
 			}
 		}),
 		getStatus: Effect.fn("DaemonManager.getStatus")(() =>
-			Effect.tryPromise({
-				// Wrapped so Effect.tryPromise only sees the no-arg call
-				// signature — the optional timeoutMs parameter is an
-				// internal detail used by ensure()'s critical probes.
-				try: () => getStatus(statusTimeoutMs),
-				catch: mapError,
-			}),
+			getStatus(statusTimeoutMs),
 		)(),
-		ensure: Effect.fn("DaemonManager.ensure")(() =>
-			Effect.tryPromise({
-				try: ensure,
-				catch: mapError,
-			}),
-		)(),
-		stop: Effect.fn("DaemonManager.stop")(() =>
-			Effect.tryPromise({
-				try: stop,
-				catch: mapError,
-			}),
-		)(),
+		ensure: Effect.fn("DaemonManager.ensure")(ensure)(),
+		stop: Effect.fn("DaemonManager.stop")(stop)(),
 	}
 }
 
