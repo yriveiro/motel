@@ -26,6 +26,7 @@ import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { setIngestReadiness } from "./ingestReadiness.js"
 import { IngestRpcs } from "./ingestRpc.ts"
+import { isTransportFailure } from "./rpcClientLifetime.js"
 
 // RpcClient.make always surfaces RpcClientError in addition to the
 // group's declared errors (transport failures, worker crashes, etc.),
@@ -74,11 +75,10 @@ export const AsyncIngestLive = Layer.effect(
 		)
 		const markReady = Effect.sync(() => setIngestReadiness("ready"))
 		const markFailed = Effect.sync(() => setIngestReadiness("failed"))
+		const recycleClient = (clientScope: Parameters<typeof Scope.close>[0]) =>
+			Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient)
 		const failClient = (clientScope: Parameters<typeof Scope.close>[0]) =>
-			Effect.andThen(
-				markFailed,
-				Effect.andThen(Scope.close(clientScope, Exit.void), invalidateClient),
-			)
+			Effect.andThen(markFailed, recycleClient(clientScope))
 		// Start the sole writer/maintenance worker immediately, but do not make
 		// HTTP health wait for SQLite bootstrap. The ping proves the writer can
 		// take the SQLite write lock; its result is cached for /api/health.
@@ -102,14 +102,18 @@ export const AsyncIngestLive = Layer.effect(
 				Effect.flatMap(getClient, ({ client, clientScope }) =>
 					client.ingestTraces(input, options).pipe(
 						Effect.tap(() => markReady),
-						Effect.onError(() => failClient(clientScope)),
+						Effect.tapError((error) =>
+							isTransportFailure(error) ? failClient(clientScope) : markFailed,
+						),
 					),
 				),
 			ingestLogs: (input, options) =>
 				Effect.flatMap(getClient, ({ client, clientScope }) =>
 					client.ingestLogs(input, options).pipe(
 						Effect.tap(() => markReady),
-						Effect.onError(() => failClient(clientScope)),
+						Effect.tapError((error) =>
+							isTransportFailure(error) ? failClient(clientScope) : markFailed,
+						),
 					),
 				),
 			ping: (input, options) =>
