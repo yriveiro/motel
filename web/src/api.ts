@@ -1,5 +1,5 @@
 import { MotelHttpApi } from "@motel/httpApi"
-import { Duration, Layer } from "effect"
+import { Duration } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { AtomHttpApi } from "effect/reactivity"
 
