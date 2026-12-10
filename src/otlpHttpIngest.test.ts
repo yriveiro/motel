@@ -240,6 +240,7 @@ const server = Bun.spawn([process.execPath, "run", "src/server.ts"], {
 		MOTEL_OTEL_HOST: "127.0.0.1",
 		MOTEL_OTEL_BASE_URL: baseUrl,
 		MOTEL_OTEL_ENABLED: "false",
+		MOTEL_OTEL_MAX_BODY_MB: "1",
 	},
 	stdout: "ignore",
 	stderr: "ignore",
@@ -444,6 +445,23 @@ describe("OTLP HTTP ingest negotiation", () => {
 		expect(response.status).toBe(200)
 		expect(await response.text()).toBe("{}")
 		expect(response.headers.get("x-motel-inserted-spans")).toBe("0")
+	}, 10_000)
+
+	test("rejects a request body larger than MOTEL_OTEL_MAX_BODY_MB", async () => {
+		const service = serviceName("oversize")
+		const response = await post("/v1/traces", {
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				...traceJson(service, "oversize-op"),
+				padding: "x".repeat(2 * 1024 * 1024),
+			}),
+		})
+
+		expect(response.status).toBe(400)
+		expectMediaType(response.headers.get("content-type"), "application/json")
+		const status = (await response.json()) as { code?: number }
+		expect(status.code).toBe(3)
+		expect(await findSpanOperation(service, "oversize-op")).toBeNull()
 	}, 10_000)
 
 	test("rejects malformed protobuf with a protobuf google.rpc.Status", async () => {

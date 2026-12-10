@@ -61,6 +61,7 @@ export const config = {
 			168,
 		),
 		maxDbSizeMb: parsePositiveInt(process.env.MOTEL_OTEL_MAX_DB_SIZE_MB, 1024),
+		maxBodySizeMb: parsePositiveInt(process.env.MOTEL_OTEL_MAX_BODY_MB, 128),
 		retentionTraceBatch: parsePositiveInt(
 			process.env.MOTEL_OTEL_RETENTION_TRACE_BATCH,
 			100,
