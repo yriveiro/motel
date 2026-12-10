@@ -11,9 +11,11 @@ const healthResponse = () =>
 	Response.json({
 		ok: true,
 		service: MOTEL_SERVICE_ID,
+		databasePath: "/tmp/telemetry.sqlite",
 		pid: 4242,
 		url: testUrl,
 		workdir: process.cwd(),
+		startedAt: "2026-12-10T00:00:00.000Z",
 		version: "test",
 	})
 
@@ -74,6 +76,28 @@ describe("LocatorLive", () => {
 		expect(Exit.isFailure(first)).toBe(true)
 		expect(second.pid).toBe(4242)
 		expect(calls).toBe(2)
+	})
+
+	test("rejects a health response with missing required fields", async () => {
+		installFetch((async () =>
+			Response.json({
+				ok: true,
+				service: MOTEL_SERVICE_ID,
+				databasePath: "/tmp/telemetry.sqlite",
+				pid: 4242,
+				url: testUrl,
+				startedAt: "2026-12-10T00:00:00.000Z",
+				version: "test",
+			})) as unknown as typeof fetch)
+
+		const exit = await runLocator(
+			Effect.gen(function* () {
+				const locator = yield* Locator
+				return yield* Effect.exit(locator.resolve)
+			}),
+		)
+
+		expect(Exit.isFailure(exit)).toBe(true)
 	})
 
 	test("rediscovers after invalidate", async () => {

@@ -1,7 +1,11 @@
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+import { Schema } from "effect"
 import packageJson from "../package.json" with { type: "json" }
+import { RegistryEntry } from "./processPayloads.js"
+
+export { RegistryEntry }
 
 export const MOTEL_VERSION = packageJson.version
 export const MOTEL_SERVICE_ID = "motel-local-server"
@@ -22,24 +26,6 @@ export const motelStateDir = (environment: NodeJS.ProcessEnv = process.env) =>
 
 export const registryDir = (runtimeDir = motelStateDir()) =>
 	path.join(runtimeDir, "instances")
-
-export type RegistryEntry = {
-	readonly pid: number
-	readonly url: string
-	readonly workdir: string
-	readonly startedAt: string
-	readonly version: string
-	readonly instanceId?: string
-	readonly processIdentity?: string
-	/**
-	 * The SQLite database path the daemon is serving. Optional because
-	 * older daemon builds omit it; consumers should treat a missing
-	 * value as "unknown" and fall back to whatever validation path
-	 * they would have used before this field existed (typically an
-	 * HTTP /api/health probe).
-	 */
-	readonly databasePath?: string
-}
 
 const entryPath = (pid: number, runtimeDir = motelStateDir()) =>
 	path.join(registryDir(runtimeDir), `${pid}.json`)
@@ -90,7 +76,9 @@ export const listAliveEntries = (
 		if (!f.endsWith(".json")) continue
 		const full = path.join(dir, f)
 		try {
-			const entry = JSON.parse(fs.readFileSync(full, "utf8")) as RegistryEntry
+			const entry = Schema.decodeUnknownSync(RegistryEntry)(
+				JSON.parse(fs.readFileSync(full, "utf8")),
+			)
 			if (
 				entry.instanceId && entry.processIdentity
 					? isManagedDaemonProcess(entry)
