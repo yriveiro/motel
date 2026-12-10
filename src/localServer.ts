@@ -28,6 +28,7 @@ import {
 	TRACE_STATS,
 	traceCursorArgs,
 } from "./httpListPolicy.js"
+import { escapeMarkup } from "./markup.js"
 import {
 	INTERNAL,
 	INVALID_ARGUMENT,
@@ -168,13 +169,6 @@ const handleLogSearch = (request: { readonly url: string }) =>
 		}),
 	)
 
-const escapeHtml = (value: string) =>
-	value
-		.replaceAll("&", "&amp;")
-		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;")
-		.replaceAll('"', "&quot;")
-
 const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
 	const logCountsBySpan = new Map<string, number>()
 	for (const log of logs) {
@@ -187,10 +181,10 @@ const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
 			const indent = Math.min(span.depth * 20, 120)
 			const count = logCountsBySpan.get(span.spanId) ?? 0
 			return `<tr>
-<td style="padding-left:${indent}px">${escapeHtml(span.operationName)}</td>
-<td>${escapeHtml(span.serviceName)}</td>
+<td style="padding-left:${indent}px">${escapeMarkup(span.operationName)}</td>
+<td>${escapeMarkup(span.serviceName)}</td>
 <td>${lifecycleLabel(span)}</td>
-<td>${escapeHtml(span.status)}</td>
+<td>${escapeMarkup(span.status)}</td>
 <td>${span.durationMs.toFixed(2)}ms</td>
 <td>${count}</td>
 </tr>`
@@ -201,10 +195,10 @@ const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
 		.slice(0, 80)
 		.map(
 			(log) => `<tr>
-<td>${escapeHtml(log.timestamp.toISOString())}</td>
-<td>${escapeHtml(log.severityText)}</td>
-<td>${escapeHtml(log.scopeName ?? log.serviceName)}</td>
-<td><pre>${escapeHtml(log.body)}</pre></td>
+<td>${escapeMarkup(log.timestamp.toISOString())}</td>
+<td>${escapeMarkup(log.severityText)}</td>
+<td>${escapeMarkup(log.scopeName ?? log.serviceName)}</td>
+<td><pre>${escapeMarkup(log.body)}</pre></td>
 </tr>`,
 		)
 		.join("\n")
@@ -214,7 +208,7 @@ const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${escapeHtml(trace.rootOperationName)}</title>
+<title>${escapeMarkup(trace.rootOperationName)}</title>
 <style>
 body { background:#0b0b0b; color:#ede7da; font-family: ui-monospace, SFMono-Regular, monospace; margin:24px; }
 h1,h2 { color:#f4a51c; }
@@ -225,9 +219,9 @@ pre { white-space:pre-wrap; margin:0; color:#ede7da; }
 </style>
 </head>
 <body>
-<h1>${escapeHtml(trace.rootOperationName)}</h1>
-<p class="muted">${escapeHtml(trace.serviceName)} · ${lifecycleLabel(trace)} · ${trace.durationMs.toFixed(2)}ms · ${trace.spanCount} spans · ${logs.length} logs</p>
-<p class="muted">${escapeHtml(trace.traceId)}</p>
+<h1>${escapeMarkup(trace.rootOperationName)}</h1>
+<p class="muted">${escapeMarkup(trace.serviceName)} · ${lifecycleLabel(trace)} · ${trace.durationMs.toFixed(2)}ms · ${trace.spanCount} spans · ${logs.length} logs</p>
+<p class="muted">${escapeMarkup(trace.traceId)}</p>
 <h2>Spans</h2>
 <table>
 <thead><tr><th>Operation</th><th>Service</th><th>State</th><th>Status</th><th>Duration</th><th>Logs</th></tr></thead>
