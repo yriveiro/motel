@@ -45,12 +45,6 @@ import {
 } from "../otlp.js"
 import { START_TIMEOUT_MS } from "../timeouts.js"
 
-const isSqliteLockError = (error: unknown) =>
-	error instanceof Error &&
-	/(database is locked|database table is locked|SQLITE_BUSY)/i.test(
-		error.message,
-	)
-
 interface SpanRow {
 	readonly trace_id: string
 	readonly span_id: string
@@ -659,16 +653,18 @@ export class TelemetryStore extends Context.Service<
 export interface TelemetryStoreOptions {
 	readonly readonly: boolean
 	readonly runRetention: boolean
+	readonly databasePath?: string
 }
 
 const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 	Effect.gen(function* () {
 		const fileSystem = yield* FileSystem.FileSystem
-		yield* fileSystem.makeDirectory(dirname(config.otel.databasePath), {
+		const databasePath = opts.databasePath ?? config.otel.databasePath
+		yield* fileSystem.makeDirectory(dirname(databasePath), {
 			recursive: true,
 		})
 		const sqlClient = yield* SqliteClient.make({
-			filename: config.otel.databasePath,
+			filename: databasePath,
 			readonly: opts.readonly,
 			disableWAL: true,
 			busyTimeout: Duration.seconds(15),
@@ -779,16 +775,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			]
 			yield* Effect.forEach(ddl, (statement) => sqlClient.unsafe(statement), {
 				discard: true,
-			}).pipe(
-				Effect.catch((err) => {
-					if (!isSqliteLockError(err)) return Effect.fail(err as Error)
-					return Effect.sync(() =>
-						console.warn(
-							`motel: writer bootstrap skipped during startup: ${(err as Error).message}`,
-						),
-					)
-				}),
-			)
+			})
 		}
 
 		// Tables detected at runtime. For writer connections these flags are

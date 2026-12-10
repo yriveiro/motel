@@ -1,10 +1,10 @@
 import * as BunWorker from "@effect/platform-bun/BunWorker"
-import { Duration, Effect, Exit, Layer, Scope } from "effect"
+import { Effect, Layer, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { QueryRpcs } from "./queryRpc.js"
-import { isTransportFailure } from "./rpcClientLifetime.js"
+import { isTransportFailure, makeClientCache } from "./rpcClientLifetime.js"
 import { TelemetryStoreReadonly } from "./TelemetryStore.js"
 
 type QueryClient = RpcClient.FromGroup<
@@ -23,32 +23,27 @@ const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
 export const TelemetryQueryLive = Layer.effect(
 	TelemetryStoreReadonly,
 	Effect.gen(function* () {
-		const scope = yield* Scope.Scope
-		const [getClient, invalidateClient] = yield* Effect.cachedInvalidateWithTTL(
+		const { get: getClient, recycle } = yield* makeClientCache<
+			QueryClient,
+			RpcClientError | WorkerError,
+			never
+		>((clientScope) =>
 			Effect.gen(function* () {
-				const clientScope = yield* Scope.fork(scope, "sequential")
 				const protocolContext = yield* Layer.buildWithScope(
 					WorkerProtocol,
 					clientScope,
 				)
-				const client = yield* RpcClient.make(QueryRpcs).pipe(
+				return yield* RpcClient.make(QueryRpcs).pipe(
 					Effect.provide(protocolContext),
 					Effect.provideService(Scope.Scope, clientScope),
 				)
-				return { client, clientScope }
 			}),
-			Duration.infinity,
 		)
 		const run = <A, E>(call: (client: QueryClient) => Effect.Effect<A, E>) =>
-			Effect.flatMap(getClient, ({ client, clientScope }) =>
-				call(client).pipe(
+			Effect.flatMap(getClient, (entry) =>
+				call(entry.client).pipe(
 					Effect.tapError((error) =>
-						isTransportFailure(error)
-							? Effect.andThen(
-									Scope.close(clientScope, Exit.void),
-									invalidateClient,
-								)
-							: Effect.void,
+						isTransportFailure(error) ? recycle(entry) : Effect.void,
 					),
 				),
 			).pipe(
