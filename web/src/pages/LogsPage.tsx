@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import type { AsyncResult } from "effect/reactivity"
 import { Suspense, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { MotelClient, queryRetention } from "../api"
+import { defaultLookback, MotelClient, queryRetention } from "../api"
 import {
 	EmptyState,
 	ErrorState,
@@ -32,6 +32,7 @@ export function LogsPage() {
 					...(severity ? { severity } : {}),
 					...(bodySearch ? { body: bodySearch } : {}),
 					limit: 200,
+					lookback: defaultLookback,
 				},
 			}),
 		[service, severity, bodySearch],

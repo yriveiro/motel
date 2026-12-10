@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import type { AsyncResult } from "effect/reactivity"
 import { Suspense, useMemo, useRef } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { MotelClient, queryRetention } from "../api"
+import { defaultLookback, MotelClient, queryRetention } from "../api"
 import {
 	EmptyState,
 	ErrorState,
@@ -22,7 +22,11 @@ export function TracesPage() {
 		() =>
 			MotelClient.query("telemetry", "traces", {
 				...queryRetention,
-				query: { ...(service ? { service } : {}), limit: 500 },
+				query: {
+					...(service ? { service } : {}),
+					limit: 500,
+					lookback: defaultLookback,
+				},
 			}),
 		[service],
 	)

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react"
 import { useMemo, useState } from "react"
 import { Link, useParams } from "react-router-dom"
 
-import { MotelClient, queryRetention } from "../api"
+import { defaultLookback, MotelClient, queryRetention } from "../api"
 import { SpanDetailPanel } from "../components/SpanDetail"
 import {
 	EmptyState,
@@ -36,7 +36,7 @@ export function TraceDetailPage() {
 			MotelClient.query("telemetry", "traceLogs", {
 				...queryRetention,
 				params: { traceId },
-				query: { limit: 200 },
+				query: { limit: 200, lookback: defaultLookback },
 			}),
 		[traceId],
 	)
