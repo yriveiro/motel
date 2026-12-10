@@ -1,7 +1,8 @@
 import * as fs from "node:fs"
 import { promises as fsp } from "node:fs"
 import * as path from "node:path"
-import { Clock, Effect, Schedule } from "effect"
+import { Clock, Effect, Schedule, Schema } from "effect"
+import { HealthPayload, LockPayload } from "./processPayloads.js"
 import {
 	isAlive,
 	isManagedDaemonProcess,
@@ -32,25 +33,6 @@ const HEALTH_FAST_TIMEOUT_MS = 750
  *  START_TIMEOUT_MS fires. */
 const HEALTH_PATIENT_TIMEOUT_MS = 3_000
 const INGEST_READY_TIMEOUT_MS = 3_000
-
-type HealthShape = {
-	readonly ok: boolean
-	readonly service: string
-	readonly databasePath: string
-	readonly pid: number
-	readonly url: string
-	readonly workdir: string
-	readonly startedAt: string
-	readonly version: string
-	readonly instanceId?: string
-	readonly ingest?: IngestReadiness
-}
-
-type LockShape = {
-	readonly pid: number
-	readonly createdAt: string
-	readonly processIdentity?: string
-}
 
 type DaemonConfig = {
 	readonly repoRoot: string
@@ -298,13 +280,15 @@ export const createDaemonManager = (
 
 	const fetchHealth = async (
 		timeoutMs: number = HEALTH_FAST_TIMEOUT_MS,
-	): Promise<HealthShape | null> => {
+	): Promise<HealthPayload | null> => {
 		try {
 			const response = await fetch(`${config.baseUrl}/api/health`, {
 				signal: AbortSignal.timeout(timeoutMs),
 			})
 			if (!response.ok) return null
-			const health = (await response.json()) as HealthShape
+			const health = Schema.decodeUnknownSync(HealthPayload)(
+				await response.json(),
+			)
 			return health.ok ? health : null
 		} catch {
 			return null
@@ -313,7 +297,7 @@ export const createDaemonManager = (
 
 	const fetchHealthEffect = (
 		timeoutMs: number = HEALTH_FAST_TIMEOUT_MS,
-	): Effect.Effect<HealthShape | null> =>
+	): Effect.Effect<HealthPayload | null> =>
 		Effect.promise(() => fetchHealth(timeoutMs))
 
 	const waitForIngestReady = (
@@ -336,7 +320,7 @@ export const createDaemonManager = (
 		)
 	}
 
-	const describeManagedMismatch = (health: HealthShape) => {
+	const describeManagedMismatch = (health: HealthPayload) => {
 		if (health.service !== MOTEL_SERVICE_ID) {
 			return `Port ${config.port} is in use by ${health.service}, not ${MOTEL_SERVICE_ID}.`
 		}
@@ -346,10 +330,10 @@ export const createDaemonManager = (
 		return null
 	}
 
-	const readLock = async (): Promise<LockShape | null> => {
+	const readLock = async (): Promise<LockPayload | null> => {
 		try {
 			const raw = await fsp.readFile(config.lockPath, "utf8")
-			return JSON.parse(raw) as LockShape
+			return Schema.decodeUnknownSync(LockPayload)(JSON.parse(raw))
 		} catch {
 			return null
 		}
@@ -431,7 +415,7 @@ export const createDaemonManager = (
 				pid: process.pid,
 				createdAt: new Date().toISOString(),
 				processIdentity: processIdentity(process.pid) ?? undefined,
-			} satisfies LockShape)
+			} satisfies LockPayload)
 			yield* Effect.tryPromise({
 				try: () => handle.writeFile(contents, "utf8"),
 				catch: toDaemonError,
@@ -455,7 +439,7 @@ export const createDaemonManager = (
 	const waitForHealthy = (
 		pid: number,
 		instanceId: string,
-	): Effect.Effect<HealthShape, DaemonError> => {
+	): Effect.Effect<HealthPayload, DaemonError> => {
 		const poll = Effect.gen(function* () {
 			const health = yield* fetchHealthEffect()
 			if (health) {

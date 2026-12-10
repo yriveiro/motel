@@ -1,4 +1,5 @@
-import { Context, Duration, Effect, Exit, Layer } from "effect"
+import { Context, Duration, Effect, Exit, Layer, Schema } from "effect"
+import { HealthPayload } from "./processPayloads.js"
 import {
 	listAliveEntries,
 	MOTEL_SERVICE_ID,
@@ -28,23 +29,14 @@ type Resolved = {
 	readonly source: "env" | "registry"
 }
 
-type HealthShape = {
-	readonly ok: boolean
-	readonly service: string
-	readonly pid: number
-	readonly url: string
-	readonly workdir: string
-	readonly version: string
-}
-
-const handshake = (url: string): Effect.Effect<HealthShape, LocatorError> =>
+const handshake = (url: string): Effect.Effect<HealthPayload, LocatorError> =>
 	Effect.tryPromise({
 		try: async () => {
 			const res = await fetch(new URL("/api/health", url), {
 				signal: AbortSignal.timeout(1500),
 			})
 			if (!res.ok) throw new Error(`HTTP ${res.status}`)
-			const body = (await res.json()) as HealthShape
+			const body = Schema.decodeUnknownSync(HealthPayload)(await res.json())
 			if (body.service !== MOTEL_SERVICE_ID) {
 				throw new Error(
 					`service=${body.service} (expected ${MOTEL_SERVICE_ID})`,
