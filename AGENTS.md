@@ -104,6 +104,8 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `src/localServer.ts` starts the local Bun OTLP/query server.
 - `src/httpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
 - `src/httpListPolicy.ts` owns list/search pagination metadata shaping and cursor mapping; `src/httpApi.ts` owns the query bounds and decoding.
+- `src/httpServer.ts` defines the runtime-neutral HTTP routes and handlers (`MotelHttpAppLive`) shared by the Bun and workerd adapters.
+- `src/workerd.ts` is the workerd Durable Object collector adapter: it serves the neutral HTTP app over DO SQLite with alarm-driven retention.
 - `src/server.ts` runs the local server without the TUI.
 - `src/instructions.ts` contains the copied setup instructions for other Effect apps.
 - `src/launchAgent.ts` is the macOS LaunchAgent adapter: it builds the spec, renders the plist, and runs the fail-closed launchctl state machine behind `createLaunchAgentManager`.
@@ -111,6 +113,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `src/serviceCommand.ts` parses and executes `motel service install|status|uninstall`, including the isolated-runtime refusal.
 - `src/startupLifecycle.ts` holds the TUI startup helpers (daemon read/start, LaunchAgent-aware conflict inspection) so `StartupGate` never sees launchd types.
 - `src/services/TelemetryStore.ts` persists traces and logs in SQLite and exposes indexed queries through writer and read-only service identifiers.
+- `src/services/TelemetryStoreBun.ts` is the Bun adapter for the neutral store: it wires `@effect/sql-sqlite-bun` with the full Bun capability set.
 - `src/services/TelemetryQuery.ts` schedules read-only store calls through a bounded queue and a disposable subprocess containing `src/services/telemetryQueryWorker.ts`. Deadlines and cancellation terminate that process to release synchronous SQLite readers; the HTTP server and TUI share this architecture.
 - `src/config.ts` is the source of truth for ports and env-driven OTEL settings.
 - `web/` is a Vite + React SPA for the browser-based UI (Tailwind CSS, `@effect/atom-react`, `AtomHttpApi`).

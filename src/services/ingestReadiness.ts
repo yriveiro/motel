@@ -18,6 +18,7 @@ export const IngestReadiness = Schema.Struct({
 	oldestRequestAgeMs: Schema.Number,
 	lastCommitAt: Schema.NullOr(Schema.Number),
 	committedRecords: Schema.Number,
+	lossCounts: Schema.Record(Schema.String, Schema.Number),
 	maintenance: Schema.NullOr(Maintenance),
 })
 export type IngestReadiness = typeof IngestReadiness.Type
@@ -124,6 +125,7 @@ export class IngestProgress {
 			oldestRequestAgeMs,
 			lastCommitAt: this.lastCommitAt,
 			committedRecords: this.committedRecords,
+			lossCounts: {},
 			maintenance: this.currentMaintenance(),
 		}
 	}

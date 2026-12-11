@@ -17,14 +17,14 @@
  * queue them on SQLite's lock.
  */
 
-import { Cause, Context, Effect, Layer, Schema, Scope } from "effect"
+import { Cause, Effect, Layer, Schema, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { config } from "../config.js"
+import { AsyncIngest } from "./AsyncIngestTag.ts"
 import {
 	IngestProgress,
-	type IngestReadiness,
 	setIngestProgress,
 	setIngestReadiness,
 	WriterEvent,
@@ -37,20 +37,12 @@ import {
 	makeClientCache,
 } from "./rpcClientLifetime.js"
 
+export { AsyncIngest }
+
 type IngestClient = RpcClient.FromGroup<
 	typeof IngestRpcs,
 	RpcClientError | WorkerError
 >
-
-// RpcClient.make always surfaces RpcClientError in addition to the
-// group's declared errors (transport failures, worker crashes, etc.),
-// so the service shape has to mirror that. Without the explicit error
-// type param, TS treats the declared and observed client types as
-// unrelated structural mismatches.
-export class AsyncIngest extends Context.Service<
-	AsyncIngest,
-	IngestClient & { readonly readiness: Effect.Effect<IngestReadiness> }
->()("@motel/AsyncIngest") {}
 
 const ingestConnectionHooks = Layer.succeed(
 	RpcClient.ConnectionHooks,

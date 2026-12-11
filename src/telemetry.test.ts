@@ -22,16 +22,16 @@ describe("motel telemetry store", () => {
 	const previousRetentionHours = process.env.MOTEL_OTEL_RETENTION_HOURS
 	let storeRuntime: Awaited<typeof import("./runtime.ts")>["storeRuntime"]
 	let TelemetryStore: Awaited<
-		typeof import("./services/TelemetryStore.ts")
+		typeof import("./services/TelemetryStoreBun.ts")
 	>["TelemetryStore"]
-	let makeTelemetryStoreLayer: Awaited<
-		typeof import("./services/TelemetryStore.ts")
-	>["makeTelemetryStoreLayer"]
+	let makeBunTelemetryStoreLayer: Awaited<
+		typeof import("./services/TelemetryStoreBun.ts")
+	>["makeBunTelemetryStoreLayer"]
 	let queryWorkerBootstrapSchedule: Awaited<
-		typeof import("./services/TelemetryStore.ts")
+		typeof import("./services/TelemetryStoreBun.ts")
 	>["queryWorkerBootstrapSchedule"]
 	let listServicesSql: Awaited<
-		typeof import("./services/TelemetryStore.ts")
+		typeof import("./services/TelemetryStoreBun.ts")
 	>["listServicesSql"]
 	let motelOpenApiSpec: Awaited<
 		typeof import("./httpApi.ts")
@@ -44,15 +44,15 @@ describe("motel telemetry store", () => {
 		;({
 			TelemetryStore,
 			queryWorkerBootstrapSchedule,
-			makeTelemetryStoreLayer,
+			makeBunTelemetryStoreLayer,
 			listServicesSql,
-		} = await import(`./services/TelemetryStore.ts${suffix}`))
+		} = await import(`./services/TelemetryStoreBun.ts${suffix}`))
 		;({ motelOpenApiSpec } = await import(`./httpApi.ts${suffix}`))
 		// Build the store here with an explicit path. Importing runtime.ts would
 		// reuse a config.js cached by an earlier test file, whose database path
 		// differs, and the schema would land in the wrong file.
 		storeRuntime = ManagedRuntime.make(
-			makeTelemetryStoreLayer({
+			makeBunTelemetryStoreLayer({
 				readonly: false,
 				runRetention: false,
 				databasePath: dbPath,
@@ -2342,7 +2342,7 @@ describe("motel telemetry store", () => {
 		}
 
 		const writer = ManagedRuntime.make(
-			makeTelemetryStoreLayer({
+			makeBunTelemetryStoreLayer({
 				readonly: false,
 				runRetention: false,
 				databasePath: legacyPath,
@@ -2364,7 +2364,7 @@ describe("motel telemetry store", () => {
 		}
 
 		const writerAgain = ManagedRuntime.make(
-			makeTelemetryStoreLayer({
+			makeBunTelemetryStoreLayer({
 				readonly: true,
 				runRetention: false,
 				databasePath: legacyPath,
