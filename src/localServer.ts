@@ -9,7 +9,6 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as HttpStaticServer from "effect/http/HttpStaticServer"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { config } from "./config.js"
-import type { LogItem, TraceItem } from "./domain.js"
 import { MotelHttpApi, NotFoundError } from "./httpApi.js"
 import {
 	listMeta,
@@ -18,7 +17,6 @@ import {
 	paginateSummaries,
 	traceCursorArgs,
 } from "./httpListPolicy.js"
-import { escapeMarkup } from "./markup.js"
 import {
 	INTERNAL,
 	INVALID_ARGUMENT,
@@ -57,7 +55,6 @@ import {
 } from "./services/queryRpc.js"
 import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
 import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
-import { lifecycleLabel } from "./ui/format.js"
 
 // Set by the RegistryLayer acquisition once the Bun socket has bound.
 // Both /api/health and the registry entry read from here so they agree
@@ -176,73 +173,6 @@ const loadLogsPage = (
 		(logs) => paginateLogs(logs, query),
 	)
 
-const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
-	const logCountsBySpan = new Map<string, number>()
-	for (const log of logs) {
-		if (!log.spanId) continue
-		logCountsBySpan.set(log.spanId, (logCountsBySpan.get(log.spanId) ?? 0) + 1)
-	}
-
-	const spansHtml = trace.spans
-		.map((span) => {
-			const indent = Math.min(span.depth * 20, 120)
-			const count = logCountsBySpan.get(span.spanId) ?? 0
-			return `<tr>
-<td style="padding-left:${indent}px">${escapeMarkup(span.operationName)}</td>
-<td>${escapeMarkup(span.serviceName)}</td>
-<td>${lifecycleLabel(span)}</td>
-<td>${escapeMarkup(span.status)}</td>
-<td>${span.durationMs.toFixed(2)}ms</td>
-<td>${count}</td>
-</tr>`
-		})
-		.join("\n")
-
-	const logsHtml = logs
-		.slice(0, 80)
-		.map(
-			(log) => `<tr>
-<td>${escapeMarkup(log.timestamp.toISOString())}</td>
-<td>${escapeMarkup(log.severityText)}</td>
-<td>${escapeMarkup(log.scopeName ?? log.serviceName)}</td>
-<td><pre>${escapeMarkup(log.body)}</pre></td>
-</tr>`,
-		)
-		.join("\n")
-
-	return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${escapeMarkup(trace.rootOperationName)}</title>
-<style>
-body { background:#0b0b0b; color:#ede7da; font-family: ui-monospace, SFMono-Regular, monospace; margin:24px; }
-h1,h2 { color:#f4a51c; }
-.muted { color:#9f9788; }
-table { width:100%; border-collapse: collapse; margin-top:16px; }
-th, td { border-bottom:1px solid #2a2520; padding:8px; text-align:left; vertical-align:top; }
-pre { white-space:pre-wrap; margin:0; color:#ede7da; }
-</style>
-</head>
-<body>
-<h1>${escapeMarkup(trace.rootOperationName)}</h1>
-<p class="muted">${escapeMarkup(trace.serviceName)} · ${lifecycleLabel(trace)} · ${trace.durationMs.toFixed(2)}ms · ${trace.spanCount} spans · ${logs.length} logs</p>
-<p class="muted">${escapeMarkup(trace.traceId)}</p>
-<h2>Spans</h2>
-<table>
-<thead><tr><th>Operation</th><th>Service</th><th>State</th><th>Status</th><th>Duration</th><th>Logs</th></tr></thead>
-<tbody>${spansHtml}</tbody>
-</table>
-<h2>Logs</h2>
-<table>
-<thead><tr><th>Time</th><th>Level</th><th>Scope</th><th>Body</th></tr></thead>
-<tbody>${logsHtml}</tbody>
-</table>
-</body>
-</html>`
-}
-
 // Fail-fast guard on the ingest worker round-trip. The worker queue is
 // FIFO: when the worker falls behind (SQLite degradation, runaway DB
 // growth), every OTLP POST otherwise waits in line while the exporter
@@ -275,7 +205,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 		handlers
 			.handle("root", () =>
 				Effect.succeed(
-					"motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n",
+					"motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\n",
 				),
 			)
 			.handle("health", () =>
@@ -766,20 +696,6 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					).pipe(withQueryFailures)
 					return { data }
 				}),
-			)
-			.handle("tracePage", ({ params }) =>
-				Effect.gen(function* () {
-					const trace = yield* withRead((store) =>
-						store.getTrace(params.traceId),
-					).pipe(withQueryFailures)
-					if (!trace) {
-						return yield* new NotFoundError({ error: "Trace not found" })
-					}
-					const logs = yield* withRead((store) =>
-						store.listTraceLogs(params.traceId),
-					).pipe(withQueryFailures)
-					return renderTracePage(trace, logs)
-				}),
 			),
 )
 
@@ -861,7 +777,9 @@ const RegistryLayer = Layer.effectDiscard(
  * primary protection, but this covers a raw `bun src/server.ts` restart).
  */
 export const ServerLive = HttpRouter.serve(
-	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer),
+	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer).pipe(
+		Layer.provide(HttpRouter.cors({})),
+	),
 	{
 		// Decompress gzip and deflate request bodies before the OTLP readers
 		// run. Other codings get a 415, and the decompressed output uses the
