@@ -1,6 +1,6 @@
 import { useAtom, useAtomSet } from "@effect/atom-react"
+import { Cause, Effect, Schedule } from "effect"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { config } from "../../config.js"
 import type { LogItem, TraceItem, TraceSummaryItem } from "../../domain.ts"
 import { isAiSpan } from "../../domain.ts"
 import { buildChunks, type Chunk } from "../aiChatModel.ts"
@@ -57,14 +57,6 @@ const clampSelectionIndex = (index: number, length: number) => {
 	if (length === 0) return 0
 	return Math.max(0, Math.min(index, length - 1))
 }
-
-const resolveEffectiveService = (
-	services: readonly string[],
-	selectedTraceService: string | null,
-) =>
-	services.includes(selectedTraceService ?? "")
-		? selectedTraceService
-		: (selectedTraceService ?? services[0] ?? config.otel.serviceName)
 
 const loadTraceSummariesForService = (
 	serviceName: string | null,
@@ -242,39 +234,34 @@ export const useTraceScreenData = () => {
 	}, [selectedTraceService])
 
 	useEffect(() => {
-		let cancelled = false
-
-		const load = async () => {
+		const poll = Effect.gen(function* () {
 			setTraceState((current) => ({
 				...current,
 				status: current.fetchedAt === null ? "loading" : "ready",
 				error: null,
 			}))
 
-			try {
-				const services = await loadTraceServices()
-				if (cancelled) return
+			const services = new Set<string>([
+				...(selectedTraceService ? [selectedTraceService] : []),
+				...(yield* Effect.promise(loadTraceServices)),
+			])
 
-				const effectiveService = resolveEffectiveService(
-					services,
-					selectedTraceService,
-				)
+			for (const service of services) {
+				const traces = yield* Effect.tryPromise(() =>
+					loadTraceSummariesForService(service, {
+						activeAttrKey,
+						activeAttrValue,
+						debouncedAiText,
+					}),
+				).pipe(Effect.orElseSucceed(() => [] as readonly TraceSummaryItem[]))
 
-				if (effectiveService !== selectedTraceService) {
-					setSelectedTraceService(effectiveService)
-				}
+				if (traces.length === 0) continue
 
-				const traces = await loadTraceSummariesForService(effectiveService, {
-					activeAttrKey,
-					activeAttrValue,
-					debouncedAiText,
-				})
-				if (cancelled) return
-
+				setSelectedTraceService(service)
 				const prevTraceId = selectedTraceRef.current
 				setTraceState({
 					status: "ready",
-					services,
+					services: Array.from(services),
 					data: traces,
 					error: null,
 					fetchedAt: new Date(),
@@ -283,20 +270,35 @@ export const useTraceScreenData = () => {
 					const newIndex = traces.findIndex((t) => t.traceId === prevTraceId)
 					if (newIndex >= 0) setSelectedTraceIndex(newIndex)
 				}
-			} catch (error) {
-				if (cancelled) return
+				return true
+			}
+
+			setTraceState({
+				status: "ready",
+				services: Array.from(services),
+				data: [],
+				error: null,
+				fetchedAt: new Date(),
+			})
+			return false
+		}).pipe(
+			Effect.catchCause((cause) => {
+				const error =
+					Cause.prettyErrors(cause)[0]?.message ?? "Failed to load traces"
 				setTraceState((current) => ({
 					...current,
 					status: "error",
-					error: error instanceof Error ? error.message : String(error),
+					error,
 				}))
-			}
-		}
+				return Effect.succeed(false)
+			}),
+			Effect.repeat({
+				while: (hasData) => !hasData,
+				schedule: Schedule.spaced("3 seconds"),
+			}),
+		)
 
-		void load()
-		return () => {
-			cancelled = true
-		}
+		return Effect.runCallback(poll)
 	}, [
 		refreshNonce,
 		selectedTraceService,
