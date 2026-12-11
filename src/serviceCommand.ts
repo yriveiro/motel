@@ -1,11 +1,12 @@
 import { Effect } from "effect"
-import {
-	createLaunchAgentManager,
-	LaunchAgentError,
-	type LaunchAgentManager,
-	type LaunchAgentStatus,
-} from "./launchAgent.js"
 import { usesLaunchAgentRuntime } from "./serviceLifecycle.js"
+import {
+	createServiceManager,
+	ServiceError,
+	type ServiceManager,
+	type ServiceStatus,
+	type ServiceUninstallResult,
+} from "./serviceManager.js"
 
 export type ActionableServiceCommand =
 	| { readonly kind: "install"; readonly replace: boolean }
@@ -16,33 +17,28 @@ const ISOLATED_RUNTIME_MESSAGE =
 	"Refusing to manage the machine-global Motel service from an isolated runtime. Unset MOTEL_RUNTIME_DIR / MOTEL_OTEL_* overrides first."
 
 export type ServiceCommandResult =
-	| { readonly kind: "status"; readonly status: LaunchAgentStatus }
+	| { readonly kind: "status"; readonly status: ServiceStatus }
 	| {
 			readonly kind: "uninstall"
-			readonly result: {
-				readonly removed: boolean
-				readonly unloaded: boolean
-			}
+			readonly result: ServiceUninstallResult
 	  }
 
 export type ServiceCommandOptions = {
-	readonly service?: LaunchAgentManager
+	readonly service?: ServiceManager
 	readonly runtime?: () => boolean
 }
 
 export const runServiceCommand = (
 	command: ActionableServiceCommand,
 	options: ServiceCommandOptions = {},
-): Effect.Effect<ServiceCommandResult, LaunchAgentError> => {
+): Effect.Effect<ServiceCommandResult, ServiceError> => {
 	if (
 		command.kind !== "status" &&
 		!(options.runtime ?? usesLaunchAgentRuntime)()
 	) {
-		return Effect.fail(
-			new LaunchAgentError("conflict", ISOLATED_RUNTIME_MESSAGE),
-		)
+		return Effect.fail(new ServiceError("conflict", ISOLATED_RUNTIME_MESSAGE))
 	}
-	const service = options.service ?? createLaunchAgentManager()
+	const service = options.service ?? createServiceManager()
 	switch (command.kind) {
 		case "install":
 			return Effect.map(service.install(command.replace), (status) => ({

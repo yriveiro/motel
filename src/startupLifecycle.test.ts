@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import type { createDaemonManager } from "./daemon.js"
-import {
-	LaunchAgentError,
-	type LaunchAgentManager,
-	type LaunchAgentStatus,
-} from "./launchAgent.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
 import type { MotelLifecycle } from "./serviceLifecycle.js"
+import {
+	ServiceError,
+	type ServiceManager,
+	type ServiceStatus,
+} from "./serviceManager.js"
 import {
 	type ConflictingDaemonStatus,
 	readDaemonStatus,
@@ -38,19 +38,19 @@ const conflictStatus = (
 })
 
 const serviceStatus = (
-	overrides: Partial<LaunchAgentStatus> = {},
-): LaunchAgentStatus => ({
+	overrides: Partial<ServiceStatus> = {},
+): ServiceStatus => ({
 	label: "dev.motel.local-server",
-	plistPath:
+	definitionPath:
 		"/Users/motel-test/Library/LaunchAgents/dev.motel.local-server.plist",
 	logPath: "/tmp/motel-test/launchd.log",
 	configuration: "equivalent",
 	configurationDetails: [],
-	manager: "loaded",
-	jobPid: 91744,
+	state: "loaded",
+	pid: 91744,
 	lastExitStatus: 0,
 	running: true,
-	health: conflictStatus(),
+	daemon: conflictStatus(),
 	registryIdentity: "verified",
 	missingExecutables: [],
 	version: { cli: "0.2.8", server: "0.2.8", drift: false },
@@ -58,13 +58,13 @@ const serviceStatus = (
 })
 
 const fakeService = (
-	status: LaunchAgentStatus | LaunchAgentError,
+	status: ServiceStatus | ServiceError,
 	calls: string[],
 	available = true,
-): Pick<LaunchAgentManager, "available" | "status" | "stop"> => ({
+): Pick<ServiceManager, "available" | "status" | "stop"> => ({
 	available,
 	status:
-		status instanceof LaunchAgentError
+		status instanceof ServiceError
 			? Effect.fail(status)
 			: Effect.sync(() => {
 					calls.push("service.status")
@@ -126,7 +126,7 @@ describe("stopConflictingDaemon", () => {
 		const calls: string[] = []
 		await expect(
 			stopConflictingDaemon(conflictStatus(), {
-				service: fakeService(serviceStatus({ jobPid: 80000 }), calls),
+				service: fakeService(serviceStatus({ pid: 80000 }), calls),
 				createManager: fakeManager(calls),
 				runtime: () => true,
 			}),
@@ -139,7 +139,7 @@ describe("stopConflictingDaemon", () => {
 		await expect(
 			stopConflictingDaemon(conflictStatus(), {
 				service: fakeService(
-					serviceStatus({ manager: "loaded", jobPid: null }),
+					serviceStatus({ state: "loaded", pid: null }),
 					calls,
 				),
 				createManager: fakeManager(calls),
@@ -153,7 +153,7 @@ describe("stopConflictingDaemon", () => {
 		const calls: string[] = []
 		await expect(
 			stopConflictingDaemon(conflictStatus(), {
-				service: fakeService(serviceStatus({ manager: "unknown" }), calls),
+				service: fakeService(serviceStatus({ state: "unknown" }), calls),
 				createManager: fakeManager(calls),
 				runtime: () => true,
 			}),
@@ -166,7 +166,7 @@ describe("stopConflictingDaemon", () => {
 		await expect(
 			stopConflictingDaemon(conflictStatus(), {
 				service: fakeService(
-					serviceStatus({ manager: "not-loaded", jobPid: null }),
+					serviceStatus({ state: "not-loaded", pid: null }),
 					calls,
 				),
 				createManager: fakeManager(calls),
@@ -183,8 +183,8 @@ describe("stopConflictingDaemon", () => {
 				service: fakeService(
 					serviceStatus({
 						configuration: "missing",
-						manager: "loaded",
-						jobPid: null,
+						state: "loaded",
+						pid: null,
 					}),
 					calls,
 				),
@@ -206,8 +206,8 @@ describe("stopConflictingDaemon", () => {
 			service: fakeService(
 				serviceStatus({
 					configuration: "missing",
-					manager: "not-loaded",
-					jobPid: null,
+					state: "not-loaded",
+					pid: null,
 				}),
 				calls,
 			),
@@ -241,7 +241,7 @@ describe("stopConflictingDaemon", () => {
 		await expect(
 			stopConflictingDaemon(conflictStatus(), {
 				service: fakeService(
-					new LaunchAgentError("command-failed", "launchctl print failed"),
+					new ServiceError("command-failed", "launchctl print failed"),
 					calls,
 				),
 				createManager: fakeManager(calls),
