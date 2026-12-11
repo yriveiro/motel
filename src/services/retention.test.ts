@@ -200,4 +200,59 @@ describe("low-water retention", () => {
 		expect(readFlag()).toBe("0")
 		expect(traceCount()).toBeLessThan(afterFirstPass)
 	})
+
+	it("keeps newer logs when older traces are evicted first", async () => {
+		const seed = new Database(databasePath)
+		const now = Date.now()
+		try {
+			const filler = "x".repeat(2_000_000)
+			seed.exec("BEGIN IMMEDIATE")
+			seed
+				.prepare(
+					`INSERT INTO spans (trace_id, span_id, parent_span_id, service_name, scope_name, operation_name, kind, start_time_ms, end_time_ms, duration_ms, status, attributes_json, resource_json, events_json)
+					 VALUES ('frontier-trace', 'frontier-span', NULL, 'pressure', 'scope', 'op', 'INTERNAL', ?, ?, 1, 'OK', ?, '{}', '[]')`,
+				)
+				.run(now - 7_200_000, now - 7_199_999, JSON.stringify({ filler }))
+			seed
+				.prepare(
+					`INSERT INTO trace_summaries (trace_id, service_name, root_operation_name, started_at_ms, ended_at_ms, active_span_count, duration_ms, span_count, error_count)
+					 VALUES ('frontier-trace', 'pressure', 'op', ?, ?, 0, 1, 1, 0)`,
+				)
+				.run(now - 7_200_000, now - 7_199_999)
+			seed
+				.prepare(
+					`INSERT INTO logs (service_name, severity_text, timestamp_ms, body, attributes_json, resource_json)
+					 VALUES ('frontier-log', 'INFO', ?, 'fresh', '{}', '{}')`,
+				)
+				.run(now)
+			seed.exec("COMMIT")
+			seed.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+		} finally {
+			seed.close()
+		}
+
+		await runtime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) => store.runRetentionNow).pipe(
+				Effect.provideService(References.MinimumLogLevel, "None"),
+			),
+		)
+
+		const probe = new Database(databasePath, { readonly: true })
+		try {
+			const trace = probe
+				.query(
+					`SELECT 1 FROM trace_summaries WHERE trace_id = 'frontier-trace'`,
+				)
+				.get()
+			expect(trace).toBeNull()
+			const log = probe
+				.query(
+					`SELECT COUNT(*) AS count FROM logs WHERE service_name = 'frontier-log'`,
+				)
+				.get() as { count: number }
+			expect(log.count).toBe(1)
+		} finally {
+			probe.close()
+		}
+	})
 })

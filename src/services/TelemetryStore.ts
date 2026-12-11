@@ -46,7 +46,7 @@ import {
 	stringifyValue,
 } from "../otlp.js"
 import { START_TIMEOUT_MS } from "../timeouts.js"
-import { takeTracesBySpanBudget } from "./retentionBatch.js"
+import { planSizeBatch, type TraceAge } from "./retentionBatch.js"
 
 interface SpanRow {
 	readonly trace_id: string
@@ -1503,11 +1503,16 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				return traceIds.length
 			})
 
-		const evictOldestLogs = (limit: number) =>
+		/**
+		 * Deletes the oldest logs that are not newer than `beforeMs`. The
+		 * size pass passes the newest evicted trace's start time, so a fresh
+		 * log survives while older spans remain.
+		 */
+		const evictOldestLogs = (limit: number, beforeMs: number) =>
 			Effect.gen(function* () {
 				yield* execute(
-					`DELETE FROM logs WHERE id IN (SELECT id FROM logs ORDER BY timestamp_ms ASC LIMIT ?)`,
-					[limit],
+					`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms <= ? ORDER BY timestamp_ms ASC LIMIT ?)`,
+					[beforeMs, limit],
 				)
 				return (yield* changes()) > 0
 			})
@@ -1562,11 +1567,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							live > lowWaterBytes && (draining || live > evictStartBytes)
 						if (nextDraining !== draining) yield* setDraining(nextDraining)
 						if (nextDraining) {
-							const completed = yield* queryRows<{
-								trace_id: string
-								span_count: number
-							}>(
-								`SELECT trace_id, span_count FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+							const completed = yield* queryRows<TraceAge>(
+								`SELECT trace_id, span_count, started_at_ms FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
 								[config.otel.retentionTraceBatch],
 							)
 							// Never wedge on a store whose traces are all still
@@ -1575,19 +1577,17 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							const oldest =
 								completed.length > 0
 									? completed
-									: yield* queryRows<{
-											trace_id: string
-											span_count: number
-										}>(
-											`SELECT trace_id, span_count FROM trace_summaries ORDER BY started_at_ms ASC LIMIT ?`,
+									: yield* queryRows<TraceAge>(
+											`SELECT trace_id, span_count, started_at_ms FROM trace_summaries ORDER BY started_at_ms ASC LIMIT ?`,
 											[config.otel.retentionTraceBatch],
 										)
-							evictedTraces += yield* evictTraces(
-								takeTracesBySpanBudget(oldest, config.otel.retentionSpanBatch),
-							)
+							const plan = planSizeBatch(oldest, config.otel.retentionSpanBatch)
+							evictedTraces += yield* evictTraces(plan.traceIds)
 							deletedLogs =
-								(yield* evictOldestLogs(config.otel.retentionLogBatch)) ||
-								deletedLogs
+								(yield* evictOldestLogs(
+									config.otel.retentionLogBatch,
+									plan.logCutoffMs,
+								)) || deletedLogs
 							yield* Effect.logInfo(
 								`motel: retention draining: ${live} bytes live, ${lowWaterBytes} bytes target`,
 							)
