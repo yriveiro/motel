@@ -17,6 +17,7 @@ type Pending = {
 	timer?: ReturnType<typeof setTimeout>
 	onAbort?: () => void
 	cancelled?: Error
+	abandoned?: boolean
 	generation?: QueryProcess
 }
 
@@ -180,6 +181,16 @@ export class QueryScheduler {
 
 	private cancel(entry: Pending, error: Error) {
 		if (!this.outstanding.has(entry) || entry.cancelled) return
+		if (
+			this.active === entry &&
+			!(error instanceof QueryDeadlineExceeded) &&
+			!this.closed
+		) {
+			if (entry.abandoned) return
+			entry.abandoned = true
+			entry.reject(error)
+			return
+		}
 		entry.cancelled = error
 		if (this.active === entry) {
 			void entry.generation?.stop()
@@ -212,6 +223,7 @@ export class QueryScheduler {
 			entry.generation = generation
 			await generation.ready
 			if (entry.cancelled) throw entry.cancelled
+			if (entry.abandoned) return
 			const value = await generation.request(entry.request)
 			if (entry.cancelled) throw entry.cancelled
 			entry.resolve(value)
