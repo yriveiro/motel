@@ -1,81 +1,70 @@
-import * as BunWorker from "@effect/platform-bun/BunWorker"
-import { Effect, Layer, Scope } from "effect"
-import * as RpcClient from "effect/rpc/RpcClient"
-import type { RpcClientError } from "effect/rpc/RpcClientError"
-import type { WorkerError } from "effect/workers/WorkerError"
-import { QueryRpcs } from "./queryRpc.js"
-import { isTransportFailure, makeClientCache } from "./rpcClientLifetime.js"
-import { TelemetryStoreReadonly } from "./TelemetryStore.js"
-
-type QueryClient = RpcClient.FromGroup<
-	typeof QueryRpcs,
-	RpcClientError | WorkerError
->
-
-const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
-	Layer.provide(
-		BunWorker.layer(
-			() => new Worker(new URL("./telemetryQueryWorker.ts", import.meta.url)),
-		),
-	),
-)
+import { Effect, Layer } from "effect"
+import { config } from "../config.js"
+import {
+	QueryDeadlineExceeded,
+	QueryError,
+	QueryOverloaded,
+	QueryUnavailable,
+} from "./queryRpc.js"
+import { QueryScheduler } from "./queryScheduler.js"
+import {
+	type TelemetryStoreReader,
+	TelemetryStoreReadonly,
+} from "./TelemetryStore.js"
 
 export const TelemetryQueryLive = Layer.effect(
 	TelemetryStoreReadonly,
 	Effect.gen(function* () {
-		const { get: getClient, recycle } = yield* makeClientCache<
-			QueryClient,
-			RpcClientError | WorkerError,
-			never
-		>((clientScope) =>
-			Effect.gen(function* () {
-				const protocolContext = yield* Layer.buildWithScope(
-					WorkerProtocol,
-					clientScope,
-				)
-				return yield* RpcClient.make(QueryRpcs).pipe(
-					Effect.provide(protocolContext),
-					Effect.provideService(Scope.Scope, clientScope),
-				)
-			}),
+		const scheduler = yield* Effect.acquireRelease(
+			Effect.sync(
+				() =>
+					new QueryScheduler({
+						workerUrl: new URL("./telemetryQueryProcess.ts", import.meta.url),
+						capacity: config.otel.queryCapacity,
+						environment: {
+							...process.env,
+							MOTEL_OTEL_DB_PATH: config.otel.databasePath,
+						},
+						deadlineMs: config.otel.queryDeadlineMs,
+					}),
+			),
+			(scheduler) => Effect.promise(() => scheduler.close()),
 		)
-		const run = <A, E>(call: (client: QueryClient) => Effect.Effect<A, E>) =>
-			Effect.flatMap(getClient, (entry) =>
-				call(entry.client).pipe(
-					Effect.tapError((error) =>
-						isTransportFailure(error) ? recycle(entry) : Effect.void,
-					),
-				),
-			).pipe(
-				Effect.mapError((error) =>
-					error instanceof Error ? error : new Error(String(error)),
-				),
-			)
+		const run = <A>(
+			method: keyof TelemetryStoreReader,
+			args: readonly unknown[] = [],
+		) =>
+			Effect.tryPromise({
+				try: (signal) => scheduler.query(method, args, signal) as Promise<A>,
+				catch: (error) =>
+					error instanceof QueryError ||
+					error instanceof QueryOverloaded ||
+					error instanceof QueryDeadlineExceeded ||
+					error instanceof QueryUnavailable
+						? error
+						: new QueryUnavailable({ message: String(error) }),
+			}).pipe(Effect.withSpan(`motel/TelemetryStore.${method}`))
 		return TelemetryStoreReadonly.of({
-			listServices: run((client) => client.listServices()),
+			listServices: run("listServices"),
 			listRecentTraces: (serviceName, options) =>
-				run((client) => client.listRecentTraces({ serviceName, options })),
+				run("listRecentTraces", [serviceName, options]),
 			listTraceSummaries: (serviceName, options) =>
-				run((client) => client.listTraceSummaries({ serviceName, options })),
-			searchTraces: (input) => run((client) => client.searchTraces(input)),
-			searchTraceSummaries: (input) =>
-				run((client) => client.searchTraceSummaries(input)),
-			traceStats: (input) => run((client) => client.traceStats(input)),
-			getTrace: (traceId) => run((client) => client.getTrace(traceId)),
-			getSpan: (spanId) => run((client) => client.getSpan(spanId)),
-			listTraceSpans: (traceId) =>
-				run((client) => client.listTraceSpans(traceId)),
-			searchSpans: (input) => run((client) => client.searchSpans(input)),
-			searchLogs: (input) => run((client) => client.searchLogs(input)),
-			logStats: (input) => run((client) => client.logStats(input)),
-			listFacets: (input) => run((client) => client.listFacets(input)),
-			listRecentLogs: (serviceName) =>
-				run((client) => client.listRecentLogs(serviceName)),
-			listTraceLogs: (traceId) =>
-				run((client) => client.listTraceLogs(traceId)),
-			searchAiCalls: (input) => run((client) => client.searchAiCalls(input)),
-			getAiCall: (spanId) => run((client) => client.getAiCall(spanId)),
-			aiCallStats: (input) => run((client) => client.aiCallStats(input)),
+				run("listTraceSummaries", [serviceName, options]),
+			searchTraces: (input) => run("searchTraces", [input]),
+			searchTraceSummaries: (input) => run("searchTraceSummaries", [input]),
+			traceStats: (input) => run("traceStats", [input]),
+			getTrace: (traceId) => run("getTrace", [traceId]),
+			getSpan: (spanId) => run("getSpan", [spanId]),
+			listTraceSpans: (traceId) => run("listTraceSpans", [traceId]),
+			searchSpans: (input) => run("searchSpans", [input]),
+			searchLogs: (input) => run("searchLogs", [input]),
+			logStats: (input) => run("logStats", [input]),
+			listFacets: (input) => run("listFacets", [input]),
+			listRecentLogs: (serviceName) => run("listRecentLogs", [serviceName]),
+			listTraceLogs: (traceId) => run("listTraceLogs", [traceId]),
+			searchAiCalls: (input) => run("searchAiCalls", [input]),
+			getAiCall: (spanId) => run("getAiCall", [spanId]),
+			aiCallStats: (input) => run("aiCallStats", [input]),
 		})
 	}),
 )

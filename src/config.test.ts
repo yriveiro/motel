@@ -35,6 +35,8 @@ const readConfig = (overrides: Record<string, string>) => {
 				readonly traceLookbackMinutes: number
 				readonly traceFetchLimit: number
 				readonly logFetchLimit: number
+				readonly queryCapacity: number
+				readonly queryDeadlineMs: number
 				readonly retentionHours: number
 				readonly maxDbSizeMb: number
 				readonly maxBodySizeMb: number
@@ -67,6 +69,8 @@ describe("config defaults", () => {
 					traceLookbackMinutes: 1440,
 					traceFetchLimit: 100,
 					logFetchLimit: 80,
+					queryCapacity: 8,
+					queryDeadlineMs: 5000,
 					retentionHours: 168,
 					maxDbSizeMb: 1024,
 					maxBodySizeMb: 128,
