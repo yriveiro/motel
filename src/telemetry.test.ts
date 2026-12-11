@@ -2113,6 +2113,23 @@ describe("motel telemetry store", () => {
 		expect(jsonLog?.attributes).toEqual(protobufLog?.attributes)
 	})
 
+	it("indexes completed trace endings for the age retention pass", () => {
+		const probe = new Database(dbPath, { readonly: true })
+		try {
+			expect(
+				probe
+					.query(
+						`SELECT sql FROM sqlite_master WHERE name = 'idx_trace_summaries_completed_ended_at'`,
+					)
+					.get(),
+			).toEqual({
+				sql: "CREATE INDEX idx_trace_summaries_completed_ended_at ON trace_summaries(ended_at_ms) WHERE active_span_count = 0",
+			})
+		} finally {
+			probe.close()
+		}
+	})
+
 	it("drops the duplicate attribute indexes and serves AI calls through the AI span index", async () => {
 		const indexes = (path: string) => {
 			const probe = new Database(path, { readonly: true })

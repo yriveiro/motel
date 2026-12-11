@@ -1027,6 +1027,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_started_at ON trace_summaries(started_at_ms DESC, trace_id DESC)",
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_service_started_at ON trace_summaries(service_name, started_at_ms DESC, trace_id DESC)",
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_duration ON trace_summaries(duration_ms DESC)",
+				// The age pass selects completed traces by `ended_at_ms`. The
+				// partial index keeps that scan off the full summary table.
+				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_completed_ended_at ON trace_summaries(ended_at_ms) WHERE active_span_count = 0",
 				`CREATE TABLE IF NOT EXISTS span_attributes (
 					trace_id TEXT NOT NULL,
 					span_id TEXT NOT NULL,
