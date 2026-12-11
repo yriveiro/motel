@@ -1596,7 +1596,16 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// catch up adaptively (see VACUUM_PAGES_BUSY/PANIC) without
 			// changing the cost of the heavier delete sweep.
 			yield* Effect.forkScoped(
-				Effect.repeat(reclaimSpace(), Schedule.fixed("10 seconds")),
+				Effect.repeat(
+					reclaimSpace().pipe(
+						Effect.catchCause((cause) =>
+							Effect.logWarning(
+								`motel: reclaim pass failed: ${Cause.pretty(cause)}`,
+							),
+						),
+					),
+					Schedule.fixed("10 seconds"),
+				),
 			)
 
 			// Periodically refresh query planner stats. `PRAGMA optimize` is a

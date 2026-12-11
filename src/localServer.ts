@@ -47,6 +47,7 @@ import {
 } from "./registry.js"
 import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
 import { getIngestReadiness } from "./services/ingestReadiness.js"
+import { IngestError } from "./services/ingestRpc.js"
 import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
 import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
 import { lifecycleLabel } from "./ui/format.js"
@@ -212,6 +213,31 @@ pre { white-space:pre-wrap; margin:0; color:#ede7da; }
 </html>`
 }
 
+// Fail-fast guard on the ingest worker round-trip. The worker queue is
+// FIFO: when the worker falls behind (SQLite degradation, runaway DB
+// growth), every OTLP POST otherwise waits in line while the exporter
+// gives up, abandons its socket and opens another on the next flush.
+// Shedding the batch with a 500 completes the request cycle and keeps
+// the socket count flat. The timeout interrupts the queued RPC too.
+const INGEST_SHED_TIMEOUT = Duration.seconds(30)
+const shedIngestLoad = (method: string) =>
+	Effect.fail(
+		new IngestError({
+			message: `${method} timed out after ${Duration.toSeconds(INGEST_SHED_TIMEOUT)}s: ingest worker is backlogged; batch dropped`,
+		}),
+	)
+
+export const withIngestShedTimeout = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
+	method: string,
+) =>
+	effect.pipe(
+		Effect.timeoutOrElse({
+			duration: INGEST_SHED_TIMEOUT,
+			orElse: () => shedIngestLoad(method),
+		}),
+	)
+
 const TelemetryGroupLive = HttpApiBuilder.group(
 	MotelHttpApi,
 	"telemetry",
@@ -252,8 +278,11 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							)
 						}
 						const ingested = yield* Effect.match(
-							Effect.flatMap(AsyncIngest, (ingest) =>
-								ingest.ingestTraces({ payload: decoded.payload }),
+							withIngestShedTimeout(
+								Effect.flatMap(AsyncIngest, (ingest) =>
+									ingest.ingestTraces({ payload: decoded.payload }),
+								),
+								"ingestTraces",
 							),
 							{
 								onFailure: (error) => ({
@@ -309,8 +338,11 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							)
 						}
 						const ingested = yield* Effect.match(
-							Effect.flatMap(AsyncIngest, (ingest) =>
-								ingest.ingestLogs({ payload: decoded.payload }),
+							withIngestShedTimeout(
+								Effect.flatMap(AsyncIngest, (ingest) =>
+									ingest.ingestLogs({ payload: decoded.payload }),
+								),
+								"ingestLogs",
 							),
 							{
 								onFailure: (error) => ({
