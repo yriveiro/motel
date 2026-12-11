@@ -1,3 +1,4 @@
+import { dlopen, FFIType, ptr } from "bun:ffi"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
@@ -39,8 +40,50 @@ export const isAlive = (pid: number): boolean => {
 	}
 }
 
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+const openKernel32 = () =>
+	dlopen("kernel32.dll", {
+		OpenProcess: {
+			args: [FFIType.u32, FFIType.i32, FFIType.u32],
+			returns: FFIType.ptr,
+		},
+		GetProcessTimes: {
+			args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+			returns: FFIType.i32,
+		},
+		CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+	}).symbols
+
+let kernel32: ReturnType<typeof openKernel32> | undefined
+
+const windowsProcessStartTime = (pid: number): string | null => {
+	try {
+		kernel32 ??= openKernel32()
+	} catch {
+		return null
+	}
+	const handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+	if (!handle) return null
+	try {
+		const creation = new BigUint64Array(1)
+		const ignored = new BigUint64Array(1)
+		const ok = kernel32.GetProcessTimes(
+			handle,
+			ptr(creation),
+			ptr(ignored),
+			ptr(ignored),
+			ptr(ignored),
+		)
+		return ok !== 0 ? creation[0].toString() : null
+	} finally {
+		kernel32.CloseHandle(handle)
+	}
+}
+
 export const processIdentity = (pid: number): string | null => {
 	try {
+		if (process.platform === "win32") return windowsProcessStartTime(pid)
 		const result = Bun.spawnSync({
 			cmd: ["ps", "-p", String(pid), "-o", "lstart="],
 			env: { ...process.env, LC_ALL: "C" },
