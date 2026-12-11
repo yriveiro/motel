@@ -13,7 +13,7 @@ export type CachedClient<A> = {
 }
 
 export const makeClientCache = <A, E, R>(
-	build: (clientScope: Scope.Scope) => Effect.Effect<A, E, R>,
+	build: (clientScope: Scope.Closeable) => Effect.Effect<A, E, R>,
 ): Effect.Effect<
 	{
 		readonly get: Effect.Effect<CachedClient<A>, E, R>

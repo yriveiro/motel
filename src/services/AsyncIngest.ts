@@ -14,18 +14,16 @@
  * The worker is spawned as a scope'd resource inside the layer. The
  * protocol pool is sized at 1 because SQLite only supports a single
  * writer at a time anyway — running N concurrent workers would just
- * queue them on SQLite's lock. When the outer scope closes (server
- * shutdown), `BunWorker.layer`'s finalizer sends a close message and
- * terminates the worker if it doesn't exit gracefully in 5s.
+ * queue them on SQLite's lock.
  */
 
-import * as BunWorker from "@effect/platform-bun/BunWorker"
 import { Context, Effect, Layer, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { setIngestReadiness } from "./ingestReadiness.js"
 import { IngestRpcs } from "./ingestRpc.ts"
+import { buildIngestWorkerProtocol } from "./ingestWorker.js"
 import {
 	type CachedClient,
 	isTransportFailure,
@@ -46,16 +44,6 @@ export class AsyncIngest extends Context.Service<AsyncIngest, IngestClient>()(
 	"@motel/AsyncIngest",
 ) {}
 
-// Protocol: RpcClient.layerProtocolWorker manages a worker pool and
-// sends structured-clone messages.
-const WorkerProtocol = RpcClient.layerProtocolWorker({ size: 1 }).pipe(
-	Layer.provide(
-		BunWorker.layer(
-			() => new Worker(new URL("./telemetryWorker.ts", import.meta.url)),
-		),
-	),
-)
-
 export const AsyncIngestLive = Layer.effect(
 	AsyncIngest,
 	Effect.gen(function* () {
@@ -66,10 +54,7 @@ export const AsyncIngestLive = Layer.effect(
 			never
 		>((clientScope) =>
 			Effect.gen(function* () {
-				const protocolContext = yield* Layer.buildWithScope(
-					WorkerProtocol,
-					clientScope,
-				)
+				const protocolContext = yield* buildIngestWorkerProtocol(clientScope)
 				return yield* RpcClient.make(IngestRpcs).pipe(
 					Effect.provide(protocolContext),
 					Effect.provideService(Scope.Scope, clientScope),
