@@ -481,6 +481,8 @@ describe("retention environment list", () => {
 	const configFields = {
 		MOTEL_OTEL_RETENTION_HOURS: "retentionHours",
 		MOTEL_OTEL_MAX_DB_SIZE_MB: "maxDbSizeMb",
+		MOTEL_OTEL_MAX_SPANS: "maxSpans",
+		MOTEL_OTEL_RETENTION_PASS_BUDGET_MS: "retentionPassBudgetMs",
 		MOTEL_OTEL_RETENTION_TRACE_BATCH: "retentionTraceBatch",
 		MOTEL_OTEL_RETENTION_LOG_BATCH: "retentionLogBatch",
 		MOTEL_OTEL_RETENTION_INTERVAL_SECONDS: "retentionIntervalSeconds",
