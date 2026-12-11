@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 
+import "./registryEnvBootstrap.js"
+
 import { Effect } from "effect"
 import { applyManagedDaemonEnv } from "./daemon.js"
 import {

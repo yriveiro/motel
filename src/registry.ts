@@ -129,3 +129,49 @@ export const removeRegistryEntry = (
 		// was never written.
 	}
 }
+
+const withTrailingSep = (value: string) =>
+	value.endsWith(path.sep) ? value : `${value}${path.sep}`
+
+const isWithinWorkdir = (targetWorkdir: string, workdir: string) => {
+	const target = withTrailingSep(targetWorkdir)
+	const daemon = withTrailingSep(workdir)
+	return target === daemon || target.startsWith(daemon)
+}
+
+export const pickDeepestEntryForWorkdir = (
+	entries: readonly RegistryEntry[],
+	targetWorkdir: string,
+): RegistryEntry | null =>
+	entries
+		.filter((entry) => isWithinWorkdir(targetWorkdir, entry.workdir))
+		.sort((a, b) => b.workdir.length - a.workdir.length)[0] ?? null
+
+export const pickDeepestRegistryEntryForWorkdir = (
+	targetWorkdir: string,
+	runtimeDir = motelStateDir(),
+): RegistryEntry | null =>
+	pickDeepestEntryForWorkdir(listAliveEntries(runtimeDir), targetWorkdir)
+
+export const adoptRunningDaemonEnv = (
+	environment: NodeJS.ProcessEnv = process.env,
+	workdir = process.cwd(),
+): void => {
+	if (environment.MOTEL_OTEL_BASE_URL?.trim()) return
+	if (environment.MOTEL_OTEL_QUERY_URL?.trim()) return
+	if (environment.MOTEL_OTEL_PORT?.trim()) return
+	const entry = pickDeepestRegistryEntryForWorkdir(
+		workdir,
+		motelStateDir(environment),
+	)
+	if (!entry) return
+	try {
+		const parsed = new URL(entry.url)
+		if (!parsed.port) return
+		environment.MOTEL_OTEL_BASE_URL = entry.url
+		if (!environment.MOTEL_OTEL_HOST?.trim()) {
+			environment.MOTEL_OTEL_HOST = parsed.hostname
+		}
+		environment.MOTEL_OTEL_PORT = parsed.port
+	} catch {}
+}

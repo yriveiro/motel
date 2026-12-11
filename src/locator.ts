@@ -3,6 +3,7 @@ import { HealthPayload } from "./processPayloads.js"
 import {
 	listAliveEntries,
 	MOTEL_SERVICE_ID,
+	pickDeepestEntryForWorkdir,
 	type RegistryEntry,
 } from "./registry.js"
 
@@ -50,17 +51,6 @@ const handshake = (url: string): Effect.Effect<HealthPayload, LocatorError> =>
 			),
 	})
 
-const pickByCwd = (entries: readonly RegistryEntry[], cwd: string) => {
-	const withSep = cwd.endsWith("/") ? cwd : cwd + "/"
-	const matching = entries
-		.filter((e) => {
-			const workdir = e.workdir.endsWith("/") ? e.workdir : e.workdir + "/"
-			return withSep === workdir || withSep.startsWith(workdir)
-		})
-		.sort((a, b) => b.workdir.length - a.workdir.length)
-	return matching[0] ?? null
-}
-
 const discover = Effect.fn("Locator.discover")(function* () {
 	const envUrl = process.env.MOTEL_URL?.trim()
 	if (envUrl) {
@@ -87,7 +77,7 @@ const discover = Effect.fn("Locator.discover")(function* () {
 	}
 
 	const cwd = process.cwd()
-	const byCwd = pickByCwd(all, cwd)
+	const byCwd = pickDeepestEntryForWorkdir(all, cwd)
 	const chosen = byCwd ?? (all.length === 1 ? all[0]! : null)
 
 	if (!chosen) {
