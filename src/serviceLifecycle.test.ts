@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import type { DaemonStatus } from "./daemon.js"
-import type { LaunchAgentStatus } from "./launchAgent.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
 import {
 	createMotelLifecycle,
 	usesLaunchAgentRuntime,
 } from "./serviceLifecycle.js"
+import type { ServiceStatus } from "./serviceManager.js"
 
 const daemonStatus = (overrides: Partial<DaemonStatus> = {}): DaemonStatus => ({
 	running: true,
@@ -28,19 +28,19 @@ const daemonStatus = (overrides: Partial<DaemonStatus> = {}): DaemonStatus => ({
 })
 
 const serviceStatus = (
-	overrides: Partial<LaunchAgentStatus> = {},
-): LaunchAgentStatus => ({
+	overrides: Partial<ServiceStatus> = {},
+): ServiceStatus => ({
 	label: "dev.motel.local-server",
-	plistPath:
+	definitionPath:
 		"/Users/motel-test/Library/LaunchAgents/dev.motel.local-server.plist",
 	logPath: "/tmp/state/motel/launchd.log",
 	configuration: "equivalent",
 	configurationDetails: [],
-	manager: "loaded",
-	jobPid: 2000,
+	state: "loaded",
+	pid: 2000,
 	lastExitStatus: 0,
 	running: true,
-	health: daemonStatus(),
+	daemon: daemonStatus(),
 	registryIdentity: "verified",
 	missingExecutables: [],
 	version: { cli: "0.2.8", server: "0.2.8", drift: false },
@@ -48,7 +48,7 @@ const serviceStatus = (
 })
 
 const fakeService = (
-	status: LaunchAgentStatus,
+	status: ServiceStatus,
 	calls: string[],
 	available = true,
 ) => ({
@@ -155,7 +155,7 @@ describe("createMotelLifecycle", () => {
 		const lifecycle = createMotelLifecycle({
 			...identity,
 			service: fakeService(
-				serviceStatus({ configuration: "missing", manager: "not-loaded" }),
+				serviceStatus({ configuration: "missing", state: "not-loaded" }),
 				calls,
 			),
 			daemon: fakeDaemon(daemon, calls),
@@ -172,7 +172,7 @@ describe("createMotelLifecycle", () => {
 		const lifecycle = createMotelLifecycle({
 			...identity,
 			service: fakeService(
-				serviceStatus({ configuration: "missing", manager: "loaded" }),
+				serviceStatus({ configuration: "missing", state: "loaded" }),
 				calls,
 			),
 			daemon: fakeDaemon(daemonStatus(), calls),
@@ -235,7 +235,7 @@ describe("createMotelLifecycle", () => {
 		const calls: string[] = []
 		const lifecycle = createMotelLifecycle({
 			...identity,
-			service: fakeService(serviceStatus({ manager: "not-loaded" }), calls),
+			service: fakeService(serviceStatus({ state: "not-loaded" }), calls),
 			daemon: fakeDaemon(daemonStatus(), calls),
 		})
 
@@ -248,7 +248,7 @@ describe("createMotelLifecycle", () => {
 		const calls: string[] = []
 		const lifecycle = createMotelLifecycle({
 			...identity,
-			service: fakeService(serviceStatus({ manager: "unknown" }), calls),
+			service: fakeService(serviceStatus({ state: "unknown" }), calls),
 			daemon: fakeDaemon(daemonStatus(), calls),
 		})
 
@@ -299,7 +299,7 @@ describe("createMotelLifecycle", () => {
 		const lifecycle = createMotelLifecycle({
 			...identity,
 			service: fakeService(
-				serviceStatus({ configuration: "missing", manager: "not-loaded" }),
+				serviceStatus({ configuration: "missing", state: "not-loaded" }),
 				calls,
 			),
 			daemon: fakeDaemon(daemonStatus(), calls),
@@ -314,7 +314,7 @@ describe("createMotelLifecycle", () => {
 		const calls: string[] = []
 		const lifecycle = createMotelLifecycle({
 			...identity,
-			service: fakeService(serviceStatus({ manager: "not-loaded" }), calls),
+			service: fakeService(serviceStatus({ state: "not-loaded" }), calls),
 			daemon: fakeDaemon(daemonStatus(), calls),
 		})
 
@@ -341,7 +341,7 @@ describe("createMotelLifecycle", () => {
 		const lifecycle = createMotelLifecycle({
 			...identity,
 			service: fakeService(
-				serviceStatus({ configuration: "missing", manager: "loaded" }),
+				serviceStatus({ configuration: "missing", state: "loaded" }),
 				calls,
 			),
 			daemon: fakeDaemon(daemonStatus(), calls),
@@ -381,7 +381,7 @@ describe("createMotelLifecycle", () => {
 				serviceStatus({
 					configuration: "malformed",
 					configurationDetails: ["invalid plist"],
-					manager: "not-loaded",
+					state: "not-loaded",
 				}),
 				calls,
 			),
@@ -442,7 +442,7 @@ describe("createMotelLifecycle", () => {
 
 	test("projects unknown state through status without failing", async () => {
 		const calls: string[] = []
-		const service = serviceStatus({ manager: "unknown" })
+		const service = serviceStatus({ state: "unknown" })
 		const lifecycle = createMotelLifecycle({
 			...identity,
 			service: fakeService(service, calls),

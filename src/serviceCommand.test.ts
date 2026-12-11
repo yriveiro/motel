@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import type { DaemonStatus } from "./daemon.js"
-import type { LaunchAgentManager, LaunchAgentStatus } from "./launchAgent.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
 import { runServiceCommand } from "./serviceCommand.js"
+import type { ServiceManager, ServiceStatus } from "./serviceManager.js"
 
 const daemonStatus = (): DaemonStatus => ({
 	running: true,
@@ -23,18 +23,18 @@ const daemonStatus = (): DaemonStatus => ({
 	ingest: "ready",
 })
 
-const serviceStatus = (): LaunchAgentStatus => ({
+const serviceStatus = (): ServiceStatus => ({
 	label: "dev.motel.local-server",
-	plistPath:
+	definitionPath:
 		"/Users/motel-test/Library/LaunchAgents/dev.motel.local-server.plist",
 	logPath: "/tmp/state/motel/launchd.log",
 	configuration: "equivalent",
 	configurationDetails: [],
-	manager: "loaded",
-	jobPid: 2000,
+	state: "loaded",
+	pid: 2000,
 	lastExitStatus: 0,
 	running: true,
-	health: daemonStatus(),
+	daemon: daemonStatus(),
 	registryIdentity: "verified",
 	missingExecutables: [],
 	version: { cli: "0.2.8", server: "0.2.8", drift: false },
@@ -42,7 +42,7 @@ const serviceStatus = (): LaunchAgentStatus => ({
 
 const fakeService = (
 	calls: string[],
-): LaunchAgentManager & { readonly calls: string[] } => {
+): ServiceManager & { readonly calls: string[] } => {
 	const status = serviceStatus()
 	return {
 		calls,

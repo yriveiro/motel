@@ -4,17 +4,17 @@ import {
 	type DaemonManager,
 	type DaemonStatus,
 } from "./daemon.js"
-import {
-	createLaunchAgentManager,
-	type LaunchAgentManager,
-	type LaunchAgentStatus,
-} from "./launchAgent.js"
 import type { MOTEL_SERVICE_ID } from "./registry.js"
 import {
 	createMotelLifecycle,
 	type MotelLifecycle,
 	usesLaunchAgentRuntime,
 } from "./serviceLifecycle.js"
+import {
+	createServiceManager,
+	type ServiceManager,
+	type ServiceStatus,
+} from "./serviceManager.js"
 
 export type ConflictingDaemonStatus = DaemonStatus & {
 	readonly service: typeof MOTEL_SERVICE_ID
@@ -44,14 +44,14 @@ const parsePort = (url: string) => {
 }
 
 type StopConflictingOptions = {
-	readonly service?: Pick<LaunchAgentManager, "available" | "status" | "stop">
+	readonly service?: Pick<ServiceManager, "available" | "status" | "stop">
 	readonly createManager?: typeof createDaemonManager
 	readonly runtime?: () => boolean
 }
 
 const inspectService = async (
-	service: Pick<LaunchAgentManager, "status">,
-): Promise<LaunchAgentStatus> => {
+	service: Pick<ServiceManager, "status">,
+): Promise<ServiceStatus> => {
 	try {
 		return await Effect.runPromise(service.status)
 	} catch (error) {
@@ -62,24 +62,24 @@ const inspectService = async (
 }
 
 const serviceOwnership = (
-	serviceStatus: LaunchAgentStatus,
+	serviceStatus: ServiceStatus,
 	status: ConflictingDaemonStatus,
 	runtime: () => boolean,
 ): "service" | "detached" => {
-	if (serviceStatus.manager === "unknown") {
+	if (serviceStatus.state === "unknown") {
 		throw new Error(
 			"Refusing detached recovery until Motel LaunchAgent ownership can be inspected reliably.",
 		)
 	}
 	if (
 		serviceStatus.configuration === "missing" &&
-		serviceStatus.manager === "loaded"
+		serviceStatus.state === "loaded"
 	) {
 		throw new Error(
 			"Motel has a loaded LaunchAgent job that does not match the expected service definition. Run `motel service uninstall` or repair it with `motel service install --replace`.",
 		)
 	}
-	if (serviceStatus.jobPid === null) {
+	if (serviceStatus.pid === null) {
 		if (serviceStatus.configuration !== "missing") {
 			throw new Error(
 				"Refusing detached recovery while a Motel LaunchAgent definition is present.",
@@ -87,7 +87,7 @@ const serviceOwnership = (
 		}
 		return "detached"
 	}
-	if (serviceStatus.jobPid !== status.pid) {
+	if (serviceStatus.pid !== status.pid) {
 		throw new Error(
 			"Refusing detached recovery while the Motel LaunchAgent is loaded for a different process.",
 		)
@@ -104,7 +104,7 @@ export const stopConflictingDaemon = async (
 	status: ConflictingDaemonStatus,
 	options: StopConflictingOptions = {},
 ): Promise<void> => {
-	const service = options.service ?? createLaunchAgentManager()
+	const service = options.service ?? createServiceManager()
 	if (service.available) {
 		const serviceStatus = await inspectService(service)
 		if (

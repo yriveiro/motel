@@ -8,15 +8,15 @@ import {
 	type DaemonStatus,
 	resolveDaemonIdentity,
 } from "./daemon.js"
+import { buildLaunchAgentSpec } from "./launchAgent.js"
 import {
-	buildLaunchAgentSpec,
-	createLaunchAgentManager,
-	LaunchAgentError,
-	type LaunchAgentManager,
-	type LaunchAgentStatus,
-} from "./launchAgent.js"
+	createServiceManager,
+	ServiceError,
+	type ServiceManager,
+	type ServiceStatus,
+} from "./serviceManager.js"
 
-export type MotelLifecycleError = DaemonError | LaunchAgentError
+export type MotelLifecycleError = DaemonError | ServiceError
 
 export type MotelLifecycle = {
 	readonly start: Effect.Effect<DaemonStatus, MotelLifecycleError>
@@ -27,7 +27,7 @@ export type MotelLifecycle = {
 
 export type ServiceLifecycleOptions = DaemonIdentityOptions & {
 	readonly service?: Pick<
-		LaunchAgentManager,
+		ServiceManager,
 		"available" | "status" | "start" | "stop" | "restart"
 	>
 	readonly daemon?: Pick<DaemonManager, "getStatus" | "ensure" | "stop">
@@ -71,47 +71,47 @@ export const usesLaunchAgentRuntime = (
 	)
 }
 
-const projectStatus = (status: LaunchAgentStatus): DaemonStatus => ({
-	...status.health,
+const projectStatus = (status: ServiceStatus): DaemonStatus => ({
+	...status.daemon,
 	logPath: status.logPath,
 })
 
 const unknownState = () =>
-	new LaunchAgentError(
+	new ServiceError(
 		"unknown-state",
 		"Unable to determine Motel LaunchAgent state from launchctl. Refusing to mutate the service until `motel service status` can inspect it reliably.",
 	)
 
 const orphanState = () =>
-	new LaunchAgentError(
+	new ServiceError(
 		"conflict",
 		"Motel has a loaded LaunchAgent job that does not match the expected service definition. Run `motel service uninstall` or repair it with `motel service install --replace`.",
 	)
 
-const installReplace = (status: LaunchAgentStatus) =>
-	new LaunchAgentError(
-		"plist-invalid",
+const installReplace = (status: ServiceStatus) =>
+	new ServiceError(
+		"invalid-definition",
 		status.configuration === "divergent"
 			? `Existing service plist diverges in ${status.configurationDetails.join(", ")}. Re-run \`motel service install --replace\` to replace it.`
 			: `Existing service plist is malformed: ${status.configurationDetails.join(", ")}. Re-run \`motel service install --replace\` to replace it.`,
 	)
 
-const assertMutable = (status: LaunchAgentStatus) =>
-	status.manager === "unknown" ? Effect.fail(unknownState()) : Effect.void
+const assertMutable = (status: ServiceStatus) =>
+	status.state === "unknown" ? Effect.fail(unknownState()) : Effect.void
 
-const failIfInvalid = (status: LaunchAgentStatus) =>
+const failIfInvalid = (status: ServiceStatus) =>
 	status.configuration === "divergent" || status.configuration === "malformed"
 		? Effect.fail(installReplace(status))
 		: Effect.void
 
-const failIfOrphan = (status: LaunchAgentStatus) =>
-	status.configuration === "missing" && status.manager === "loaded"
+const failIfOrphan = (status: ServiceStatus) =>
+	status.configuration === "missing" && status.state === "loaded"
 		? Effect.fail(orphanState())
 		: Effect.void
 
 const withMutableService = <A>(
-	status: LaunchAgentStatus,
-	run: (status: LaunchAgentStatus) => Effect.Effect<A, MotelLifecycleError>,
+	status: ServiceStatus,
+	run: (status: ServiceStatus) => Effect.Effect<A, MotelLifecycleError>,
 ): Effect.Effect<A, MotelLifecycleError> =>
 	Effect.flatMap(assertMutable(status), () =>
 		Effect.flatMap(failIfInvalid(status), () =>
@@ -133,11 +133,8 @@ export const createMotelLifecycle = (
 		})
 	const service =
 		options.service ??
-		createLaunchAgentManager({
-			spec: buildLaunchAgentSpec({
-				home: options.environment?.HOME?.trim(),
-				environment: options.environment,
-			}),
+		createServiceManager(process.platform, {
+			environment: options.environment,
 		})
 	const serviceEnabled = service.available && usesLaunchAgentRuntime(options)
 	const ensureDaemon: Effect.Effect<DaemonStatus, MotelLifecycleError> =
@@ -163,7 +160,7 @@ export const createMotelLifecycle = (
 	)
 	const stop = Effect.flatMap(service.status, (status) =>
 		withMutableService(status, (current) =>
-			current.configuration === "equivalent" && current.manager === "loaded"
+			current.configuration === "equivalent" && current.state === "loaded"
 				? Effect.map(service.stop, projectStatus)
 				: stopDaemon,
 		),
@@ -172,7 +169,7 @@ export const createMotelLifecycle = (
 		withMutableService(status, (current) =>
 			current.configuration === "equivalent"
 				? Effect.map(
-						current.manager === "loaded" ? service.restart : service.start,
+						current.state === "loaded" ? service.restart : service.start,
 						projectStatus,
 					)
 				: Effect.andThen(stopDaemon, ensureDaemon),
