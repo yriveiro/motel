@@ -19,6 +19,7 @@ import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
 import { Effect, Layer } from "effect"
 import * as RpcServer from "effect/rpc/RpcServer"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
+import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.js"
 import { IngestError, IngestRpcs } from "./ingestRpc.ts"
 import { logInvalidRequest } from "./rpcDiagnostics.ts"
 import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
@@ -37,18 +38,41 @@ const toIngestError = (cause: unknown) =>
 			: {}),
 	})
 
+const channelName = process.env.MOTEL_INGEST_DIAGNOSTICS_CHANNEL
+const channel = channelName ? new BroadcastChannel(channelName) : undefined
+const publish = (event: WriterEvent) => channel?.postMessage(event)
+
 const IngestHandlers = IngestRpcs.toLayer(
 	Effect.gen(function* () {
 		const store = yield* TelemetryStore
+		publish({ _tag: "ready" })
 		return {
 			ingestTraces: ({ payload }) =>
-				store
-					.ingestTraces(payload as OtlpTraceExportRequest)
-					.pipe(Effect.mapError(toIngestError)),
+				store.ingestTraces(payload as OtlpTraceExportRequest).pipe(
+					Effect.tap((result) =>
+						Effect.sync(() =>
+							publish({
+								_tag: "commit",
+								records: result.insertedSpans,
+								at: Date.now(),
+							}),
+						),
+					),
+					Effect.mapError(toIngestError),
+				),
 			ingestLogs: ({ payload }) =>
-				store
-					.ingestLogs(payload as OtlpLogExportRequest)
-					.pipe(Effect.mapError(toIngestError)),
+				store.ingestLogs(payload as OtlpLogExportRequest).pipe(
+					Effect.tap((result) =>
+						Effect.sync(() =>
+							publish({
+								_tag: "commit",
+								records: result.insertedLogs,
+								at: Date.now(),
+							}),
+						),
+					),
+					Effect.mapError(toIngestError),
+				),
 			ping: () => store.checkWritable.pipe(Effect.mapError(toIngestError)),
 		}
 	}),
@@ -66,4 +90,8 @@ const WorkerLive = RpcServer.layer(IngestRpcs, {
 // BunRuntime.runMain installs signal handlers so the scope closes
 // cleanly on termination; the BunHttpServer layer pattern from the
 // main server carries over here.
-Layer.launch(WorkerLive).pipe(BunRuntime.runMain)
+Layer.launch(WorkerLive).pipe(
+	Effect.provideService(WriterDiagnostics, publish),
+	Effect.ensuring(Effect.sync(() => channel?.close())),
+	BunRuntime.runMain,
+)

@@ -32,12 +32,18 @@ export class IngestError extends Schema.TaggedError<IngestError>()(
 
 export const IngestRpcs = RpcGroup.make(
 	Rpc.make("ingestTraces", {
-		payload: { payload: StructuredCloneable },
+		payload: {
+			payload: StructuredCloneable,
+			bytes: Schema.optionalKey(Schema.Number),
+		},
 		success: Schema.Struct({ insertedSpans: Schema.Number }),
 		error: IngestError,
 	}),
 	Rpc.make("ingestLogs", {
-		payload: { payload: StructuredCloneable },
+		payload: {
+			payload: StructuredCloneable,
+			bytes: Schema.optionalKey(Schema.Number),
+		},
 		success: Schema.Struct({ insertedLogs: Schema.Number }),
 		error: IngestError,
 	}),
