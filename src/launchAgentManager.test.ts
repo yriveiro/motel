@@ -54,6 +54,11 @@ const makeHarness = (
 		readonly plist?: Record<string, unknown> | null
 		readonly expectedPlist?: Record<string, unknown>
 		readonly launchctl?: "loaded" | "not-loaded" | "unknown"
+		readonly launchctlPrint?: {
+			readonly exitCode: number
+			readonly stdout?: string
+			readonly stderr?: string
+		}
 		readonly health?: Partial<DaemonStatus>
 		readonly lintFails?: boolean
 		readonly programExists?: boolean
@@ -134,6 +139,13 @@ const makeHarness = (
 				return { exitCode: 0, stdout: JSON.stringify(plist), stderr: "" }
 			}
 			if (command === "launchctl" && args[0] === "print") {
+				if (options.launchctlPrint) {
+					return {
+						exitCode: options.launchctlPrint.exitCode,
+						stdout: options.launchctlPrint.stdout ?? "",
+						stderr: options.launchctlPrint.stderr ?? "",
+					}
+				}
 				if (launchctl === "unknown") {
 					return { exitCode: 1, stdout: "", stderr: "unexpected state" }
 				}
@@ -475,6 +487,62 @@ describe("LaunchAgent manager", () => {
 		await expect(Effect.runPromise(harness.manager.stop)).rejects.toThrow(
 			/unknown/,
 		)
+		await expect(Effect.runPromise(harness.manager.restart)).rejects.toThrow(
+			/unknown/,
+		)
+		await expect(Effect.runPromise(harness.manager.uninstall)).rejects.toThrow(
+			/unknown/,
+		)
+		expect(harness.installed).toBe(true)
+		expect(
+			harness.commands.some((command) =>
+				/launchctl (bootstrap|bootout|kickstart)|daemon stop/.test(command),
+			),
+		).toBe(false)
+		expect(harness.writes).toBe(0)
+	})
+
+	test("classifies launchctl print exit 113 as not-loaded", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctlPrint: { exitCode: 113, stderr: "unrelated failure" },
+		})
+
+		const status = await Effect.runPromise(harness.manager.status)
+
+		expect(status.manager).toBe("not-loaded")
+		expect(status.jobPid).toBeNull()
+	})
+
+	test("classifies ESRCH and No such process print failures as not-loaded", async () => {
+		for (const stderr of [
+			'Could not find service "dev.motel.local-server": ESRCH',
+			"No such process",
+		]) {
+			const harness = makeHarness({
+				installed: true,
+				plist: plistValue(spec),
+				launchctlPrint: { exitCode: 1, stderr },
+			})
+
+			const status = await Effect.runPromise(harness.manager.status)
+
+			expect(status.manager).toBe("not-loaded")
+		}
+	})
+
+	test("classifies an unrecognized launchctl print failure as unknown", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctlPrint: { exitCode: 1, stderr: "permission denied" },
+		})
+
+		const status = await Effect.runPromise(harness.manager.status)
+
+		expect(status.manager).toBe("unknown")
+		expect(status.jobPid).toBeNull()
 	})
 
 	test("stops and uninstalls a loaded service", async () => {
