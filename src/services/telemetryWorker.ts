@@ -22,7 +22,8 @@ import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
 import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.js"
 import { IngestError, IngestRpcs } from "./ingestRpc.ts"
 import { logInvalidRequest } from "./rpcDiagnostics.ts"
-import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
+import { TelemetryStore } from "./TelemetryStore.ts"
+import { TelemetryStoreWorkerLive } from "./TelemetryStoreBun.ts"
 
 // Wire the two RPC methods to the existing TelemetryStore service.
 // The store's ingest methods already carry their own Effect.fn spans,

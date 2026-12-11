@@ -6,7 +6,7 @@ import { Effect, ManagedRuntime, References } from "effect"
 import { config } from "./config.js"
 import type { OtlpTraceExportRequest } from "./otlp.js"
 
-type StoreModule = Awaited<typeof import("./services/TelemetryStore.ts")>
+type StoreModule = Awaited<typeof import("./services/TelemetryStoreBun.ts")>
 
 const toNanos = (ms: number) => String(BigInt(ms) * 1_000_000n)
 
@@ -29,11 +29,14 @@ describe("readonly store", () => {
 		const dbPath = join(tempDir, "telemetry.sqlite")
 		otel.databasePath = dbPath
 		const mod: StoreModule = await import(
-			`./services/TelemetryStore.ts?reopen=${Date.now()}`
+			`./services/TelemetryStoreBun.ts?reopen=${Date.now()}`
 		)
 		const writerRuntime = () =>
 			ManagedRuntime.make(
-				mod.makeTelemetryStoreLayer({ readonly: false, runRetention: false }),
+				mod.makeBunTelemetryStoreLayer({
+					readonly: false,
+					runRetention: false,
+				}),
 			)
 		const usingWriter = <A, E>(
 			runtime: ReturnType<typeof writerRuntime>,

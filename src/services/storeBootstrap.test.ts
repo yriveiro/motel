@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Exit, Layer } from "effect"
-import { makeTelemetryStoreLayer } from "./TelemetryStore.js"
+import { makeBunTelemetryStoreLayer } from "./TelemetryStoreBun.js"
 
 const directory = mkdtempSync(join(tmpdir(), "motel-bootstrap-"))
 const databasePath = join(directory, "telemetry.sqlite")
@@ -22,7 +22,7 @@ describe("writer bootstrap", () => {
 				Effect.exit(
 					Effect.scoped(
 						Layer.build(
-							makeTelemetryStoreLayer({
+							makeBunTelemetryStoreLayer({
 								readonly: false,
 								runRetention: false,
 								databasePath,
