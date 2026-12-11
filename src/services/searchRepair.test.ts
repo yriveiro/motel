@@ -11,12 +11,12 @@ const databasePath = join(directory, "telemetry.sqlite")
 const service = "search-repair"
 
 describe("search index repair", () => {
-	let TelemetryStore: typeof import("./TelemetryStore.ts")["TelemetryStore"]
-	let makeTelemetryStoreLayer: typeof import("./TelemetryStore.ts")["makeTelemetryStoreLayer"]
+	let TelemetryStore: typeof import("./TelemetryStoreBun.ts")["TelemetryStore"]
+	let makeBunTelemetryStoreLayer: typeof import("./TelemetryStoreBun.ts")["makeBunTelemetryStoreLayer"]
 
 	const runtimeFor = (readonly: boolean) =>
 		ManagedRuntime.make(
-			makeTelemetryStoreLayer({
+			makeBunTelemetryStoreLayer({
 				readonly,
 				runRetention: false,
 				databasePath,
@@ -43,9 +43,9 @@ describe("search index repair", () => {
 	}
 
 	beforeAll(async () => {
-		const module = await import(`./TelemetryStore.ts?repair=${Date.now()}`)
+		const module = await import(`./TelemetryStoreBun.ts?repair=${Date.now()}`)
 		TelemetryStore = module.TelemetryStore
-		makeTelemetryStoreLayer = module.makeTelemetryStoreLayer
+		makeBunTelemetryStoreLayer = module.makeBunTelemetryStoreLayer
 
 		const now = BigInt(Date.now()) * 1_000_000n
 		const writer = runtimeFor(false)

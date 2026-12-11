@@ -1,23 +1,15 @@
-import { statSync } from "node:fs"
-import { dirname } from "node:path"
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
-import { SqliteClient } from "@effect/sql-sqlite-bun"
 import {
 	ByteSize,
 	Cause,
 	Clock,
 	Context,
-	Duration,
 	Effect,
 	Exit,
-	FileSystem,
 	Layer,
 	Schedule,
-	Scope,
 } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Semaphore from "effect/Semaphore"
-import type { SqlClient } from "effect/sql/SqlClient"
+import { SqlClient } from "effect/sql/SqlClient"
 import { config } from "../config.js"
 import type {
 	AiCallDetail,
@@ -758,6 +750,28 @@ export interface TelemetryStoreOptions {
 	readonly maxSpans?: number
 	/** Overrides `MOTEL_OTEL_RETENTION_PASS_BUDGET_MS` for embedded uses and tests. */
 	readonly retentionPassBudgetMs?: number
+	readonly capabilities?: TelemetryStoreCapabilities
+}
+
+export interface TelemetryStoreCapabilities {
+	readonly journalModeWAL: boolean
+	readonly mmapSize: boolean
+	readonly vacuum: "incremental" | "none"
+	readonly walCheckpoint: boolean
+}
+
+export const bunTelemetryStoreCapabilities: TelemetryStoreCapabilities = {
+	journalModeWAL: true,
+	mmapSize: true,
+	vacuum: "incremental",
+	walCheckpoint: true,
+}
+
+export const neutralTelemetryStoreCapabilities: TelemetryStoreCapabilities = {
+	journalModeWAL: false,
+	mmapSize: false,
+	vacuum: "none",
+	walCheckpoint: false,
 }
 
 const parseAiOperation = (
@@ -1263,20 +1277,13 @@ const makeObserveMaintenance =
 			)
 		})
 
-const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+const applyStartupPragmas = (
+	client: SqlClient,
+	capabilities: TelemetryStoreCapabilities,
+	readonly: boolean,
+) =>
 	Effect.gen(function* () {
-		const fileSystem = yield* FileSystem.FileSystem
-		const databasePath = opts.databasePath ?? config.otel.databasePath
-		yield* fileSystem.makeDirectory(dirname(databasePath), {
-			recursive: true,
-		})
-		const sqlClient = yield* SqliteClient.make({
-			filename: databasePath,
-			readonly: opts.readonly,
-			disableWAL: true,
-			busyTimeout: Duration.seconds(15),
-		})
-		if (opts.readonly) {
+		if (readonly) {
 			// Readonly connections skip schema init entirely — the schema
 			// already exists (a writer created it) and any `CREATE TABLE IF
 			// NOT EXISTS` / `PRAGMA journal_mode = WAL` statement would
@@ -1284,28 +1291,70 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// `query_only = 1` logically blocks any DML the app might
 			// accidentally send; still bump cache + mmap since those are
 			// safe and keep queries fast.
-			yield* sqlClient.unsafe("PRAGMA query_only = 1")
-			yield* sqlClient.unsafe("PRAGMA busy_timeout = 15000")
-			yield* sqlClient.unsafe("PRAGMA cache_size = -65536")
-			yield* sqlClient.unsafe("PRAGMA mmap_size = 268435456")
-		} else {
-			yield* sqlClient.unsafe("PRAGMA cache_size = -65536")
-			yield* sqlClient.unsafe("PRAGMA mmap_size = 268435456")
-			// auto_vacuum is a header-level setting: it only takes effect on
-			// an empty DB, or on the next VACUUM after a change. Setting it
-			// here, BEFORE the first CREATE TABLE, is the only path that
-			// makes incremental_vacuum work without a full VACUUM. For
-			// existing DBs that predate this setting keep their current mode;
-			// Motel never performs a surprise full-file VACUUM at startup.
-			yield* sqlClient
+			yield* client.unsafe("PRAGMA query_only = 1")
+			yield* client.unsafe("PRAGMA busy_timeout = 15000")
+			yield* client.unsafe("PRAGMA cache_size = -65536")
+			if (capabilities.mmapSize) {
+				yield* client.unsafe("PRAGMA mmap_size = 268435456")
+			}
+			return
+		}
+		yield* client.unsafe("PRAGMA cache_size = -65536")
+		if (capabilities.mmapSize) {
+			yield* client.unsafe("PRAGMA mmap_size = 268435456")
+		}
+		// auto_vacuum is a header-level setting: it only takes effect on
+		// an empty DB, or on the next VACUUM after a change. Setting it
+		// here, BEFORE the first CREATE TABLE, is the only path that
+		// makes incremental_vacuum work without a full VACUUM. For
+		// existing DBs that predate this setting keep their current mode;
+		// Motel never performs a surprise full-file VACUUM at startup.
+		if (capabilities.vacuum === "incremental") {
+			yield* client
 				.unsafe("PRAGMA auto_vacuum = INCREMENTAL")
 				.pipe(Effect.ignore)
-			const ddl = [
+		}
+	})
+
+const walPragmas = (
+	capabilities: TelemetryStoreCapabilities,
+): ReadonlyArray<string> =>
+	capabilities.journalModeWAL
+		? [
 				"PRAGMA journal_mode = WAL",
 				"PRAGMA synchronous = NORMAL",
 				"PRAGMA temp_store = MEMORY",
 				"PRAGMA wal_autocheckpoint = 4000",
 				"PRAGMA journal_size_limit = 134217728",
+			]
+		: []
+
+const maybeIncrementalVacuum = (
+	client: SqlClient,
+	capabilities: TelemetryStoreCapabilities,
+	pages: number,
+) =>
+	capabilities.vacuum === "incremental"
+		? client.unsafe(`PRAGMA incremental_vacuum(${pages})`).pipe(Effect.ignore)
+		: Effect.void
+
+const maybeWalCheckpoint = (
+	client: SqlClient,
+	capabilities: TelemetryStoreCapabilities,
+	mode: string,
+) =>
+	capabilities.walCheckpoint
+		? client.unsafe(`PRAGMA wal_checkpoint(${mode})`).pipe(Effect.ignore)
+		: Effect.void
+
+const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
+	Effect.gen(function* () {
+		const capabilities = opts.capabilities ?? neutralTelemetryStoreCapabilities
+		const sqlClient = yield* SqlClient
+		yield* applyStartupPragmas(sqlClient, capabilities, opts.readonly)
+		if (!opts.readonly) {
+			const ddl = [
+				...walPragmas(capabilities),
 				`CREATE TABLE IF NOT EXISTS spans (
 					trace_id TEXT NOT NULL,
 					span_id TEXT NOT NULL,
@@ -1677,9 +1726,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							? VACUUM_PAGES_BUSY
 							: VACUUM_PAGES_NORMAL
 
-				yield* execute(`PRAGMA incremental_vacuum(${pages})`).pipe(
-					Effect.ignore,
-				)
+				yield* maybeIncrementalVacuum(sqlClient, capabilities, pages)
 
 				// In WAL mode incremental_vacuum only moves pages — the file
 				// shrinks on the next checkpoint. PASSIVE silently skips when
@@ -1687,8 +1734,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				// flagged: checkpoint starvation). Use RESTART normally and
 				// TRUNCATE in panic mode to physically shrink the WAL when it
 				// has grown.
-				const mode = ratio >= FREELIST_HIGH_RATIO ? "TRUNCATE" : "RESTART"
-				yield* execute(`PRAGMA wal_checkpoint(${mode})`).pipe(Effect.ignore)
+				yield* maybeWalCheckpoint(
+					sqlClient,
+					capabilities,
+					ratio >= FREELIST_HIGH_RATIO ? "TRUNCATE" : "RESTART",
+				)
 			},
 		)
 
@@ -1909,7 +1959,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				// vacuum. PASSIVE never waits on a reader: a held read snapshot
 				// would turn RESTART into a writer stall, and the maintenance
 				// loop retries the remaining work on its next tick.
-				yield* execute(`PRAGMA wal_checkpoint(PASSIVE)`).pipe(Effect.ignore)
+				yield* maybeWalCheckpoint(sqlClient, capabilities, "PASSIVE")
 
 				// Incremental FTS5 merge — DELETE on an FTS5-indexed row
 				// leaves a tombstone in the segment tree that only `merge`
@@ -4005,131 +4055,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		})
 	})
 
-/** Compatibility factory for callers constructing a writer/query-capable store layer. */
 export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) =>
-	Layer.effect(TelemetryStore, makeTelemetryStoreEffect(opts)).pipe(
-		Layer.provide(BunFileSystem.layer),
-		Layer.provide(Reactivity.layer),
-	)
-
-/**
- * Default writer runtime used by tests and direct store consumers.
- */
-export const TelemetryStoreLive = makeTelemetryStoreLayer({
-	readonly: false,
-	runRetention: true,
-})
-
-/**
- * The ingest worker's writer. It is the managed daemon's sole owner of
- * schema migrations, FTS backfill, retention, and page reclamation.
- */
-export const TelemetryStoreWorkerLive = TelemetryStoreLive
-
-const fileIdentity = (path: string): string | null => {
-	try {
-		const stat = statSync(path)
-		return `${stat.dev}:${stat.ino}`
-	} catch {
-		return null
-	}
-}
-
-/**
- * Read-only instance for query-only processes (currently the TUI and
- * HTTP query handlers). Skips every DDL/DML statement at startup so
- * the connection can be opened while a writer is mid-transaction
- * without racing for the write lock. Provided as TelemetryStoreReadonly
- * — a distinct service identifier so it can coexist with the writer
- * TelemetryStore in the same runtime.
- *
- * Follows the file: once the database at the configured path is replaced
- * (`motel reset`), the next call reopens it. A connection left on the
- * deleted file fails with "disk I/O error" and pins its disk space until
- * the process exits.
- */
-export const TelemetryStoreReadonlyLive = Layer.effect(
-	TelemetryStoreReadonly,
-	Effect.gen(function* () {
-		const layer = Layer.effect(
-			TelemetryStoreReadonly,
-			makeTelemetryStoreEffect({ readonly: true, runRetention: false }),
-		).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
-		const open = Effect.gen(function* () {
-			const identity = fileIdentity(config.otel.databasePath)
-			const scope = yield* Scope.make()
-			const memoMap = yield* Layer.makeMemoMap
-			const context = yield* Layer.buildWithMemoMap(layer, memoMap, scope).pipe(
-				Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-			)
-			return {
-				identity,
-				scope,
-				store: Context.get(context, TelemetryStoreReadonly),
-			}
-		})
-
-		let current = yield* open
-		yield* Effect.addFinalizer(() => Scope.close(current.scope, Exit.void))
-		const reopenLock = yield* Semaphore.make(1)
-
-		const isCurrent = () => {
-			const identity = fileIdentity(config.otel.databasePath)
-			return identity === null || identity === current.identity
-		}
-		const currentStore = Effect.suspend(() =>
-			isCurrent()
-				? Effect.succeed(current.store)
-				: reopenLock.withPermits(1)(
-						Effect.suspend(() => {
-							if (isCurrent()) return Effect.succeed(current.store)
-							return Effect.gen(function* () {
-								const previous = current
-								current = yield* open
-								yield* Scope.close(previous.scope, Exit.void)
-								return current.store
-							})
-						}),
-					),
-		)
-
-		type Store = TelemetryStoreReadonly["Service"]
-		const delegate = (key: keyof Store): unknown => {
-			if (Effect.isEffect(current.store[key])) {
-				return Effect.flatMap(
-					currentStore,
-					(store) => store[key] as Effect.Effect<unknown, unknown>,
-				)
-			}
-			return (...args: ReadonlyArray<unknown>) =>
-				Effect.flatMap(currentStore, (store) =>
-					(
-						store[key] as (
-							...args: ReadonlyArray<unknown>
-						) => Effect.Effect<unknown, unknown>
-					)(...args),
-				)
-		}
-		return TelemetryStoreReadonly.of(
-			Object.fromEntries(
-				(Object.keys(current.store) as Array<keyof Store>).map((key) => [
-					key,
-					delegate(key),
-				]),
-			) as unknown as Store,
-		)
-	}),
-).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
+	Layer.effect(TelemetryStore, makeTelemetryStoreEffect(opts))
 
 export const queryWorkerBootstrapSchedule = Schedule.spaced("50 millis").pipe(
 	Schedule.upTo({ duration: START_TIMEOUT_MS }),
 )
-
-/** Query-worker reader that waits for the sole writer to finish schema bootstrap. */
-export const TelemetryStoreQueryWorkerLive = Layer.effect(
-	TelemetryStoreReadonly,
-	makeTelemetryStoreEffect({ readonly: true, runRetention: false }).pipe(
-		Effect.map((store) => TelemetryStoreReadonly.of(store)),
-		Effect.retry(queryWorkerBootstrapSchedule),
-	),
-).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))

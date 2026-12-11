@@ -5,7 +5,7 @@ import {
 	TelemetryStoreQueryWorkerLive,
 	type TelemetryStoreReader,
 	TelemetryStoreReadonly,
-} from "./TelemetryStore.js"
+} from "./TelemetryStoreBun.js"
 
 const send = (reply: QueryReply) => postMessage(reply)
 

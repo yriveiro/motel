@@ -14,8 +14,8 @@ const MIB = 1024 * 1024
 
 describe("low-water retention", () => {
 	let runtime: ReturnType<typeof makeRuntime>
-	let TelemetryStore: typeof import("./TelemetryStore.ts")["TelemetryStore"]
-	let makeLayer: typeof import("./TelemetryStore.ts")["makeTelemetryStoreLayer"]
+	let TelemetryStore: typeof import("./TelemetryStoreBun.ts")["TelemetryStore"]
+	let makeLayer: typeof import("./TelemetryStoreBun.ts")["makeBunTelemetryStoreLayer"]
 
 	const makeRuntime = () =>
 		ManagedRuntime.make(
@@ -60,9 +60,9 @@ describe("low-water retention", () => {
 
 	beforeAll(async () => {
 		const suffix = `?retention=${Date.now()}`
-		const module = await import(`./TelemetryStore.ts${suffix}`)
+		const module = await import(`./TelemetryStoreBun.ts${suffix}`)
 		TelemetryStore = module.TelemetryStore
-		makeLayer = module.makeTelemetryStoreLayer
+		makeLayer = module.makeBunTelemetryStoreLayer
 		runtime = makeRuntime()
 		await runtime.runPromise(Effect.flatMap(TelemetryStore, () => Effect.void))
 
