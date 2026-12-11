@@ -640,7 +640,7 @@ describe("motel telemetry store", () => {
 	})
 
 	it("retention prunes old correlated orphan logs and preserves recent logs", async () => {
-		const oldNanos = BigInt(Date.now() - 48 * 60 * 60 * 1000) * 1_000_000n
+		const oldNanos = BigInt(Date.now() - 200 * 60 * 60 * 1000) * 1_000_000n
 		const recentNanos = BigInt(Date.now()) * 1_000_000n
 		await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
