@@ -274,6 +274,7 @@ const parseSummaryRow = (row: TraceSummaryRow): TraceSummaryItem => ({
 // simply don't appear in the picker, which is the desired behaviour: you'd
 // never want to filter traces by exact-match on a 1MB prompt blob anyway.
 const FACET_VALUE_MAX_LEN = 512
+const ATTRIBUTE_KEY_SAMPLE_TRACES = 500
 
 const TRACE_SUMMARY_SELECT_SQL = `
 	SELECT
@@ -3218,7 +3219,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						}>(
 							`
 							SELECT service_name AS value, COUNT(*) AS count
-							FROM logs
+							FROM logs INDEXED BY idx_logs_service_time
 							WHERE timestamp_ms >= ?
 							GROUP BY service_name
 							ORDER BY count DESC, value ASC
@@ -3348,10 +3349,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						const params: Array<string | number> = []
 						let traceFilter: string
 						if (input.serviceName) {
-							traceFilter = `(SELECT trace_id FROM trace_summaries WHERE started_at_ms >= ? AND service_name = ?)`
+							traceFilter = `(SELECT trace_id FROM trace_summaries WHERE started_at_ms >= ? AND service_name = ? ORDER BY started_at_ms DESC, trace_id DESC LIMIT ${ATTRIBUTE_KEY_SAMPLE_TRACES})`
 							params.push(cutoff, input.serviceName)
 						} else {
-							traceFilter = `(SELECT trace_id FROM trace_summaries WHERE started_at_ms >= ?)`
+							traceFilter = `(SELECT trace_id FROM trace_summaries WHERE started_at_ms >= ? ORDER BY started_at_ms DESC, trace_id DESC LIMIT ${ATTRIBUTE_KEY_SAMPLE_TRACES})`
 							params.push(cutoff)
 						}
 						params.push(FACET_VALUE_MAX_LEN, limit)
