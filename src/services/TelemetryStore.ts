@@ -708,6 +708,7 @@ export class TelemetryStore extends Context.Service<
 		) => Effect.Effect<{ readonly insertedLogs: number }, Error>
 		readonly runRetentionNow: Effect.Effect<void, Error>
 		readonly makeRoom: Effect.Effect<StoreRoom, Error>
+		readonly holdSizeBound: Effect.Effect<void, Error>
 		readonly checkWritable: Effect.Effect<void, Error>
 	}
 >()("motel/TelemetryStore") {}
@@ -1945,6 +1946,24 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 		const makeRoom = () => dbGate.withPermits(1)(makeRoomUnsafe())
 
+		const holdSizeBoundUnsafe = Effect.fn("motel/TelemetryStore.holdSizeBound")(
+			function* () {
+				if ((yield* liveBytes) > maxDbSizeBytes) {
+					yield* cleanupPass()
+				}
+			},
+		)
+
+		const holdSizeBound = () => dbGate.withPermits(1)(holdSizeBoundUnsafe())
+
+		const holdSizeBoundAfterExport = holdSizeBound().pipe(
+			Effect.catchCause((cause) =>
+				Effect.logWarning(
+					`motel: post-export size bound failed: ${Cause.pretty(cause)}`,
+				),
+			),
+		)
+
 		// Retention only runs in the ingest worker so maintenance never blocks
 		// the HTTP event loop and no second writer duplicates cleanup work.
 		if (opts.runRetention) {
@@ -2256,6 +2275,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						}),
 					),
 				)
+				yield* holdSizeBoundAfterExport
 				return { insertedSpans }
 			},
 		)
@@ -2325,6 +2345,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					}),
 				),
 			)
+			yield* holdSizeBoundAfterExport
 			return { insertedLogs }
 		})
 
@@ -3979,6 +4000,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			aiCallStats,
 			runRetentionNow: Effect.asVoid(cleanupExpired()),
 			makeRoom: makeRoom(),
+			holdSizeBound: holdSizeBound(),
 			checkWritable,
 		})
 	})
