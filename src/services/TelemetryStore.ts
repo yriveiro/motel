@@ -8,11 +8,13 @@ import {
 	Context,
 	Duration,
 	Effect,
+	Exit,
 	FileSystem,
 	Layer,
 	Schedule,
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
+import * as Semaphore from "effect/Semaphore"
 import { config } from "../config.js"
 import type {
 	AiCallDetail,
@@ -668,9 +670,29 @@ export class TelemetryStore extends Context.Service<
 			payload: OtlpLogExportRequest,
 		) => Effect.Effect<{ readonly insertedLogs: number }, Error>
 		readonly runRetentionNow: Effect.Effect<void, Error>
+		readonly makeRoom: Effect.Effect<StoreRoom, Error>
 		readonly checkWritable: Effect.Effect<void, Error>
 	}
 >()("motel/TelemetryStore") {}
+
+export interface StoreRoom {
+	readonly usedBytes: number
+	readonly maxBytes: number
+	readonly hasRoom: boolean
+}
+
+/** An export refused because a maintenance pass could not free enough space. */
+export class StoreOverBound extends Error {
+	readonly _tag = "StoreOverBound"
+	constructor(
+		readonly usedBytes: number,
+		readonly maxBytes: number,
+	) {
+		super(
+			`store is over its size bound (${usedBytes} of ${maxBytes} bytes); export refused`,
+		)
+	}
+}
 
 /**
  * How this TelemetryStore instance behaves:
@@ -1376,6 +1398,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			opts.maxDbSizeBytes ??
 			ByteSize.toNumberUnsafe(ByteSize.mebibytes(config.otel.maxDbSizeMb))
 
+		// Ingest and a maintenance pass both write through one SQLite
+		// connection. A pass opens a transaction, so the two must never
+		// interleave on that connection.
+		const dbGate = yield* Semaphore.make(1)
+
 		// Freelist-ratio thresholds for the adaptive reclaim loop. Below the
 		// LOW threshold there's nothing worth doing; above HIGH we are in the
 		// 17GB-DB-with-10GB-freelist failure mode and need to reclaim aggressively
@@ -1536,110 +1563,157 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				return (yield* changes()) > 0
 			})
 
-		const cleanupExpired = Effect.fn("motel/TelemetryStore.cleanupExpired")(
+		const cleanupPass = Effect.fn("motel/TelemetryStore.cleanupExpired")(
 			function* () {
 				const now = yield* Clock.currentTimeMillis
 
-				yield* Effect.gen(function* () {
-					const cutoff = now - config.otel.retentionHours * 60 * 60 * 1000
-					let evictedTraces = 0
-					let deletedLogs = false
+				// One pass commits or rolls back as a unit. A failure cannot
+				// leave spans without their index rows, and the persisted drain
+				// flag rolls back with it.
+				yield* execute("BEGIN IMMEDIATE")
+				const pass = yield* Effect.exit(
+					Effect.gen(function* () {
+						const cutoff = now - config.otel.retentionHours * 60 * 60 * 1000
+						let evictedTraces = 0
+						let deletedLogs = false
 
-					// Time-based: completed traces whose last span ended before
-					// cutoff. Running traces are protected — only
-					// `active_span_count = 0` summaries are in scope.
-					const timeExpired = yield* queryRows<{ trace_id: string }>(
-						`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ?`,
-						[cutoff, config.otel.retentionTraceBatch],
-					)
-					if (timeExpired.length > 0) {
-						evictedTraces += yield* evictTraces(
-							timeExpired.map((row) => row.trace_id),
+						// Time-based: completed traces whose last span ended before
+						// cutoff. Running traces are protected — only
+						// `active_span_count = 0` summaries are in scope.
+						const timeExpired = yield* queryRows<{ trace_id: string }>(
+							`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ?`,
+							[cutoff, config.otel.retentionTraceBatch],
 						)
-					}
+						if (timeExpired.length > 0) {
+							evictedTraces += yield* evictTraces(
+								timeExpired.map((row) => row.trace_id),
+							)
+						}
 
-					// Logs have their own retention boundary. A correlated log may
-					// refer to a trace that was sampled elsewhere or never reached
-					// Motel, so tying log eviction to trace_summaries lets those rows
-					// grow forever.
-					yield* execute(
-						`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`,
-						[cutoff, config.otel.retentionLogBatch],
-					)
-					deletedLogs = (yield* changes()) > 0
-
-					// Size-based: once live bytes cross 95% of the cap, each pass
-					// drains one bounded batch toward the low-water mark instead of
-					// stopping at the cap. FTS tombstones and WAL pages keep the
-					// on-disk size above the row bytes until the pass-end merge and
-					// checkpoint, so a single pass cannot measure its way to the
-					// target. The flag carries the drain across passes until a
-					// pass-start measurement lands at or below the target.
-					const live = yield* liveBytes
-					const draining = yield* isDraining
-					const nextDraining =
-						live > lowWaterBytes && (draining || live > evictStartBytes)
-					if (nextDraining !== draining) yield* setDraining(nextDraining)
-					if (nextDraining) {
-						const oldest = yield* queryRows<{
-							trace_id: string
-							span_count: number
-						}>(
-							`SELECT trace_id, span_count FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
-							[config.otel.retentionTraceBatch],
+						// Logs have their own retention boundary. A correlated log may
+						// refer to a trace that was sampled elsewhere or never reached
+						// Motel, so tying log eviction to trace_summaries lets those rows
+						// grow forever.
+						yield* execute(
+							`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`,
+							[cutoff, config.otel.retentionLogBatch],
 						)
-						evictedTraces += yield* evictTraces(
-							takeTracesBySpanBudget(oldest, config.otel.retentionSpanBatch),
+						deletedLogs = (yield* changes()) > 0
+
+						// Size-based: once live bytes cross 95% of the cap, each pass
+						// drains one bounded batch toward the low-water mark instead of
+						// stopping at the cap. FTS tombstones and WAL pages keep the
+						// on-disk size above the row bytes until the pass-end merge and
+						// checkpoint, so a single pass cannot measure its way to the
+						// target. The flag carries the drain across passes until a
+						// pass-start measurement lands at or below the target.
+						const live = yield* liveBytes
+						const draining = yield* isDraining
+						const nextDraining =
+							live > lowWaterBytes && (draining || live > evictStartBytes)
+						if (nextDraining !== draining) yield* setDraining(nextDraining)
+						if (nextDraining) {
+							const completed = yield* queryRows<{
+								trace_id: string
+								span_count: number
+							}>(
+								`SELECT trace_id, span_count FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+								[config.otel.retentionTraceBatch],
+							)
+							// Never wedge on a store whose traces are all still
+							// running: when no completed trace can be evicted, fall
+							// back to the oldest summaries.
+							const oldest =
+								completed.length > 0
+									? completed
+									: yield* queryRows<{
+											trace_id: string
+											span_count: number
+										}>(
+											`SELECT trace_id, span_count FROM trace_summaries ORDER BY started_at_ms ASC LIMIT ?`,
+											[config.otel.retentionTraceBatch],
+										)
+							evictedTraces += yield* evictTraces(
+								takeTracesBySpanBudget(oldest, config.otel.retentionSpanBatch),
+							)
+							deletedLogs =
+								(yield* evictOldestLogs(config.otel.retentionLogBatch)) ||
+								deletedLogs
+							yield* Effect.logInfo(
+								`motel: retention draining: ${live} bytes live, ${lowWaterBytes} bytes target`,
+							)
+						}
+
+						// Log-side orphans (log_attributes + FTS) are keyed by log.id,
+						// so prune what no longer has a parent log row.
+						yield* execute(
+							`DELETE FROM log_attributes WHERE rowid IN (SELECT log_attributes.rowid FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id) LIMIT ?)`,
+							[config.otel.retentionLogBatch],
 						)
-						deletedLogs =
-							(yield* evictOldestLogs(config.otel.retentionLogBatch)) ||
-							deletedLogs
-						yield* Effect.logInfo(
-							`motel: retention draining: ${live} bytes live, ${lowWaterBytes} bytes target`,
+						let deletedOrphans = (yield* changes()) > 0
+						const orphanFtsDeleted = yield* execute(
+							`DELETE FROM log_body_fts WHERE rowid IN (SELECT rowid FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER)) LIMIT ?)`,
+							[config.otel.retentionLogBatch],
+						).pipe(
+							Effect.map(() => true),
+							Effect.catch(() => Effect.succeed(false)),
 						)
-					}
+						if (orphanFtsDeleted) {
+							deletedOrphans = deletedOrphans || (yield* changes()) > 0
+						}
 
-					// Log-side orphans (log_attributes + FTS) are keyed by log.id,
-					// so prune what no longer has a parent log row.
-					yield* execute(
-						`DELETE FROM log_attributes WHERE rowid IN (SELECT log_attributes.rowid FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id) LIMIT ?)`,
-						[config.otel.retentionLogBatch],
-					)
-					let deletedOrphans = (yield* changes()) > 0
-					const orphanFtsDeleted = yield* execute(
-						`DELETE FROM log_body_fts WHERE rowid IN (SELECT rowid FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER)) LIMIT ?)`,
-						[config.otel.retentionLogBatch],
-					).pipe(
-						Effect.map(() => true),
-						Effect.catch(() => Effect.succeed(false)),
-					)
-					if (orphanFtsDeleted) {
-						deletedOrphans = deletedOrphans || (yield* changes()) > 0
-					}
+						return evictedTraces > 0 || deletedLogs || deletedOrphans
+					}),
+				)
 
-					// Checkpoint after a big delete pass so the freed pages land
-					// in the main DB file and become eligible for incremental
-					// vacuum. Use RESTART (not PASSIVE): PASSIVE silently no-ops
-					// when readers are active, which is the documented mechanism
-					// behind WAL/freelist starvation when ingest is busy.
-					if (evictedTraces === 0 && !deletedLogs && !deletedOrphans) return
-					yield* execute(`PRAGMA wal_checkpoint(RESTART)`).pipe(Effect.ignore)
+				if (Exit.isFailure(pass)) {
+					yield* execute("ROLLBACK").pipe(Effect.ignore)
+					return yield* Effect.failCause(pass.cause)
+				}
+				yield* execute("COMMIT")
+				if (!pass.value) return
 
-					// Incremental FTS5 merge — DELETE on an FTS5-indexed row
-					// leaves a tombstone in the segment tree that only `merge`
-					// reclaims. Skipping this is the second compounding cause
-					// (after fixed-size vacuum) of the slow freelist accretion
-					// that took the DB to 17GB. 100 pages of merge work per
-					// retention tick is bounded and runs in milliseconds.
-					yield* incrementalFtsMerge(100)
+				// Checkpoint after a big delete pass so the freed pages land
+				// in the main DB file and become eligible for incremental
+				// vacuum. Use RESTART (not PASSIVE): PASSIVE silently no-ops
+				// when readers are active, which is the documented mechanism
+				// behind WAL/freelist starvation when ingest is busy.
+				yield* execute(`PRAGMA wal_checkpoint(RESTART)`).pipe(Effect.ignore)
 
-					// Actual page reclamation lives in `reclaimSpace`, which
-					// runs on its own faster cadence so the file shrinks even
-					// when no traces are evicted in a given retention tick (e.g.
-					// after a large historical eviction has already happened).
-				})
+				// Incremental FTS5 merge — DELETE on an FTS5-indexed row
+				// leaves a tombstone in the segment tree that only `merge`
+				// reclaims. Skipping this is the second compounding cause
+				// (after fixed-size vacuum) of the slow freelist accretion
+				// that took the DB to 17GB. 100 pages of merge work per
+				// retention tick is bounded and runs in milliseconds.
+				yield* incrementalFtsMerge(100)
+
+				// Actual page reclamation lives in `reclaimSpace`, which
+				// runs on its own faster cadence so the file shrinks even
+				// when no traces are evicted in a given retention tick (e.g.
+				// after a large historical eviction has already happened).
 			},
 		)
+
+		const cleanupExpired = () => dbGate.withPermits(1)(cleanupPass())
+
+		const makeRoomUnsafe = Effect.fn("motel/TelemetryStore.makeRoom")(
+			function* () {
+				let usedBytes = yield* liveBytes
+				if (usedBytes <= maxDbSizeBytes) {
+					return { usedBytes, maxBytes: maxDbSizeBytes, hasRoom: true }
+				}
+				yield* cleanupPass()
+				usedBytes = yield* liveBytes
+				return {
+					usedBytes,
+					maxBytes: maxDbSizeBytes,
+					hasRoom: usedBytes <= maxDbSizeBytes,
+				}
+			},
+		)
+
+		const makeRoom = () => dbGate.withPermits(1)(makeRoomUnsafe())
 
 		// Retention only runs in the ingest worker so maintenance never blocks
 		// the HTTP event loop and no second writer duplicates cleanup work.
@@ -1864,87 +1938,95 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 		const ingestTraces = Effect.fn("motel/TelemetryStore.ingestTraces")(
 			function* (payload: OtlpTraceExportRequest) {
+				const room = yield* dbGate.withPermits(1)(makeRoomUnsafe())
+				if (!room.hasRoom) {
+					return yield* Effect.fail(
+						new StoreOverBound(room.usedBytes, room.maxBytes),
+					)
+				}
 				let insertedSpans = 0
-				yield* sqlClient.withTransaction(
-					Effect.gen(function* () {
-						const buffer: SpanWriteBuffer = {
-							attributeRows: [],
-							touchedOperations: [],
-							replacedOperations: [],
-							touchedTraceIds: new Set(),
-						}
-						for (const resourceSpans of payload.resourceSpans ?? []) {
-							const resourceAttributes = attributeMap(
-								resourceSpans.resource?.attributes,
-							)
-							const serviceName =
-								resourceAttributes["service.name"] ||
-								resourceAttributes["service_name"] ||
-								"unknown"
+				yield* dbGate.withPermits(1)(
+					sqlClient.withTransaction(
+						Effect.gen(function* () {
+							const buffer: SpanWriteBuffer = {
+								attributeRows: [],
+								touchedOperations: [],
+								replacedOperations: [],
+								touchedTraceIds: new Set(),
+							}
+							for (const resourceSpans of payload.resourceSpans ?? []) {
+								const resourceAttributes = attributeMap(
+									resourceSpans.resource?.attributes,
+								)
+								const serviceName =
+									resourceAttributes["service.name"] ||
+									resourceAttributes["service_name"] ||
+									"unknown"
 
-							for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
-								const scopeName = scopeSpans.scope?.name ?? null
+								for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
+									const scopeName = scopeSpans.scope?.name ?? null
 
-								for (const span of scopeSpans.spans ?? []) {
-									const traceId = normalizeOtlpBinaryId(span.traceId, 16)
-									const spanId = normalizeOtlpBinaryId(span.spanId, 8)
-									if (!traceId || !spanId) continue
-									yield* storeExportSpan({
-										traceId,
-										spanId,
-										parentSpanId: normalizeOtlpBinaryId(span.parentSpanId, 8),
-										serviceName,
-										scopeName,
-										operationName: span.name ?? "unknown",
-										kind: spanKindLabel(span.kind),
-										status: spanStatusLabel(span.status?.code),
-										startTimeMs: nanosToMilliseconds(span.startTimeUnixNano),
-										endTimeMs: nanosToMilliseconds(span.endTimeUnixNano),
-										attributes: attributeMap(span.attributes),
-										resourceAttributes,
-										events: (span.events ?? []).map((event) => ({
-											name: event.name ?? "event",
-											timestamp: nanosToMilliseconds(event.timeUnixNano),
-											attributes: attributeMap(event.attributes),
-										})),
-										buffer,
-									})
-									insertedSpans += 1
+									for (const span of scopeSpans.spans ?? []) {
+										const traceId = normalizeOtlpBinaryId(span.traceId, 16)
+										const spanId = normalizeOtlpBinaryId(span.spanId, 8)
+										if (!traceId || !spanId) continue
+										yield* storeExportSpan({
+											traceId,
+											spanId,
+											parentSpanId: normalizeOtlpBinaryId(span.parentSpanId, 8),
+											serviceName,
+											scopeName,
+											operationName: span.name ?? "unknown",
+											kind: spanKindLabel(span.kind),
+											status: spanStatusLabel(span.status?.code),
+											startTimeMs: nanosToMilliseconds(span.startTimeUnixNano),
+											endTimeMs: nanosToMilliseconds(span.endTimeUnixNano),
+											attributes: attributeMap(span.attributes),
+											resourceAttributes,
+											events: (span.events ?? []).map((event) => ({
+												name: event.name ?? "event",
+												timestamp: nanosToMilliseconds(event.timeUnixNano),
+												attributes: attributeMap(event.attributes),
+											})),
+											buffer,
+										})
+										insertedSpans += 1
+									}
 								}
 							}
-						}
-						const BATCH_SIZE = 500
-						for (
-							let offset = 0;
-							offset < buffer.attributeRows.length;
-							offset += 2000
-						) {
-							yield* insertSpanAttributeRows(
-								buffer.attributeRows.slice(offset, offset + 2000),
-							)
-						}
-						for (
-							let offset = 0;
-							offset < buffer.replacedOperations.length;
-							offset += BATCH_SIZE
-						) {
-							yield* deleteSpanOperationSearchMany(
-								buffer.replacedOperations.slice(offset, offset + BATCH_SIZE),
-							).pipe(Effect.ignore)
-						}
-						for (
-							let offset = 0;
-							offset < buffer.touchedOperations.length;
-							offset += BATCH_SIZE
-						) {
-							yield* insertSpanOperationSearchMany(
-								buffer.touchedOperations.slice(offset, offset + BATCH_SIZE),
-							).pipe(Effect.ignore)
-						}
-						for (const traceId of buffer.touchedTraceIds) {
-							yield* execute(upsertTraceSummarySql, [traceId])
-						}
-					}),
+							const BATCH_SIZE = 500
+							for (
+								let offset = 0;
+								offset < buffer.attributeRows.length;
+								offset += 2000
+							) {
+								yield* insertSpanAttributeRows(
+									buffer.attributeRows.slice(offset, offset + 2000),
+								)
+							}
+							for (
+								let offset = 0;
+								offset < buffer.replacedOperations.length;
+								offset += BATCH_SIZE
+							) {
+								yield* deleteSpanOperationSearchMany(
+									buffer.replacedOperations.slice(offset, offset + BATCH_SIZE),
+								).pipe(Effect.ignore)
+							}
+							for (
+								let offset = 0;
+								offset < buffer.touchedOperations.length;
+								offset += BATCH_SIZE
+							) {
+								yield* insertSpanOperationSearchMany(
+									buffer.touchedOperations.slice(offset, offset + BATCH_SIZE),
+								).pipe(Effect.ignore)
+							}
+							for (const traceId of buffer.touchedTraceIds) {
+								yield* execute(upsertTraceSummarySql, [traceId])
+							}
+						}),
+					),
 				)
 				return { insertedSpans }
 			},
@@ -1953,71 +2035,79 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const ingestLogs = Effect.fn("motel/TelemetryStore.ingestLogs")(function* (
 			payload: OtlpLogExportRequest,
 		) {
+			const room = yield* dbGate.withPermits(1)(makeRoomUnsafe())
+			if (!room.hasRoom) {
+				return yield* Effect.fail(
+					new StoreOverBound(room.usedBytes, room.maxBytes),
+				)
+			}
 			let insertedLogs = 0
-			yield* sqlClient.withTransaction(
-				Effect.gen(function* () {
-					const touchedLogBodies: Array<readonly [string, string]> = []
-					for (const resourceLogs of payload.resourceLogs ?? []) {
-						const resourceAttributes = attributeMap(
-							resourceLogs.resource?.attributes,
-						)
-						const serviceName =
-							resourceAttributes["service.name"] ||
-							resourceAttributes["service_name"] ||
-							"unknown"
+			yield* dbGate.withPermits(1)(
+				sqlClient.withTransaction(
+					Effect.gen(function* () {
+						const touchedLogBodies: Array<readonly [string, string]> = []
+						for (const resourceLogs of payload.resourceLogs ?? []) {
+							const resourceAttributes = attributeMap(
+								resourceLogs.resource?.attributes,
+							)
+							const serviceName =
+								resourceAttributes["service.name"] ||
+								resourceAttributes["service_name"] ||
+								"unknown"
 
-						for (const scopeLogs of resourceLogs.scopeLogs ?? []) {
-							const scopeName = scopeLogs.scope?.name ?? null
+							for (const scopeLogs of resourceLogs.scopeLogs ?? []) {
+								const scopeName = scopeLogs.scope?.name ?? null
 
-							for (const record of scopeLogs.logRecords ?? []) {
-								const attributes = attributeMap(record.attributes)
-								const mergedAttributes = {
-									...resourceAttributes,
-									...attributes,
+								for (const record of scopeLogs.logRecords ?? []) {
+									const attributes = attributeMap(record.attributes)
+									const mergedAttributes = {
+										...resourceAttributes,
+										...attributes,
+									}
+									const timestampMs = nanosToMilliseconds(
+										record.timeUnixNano ?? record.observedTimeUnixNano,
+									)
+									const body = stringifyValue(parseAnyValue(record.body))
+									const rawTraceId =
+										attributes.traceId ||
+										attributes.trace_id ||
+										record.traceId ||
+										null
+									const rawSpanId =
+										attributes.spanId ||
+										attributes.span_id ||
+										record.spanId ||
+										null
+									yield* execute(insertLogSql, [
+										normalizeOtlpBinaryId(rawTraceId, 16),
+										normalizeOtlpBinaryId(rawSpanId, 8),
+										serviceName,
+										scopeName,
+										record.severityText ?? "INFO",
+										timestampMs,
+										body,
+										JSON.stringify(attributes),
+										JSON.stringify(resourceAttributes),
+									])
+									const logId = yield* lastInsertRowid()
+									yield* insertLogAttributesMany(logId, mergedAttributes)
+									touchedLogBodies.push([String(logId), body])
+									insertedLogs += 1
 								}
-								const timestampMs = nanosToMilliseconds(
-									record.timeUnixNano ?? record.observedTimeUnixNano,
-								)
-								const body = stringifyValue(parseAnyValue(record.body))
-								const rawTraceId =
-									attributes.traceId ||
-									attributes.trace_id ||
-									record.traceId ||
-									null
-								const rawSpanId =
-									attributes.spanId ||
-									attributes.span_id ||
-									record.spanId ||
-									null
-								yield* execute(insertLogSql, [
-									normalizeOtlpBinaryId(rawTraceId, 16),
-									normalizeOtlpBinaryId(rawSpanId, 8),
-									serviceName,
-									scopeName,
-									record.severityText ?? "INFO",
-									timestampMs,
-									body,
-									JSON.stringify(attributes),
-									JSON.stringify(resourceAttributes),
-								])
-								const logId = yield* lastInsertRowid()
-								yield* insertLogAttributesMany(logId, mergedAttributes)
-								touchedLogBodies.push([String(logId), body])
-								insertedLogs += 1
 							}
 						}
-					}
-					const BATCH_SIZE = 500
-					for (
-						let offset = 0;
-						offset < touchedLogBodies.length;
-						offset += BATCH_SIZE
-					) {
-						yield* insertLogBodySearchMany(
-							touchedLogBodies.slice(offset, offset + BATCH_SIZE),
-						).pipe(Effect.ignore)
-					}
-				}),
+						const BATCH_SIZE = 500
+						for (
+							let offset = 0;
+							offset < touchedLogBodies.length;
+							offset += BATCH_SIZE
+						) {
+							yield* insertLogBodySearchMany(
+								touchedLogBodies.slice(offset, offset + BATCH_SIZE),
+							).pipe(Effect.ignore)
+						}
+					}),
+				),
 			)
 			return { insertedLogs }
 		})
@@ -3668,6 +3758,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			getAiCall,
 			aiCallStats,
 			runRetentionNow: cleanupExpired(),
+			makeRoom: makeRoom(),
 			checkWritable,
 		})
 	})
