@@ -204,6 +204,10 @@ describe("motel telemetry store", () => {
 															value: { stringValue: "ai.streamText" },
 														},
 														{
+															key: "gen_ai.operation.name",
+															value: { stringValue: "chat" },
+														},
+														{
 															key: "ai.telemetry.functionId",
 															value: { stringValue: "session.llm" },
 														},
@@ -309,14 +313,30 @@ describe("motel telemetry store", () => {
 													traceId: "trace-ai",
 													spanId: "ai-tool-1",
 													parentSpanId: "ai-stream-1",
-													name: "ai.toolCall",
+													name: "execute_tool bash",
 													kind: 1,
 													startTimeUnixNano: String(nowNanos + 25n * oneSecond),
 													endTimeUnixNano: String(nowNanos + 26n * oneSecond),
 													attributes: [
 														{
+															key: "ai.operationId",
+															value: { stringValue: "ai.toolCall" },
+														},
+														{
 															key: "ai.toolCall.name",
 															value: { stringValue: "bash" },
+														},
+														{
+															key: "gen_ai.operation.name",
+															value: { stringValue: "execute_tool" },
+														},
+														{
+															key: "gen_ai.conversation.id",
+															value: { stringValue: "ses_genai_tool" },
+														},
+														{
+															key: "gen_ai.tool.name",
+															value: { stringValue: "bash-genai" },
 														},
 													],
 												},
@@ -375,6 +395,73 @@ describe("motel telemetry store", () => {
 														{
 															key: "ai.usage.totalTokens",
 															value: { stringValue: "90" },
+														},
+													],
+												},
+												{
+													traceId: "trace-ai",
+													spanId: "ai-tool-legacy",
+													parentSpanId: "ai-stream-2",
+													name: "ai.toolCall",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 51n * oneSecond),
+													endTimeUnixNano: String(nowNanos + 52n * oneSecond),
+													attributes: [],
+												},
+												{
+													traceId: "trace-ai",
+													spanId: "genai-chat",
+													parentSpanId: "ai-stream-2",
+													name: "chat anthropic.claude",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 60n * oneSecond),
+													endTimeUnixNano: String(nowNanos + 62n * oneSecond),
+													attributes: [
+														{
+															key: "gen_ai.operation.name",
+															value: { stringValue: "chat" },
+														},
+														{
+															key: "gen_ai.conversation.id",
+															value: { stringValue: "ses_genai_chat" },
+														},
+													],
+												},
+												{
+													traceId: "trace-ai",
+													spanId: "genai-tool-2",
+													parentSpanId: "genai-chat",
+													name: "execute_tool web_search",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 60_500_000_000n),
+													endTimeUnixNano: String(nowNanos + 61n * oneSecond),
+													attributes: [
+														{
+															key: "gen_ai.operation.name",
+															value: { stringValue: "execute_tool" },
+														},
+														{
+															key: "gen_ai.tool.name",
+															value: { stringValue: "web-search" },
+														},
+													],
+												},
+												{
+													traceId: "trace-ai",
+													spanId: "dual-span",
+													parentSpanId: "ai-stream-2",
+													name: "openai.chat",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 65n * oneSecond),
+													endTimeUnixNano: String(nowNanos + 66n * oneSecond),
+													attributes: [
+														{
+															key: "ai.operationId",
+															value: { stringValue: "ai.generateText" },
+														},
+														{
+															key: "gen_ai.operation.name",
+															value: { stringValue: "chat" },
 														},
 													],
 												},
@@ -1359,7 +1446,7 @@ describe("motel telemetry store", () => {
 			),
 		)
 
-		expect(result).toHaveLength(3) // ai.streamText, ai.toolCall, ai.generateText
+		expect(result).toHaveLength(6) // two AI SDK roots, three tool spans, one GenAI chat
 		const streamCall = result.find((c) => c.spanId === "ai-stream-1")
 		expect(streamCall).toBeDefined()
 		expect(streamCall?.operation).toBe("streamText")
@@ -1464,6 +1551,86 @@ describe("motel telemetry store", () => {
 		expect(result[0]?.operation).toBe("generateText")
 	})
 
+	it("recognizes GenAI execute_tool spans and conversation IDs", async () => {
+		const result = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchAiCalls({ sessionId: "ses_genai_tool" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(result).toHaveLength(1)
+		expect(result[0]?.spanId).toBe("ai-tool-1")
+		expect(result[0]?.operation).toBe("execute_tool")
+
+		// The trace-scoped path keeps the spans source; it must match too.
+		const scoped = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchAiCalls({
+					traceId: "trace-ai",
+					sessionId: "ses_genai_tool",
+				}),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(scoped.map((call) => call.spanId)).toEqual(["ai-tool-1"])
+	})
+
+	it("includes GenAI chat spans that lack an AI SDK marker", async () => {
+		const result = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchAiCalls({ sessionId: "ses_genai_chat" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(result.map((call) => call.spanId)).toEqual(["genai-chat"])
+		expect(result[0]?.operation).toBe("chat")
+
+		const byOperation = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchAiCalls({ operation: "chat" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(byOperation.map((call) => call.spanId)).toEqual(["genai-chat"])
+	})
+
+	it("excludes a GenAI marker on an AI SDK span from the call list", async () => {
+		const list = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchAiCalls({ operation: "chat" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(list.map((call) => call.spanId)).not.toContain("dual-span")
+
+		const detail = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getAiCall("dual-span"),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(detail).toBeNull()
+	})
+
+	it("filters GenAI calls by operation and stats by conversation", async () => {
+		const calls = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchAiCalls({ operation: "execute_tool" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(calls.map((call) => call.spanId)).toEqual([
+			"genai-tool-2",
+			"ai-tool-1",
+		])
+
+		const stats = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.aiCallStats({
+					groupBy: "status",
+					agg: "count",
+					sessionId: "ses_genai_tool",
+				}),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(stats).toEqual([{ group: "ok", value: 1, count: 1 }])
+	})
+
 	it("gets AI call detail with full payloads", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
@@ -1480,6 +1647,25 @@ describe("motel telemetry store", () => {
 		expect(result?.usage?.inputTokens).toBe(150)
 		expect(result?.timing.msToFirstChunk).toBe(500.5)
 		expect(result?.timing.msToFinish).toBe(20000)
+	})
+
+	it("gets GenAI tool call detail by its renamed span id", async () => {
+		const result = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getAiCall("ai-tool-1"),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(result?.operation).toBe("execute_tool")
+		expect(result?.sessionId).toBe("ses_genai_tool")
+
+		// No ai.toolCall.name on this child: the GenAI tool name is the fallback.
+		const chat = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getAiCall("genai-chat"),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(chat?.toolCalls.map((tool) => tool.name)).toEqual(["web-search"])
 	})
 
 	it("returns null for non-AI span in getAiCall", async () => {
