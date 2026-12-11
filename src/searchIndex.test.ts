@@ -461,6 +461,7 @@ describe("search indexes", () => {
 				databasePath: path,
 				maxDbSizeBytes: MIB,
 				evictionLowWaterPercent: 90,
+				retentionPassBudgetMs: 0,
 			}),
 		)
 		runtimes.push(runtime as ManagedRuntime.ManagedRuntime<unknown, unknown>)

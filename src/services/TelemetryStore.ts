@@ -51,7 +51,11 @@ import {
 	stringifyValue,
 } from "../otlp.js"
 import { START_TIMEOUT_MS } from "../timeouts.js"
-import { planSizeBatch, type TraceAge } from "./retentionBatch.js"
+import {
+	planSizeBatch,
+	type TraceAge,
+	takeTracesBySpanBudget,
+} from "./retentionBatch.js"
 
 interface SpanRow {
 	readonly trace_id: string
@@ -748,6 +752,10 @@ export interface TelemetryStoreOptions {
 	readonly maxDbSizeBytes?: number
 	/** Overrides `MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT` for embedded uses. */
 	readonly evictionLowWaterPercent?: number
+	/** Overrides `MOTEL_OTEL_MAX_SPANS` for embedded uses and tests. */
+	readonly maxSpans?: number
+	/** Overrides `MOTEL_OTEL_RETENTION_PASS_BUDGET_MS` for embedded uses and tests. */
+	readonly retentionPassBudgetMs?: number
 }
 
 const parseAiOperation = (
@@ -1574,6 +1582,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const maxDbSizeBytes =
 			opts.maxDbSizeBytes ??
 			ByteSize.toNumberUnsafe(ByteSize.mebibytes(config.otel.maxDbSizeMb))
+		const maxSpans = opts.maxSpans ?? config.otel.maxSpans
+		const retentionPassBudgetMs =
+			opts.retentionPassBudgetMs ?? config.otel.retentionPassBudgetMs
 
 		// Ingest and a maintenance pass both write through one SQLite
 		// connection. A pass opens a transaction, so the two must never
@@ -1698,6 +1709,13 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			return (pageCount - freePages) * pageSize
 		})
 
+		const storedSpanCount = Effect.gen(function* () {
+			const row = (yield* queryRows<{ value: number }>(
+				`SELECT COALESCE(SUM(span_count), 0) AS value FROM trace_summaries`,
+			))[0]
+			return row?.value ?? 0
+		})
+
 		/** Deletes every row reachable from the trace ids, in 500-id batches. */
 		const evictTraces = (traceIds: readonly string[]) =>
 			Effect.gen(function* () {
@@ -1736,7 +1754,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms <= ? ORDER BY timestamp_ms ASC LIMIT ?)`,
 					[beforeMs, limit],
 				)
-				return (yield* changes()) > 0
+				return yield* changes()
 			})
 
 		const cleanupPass = Effect.fn("motel/TelemetryStore.cleanupExpired")(
@@ -1750,70 +1768,91 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				const pass = yield* Effect.exit(
 					Effect.gen(function* () {
 						const cutoff = now - config.otel.retentionHours * 60 * 60 * 1000
-						let evictedTraces = 0
-						let deletedLogs = false
+						let progress = 0
+						let progressBefore = 0
 
-						// Time-based: completed traces whose last span ended before
-						// cutoff. Running traces are protected — only
-						// `active_span_count = 0` summaries are in scope.
-						const timeExpired = yield* queryRows<{ trace_id: string }>(
-							`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ?`,
-							[cutoff, config.otel.retentionTraceBatch],
-						)
-						if (timeExpired.length > 0) {
-							evictedTraces += yield* evictTraces(
+						// A pass repeats its bounded batches until a batch finds
+						// no work left or the pass budget runs out; the next pass
+						// continues from there. The persisted drain flag carries
+						// an unfinished drain across passes.
+						do {
+							progressBefore = progress
+
+							// Time-based: completed traces whose last span ended before
+							// cutoff. Running traces are protected — only
+							// `active_span_count = 0` summaries are in scope.
+							const timeExpired = yield* queryRows<{ trace_id: string }>(
+								`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ?`,
+								[cutoff, config.otel.retentionTraceBatch],
+							)
+							progress += yield* evictTraces(
 								timeExpired.map((row) => row.trace_id),
 							)
-						}
 
-						// Logs have their own retention boundary. A correlated log may
-						// refer to a trace that was sampled elsewhere or never reached
-						// Motel, so tying log eviction to trace_summaries lets those rows
-						// grow forever.
-						yield* execute(
-							`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`,
-							[cutoff, config.otel.retentionLogBatch],
-						)
-						deletedLogs = (yield* changes()) > 0
-
-						// Size-based: once live bytes cross 95% of the cap, each pass
-						// drains one bounded batch toward the low-water mark instead of
-						// stopping at the cap. FTS tombstones and WAL pages keep the
-						// on-disk size above the row bytes until the pass-end merge and
-						// checkpoint, so a single pass cannot measure its way to the
-						// target. The flag carries the drain across passes until a
-						// pass-start measurement lands at or below the target.
-						const live = yield* liveBytes
-						const draining = yield* isDraining
-						const nextDraining =
-							live > lowWaterBytes && (draining || live > evictStartBytes)
-						if (nextDraining !== draining) yield* setDraining(nextDraining)
-						if (nextDraining) {
-							const completed = yield* queryRows<TraceAge>(
-								`SELECT trace_id, span_count, started_at_ms FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
-								[config.otel.retentionTraceBatch],
+							// Logs have their own retention boundary. A correlated log may
+							// refer to a trace that was sampled elsewhere or never reached
+							// Motel, so tying log eviction to trace_summaries lets those rows
+							// grow forever.
+							yield* execute(
+								`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`,
+								[cutoff, config.otel.retentionLogBatch],
 							)
-							// Never wedge on a store whose traces are all still
-							// running: when no completed trace can be evicted, fall
-							// back to the oldest summaries.
-							const oldest =
-								completed.length > 0
-									? completed
-									: yield* queryRows<TraceAge>(
-											`SELECT trace_id, span_count, started_at_ms FROM trace_summaries ORDER BY started_at_ms ASC LIMIT ?`,
-											[config.otel.retentionTraceBatch],
-										)
-							const plan = planSizeBatch(oldest, config.otel.retentionSpanBatch)
-							evictedTraces += yield* evictTraces(plan.traceIds)
-							deletedLogs =
-								(yield* evictOldestLogs(
+							progress += yield* changes()
+
+							// Size-based: once live bytes cross 95% of the cap, the
+							// pass drains bounded batches toward the low-water mark
+							// instead of stopping at the cap. The persisted flag
+							// carries the drain across passes until a pass-start
+							// measurement lands at or below the target.
+							const live = yield* liveBytes
+							const storedDraining = yield* isDraining
+							const nextDraining =
+								live > lowWaterBytes &&
+								(storedDraining || live > evictStartBytes)
+							yield* setDraining(nextDraining)
+							if (nextDraining) {
+								const completed = yield* queryRows<TraceAge>(
+									`SELECT trace_id, span_count, started_at_ms FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+									[config.otel.retentionTraceBatch],
+								)
+								// Never wedge on a store whose traces are all still
+								// running: when no completed trace can be evicted, fall
+								// back to the oldest summaries.
+								const oldest =
+									completed.length > 0
+										? completed
+										: yield* queryRows<TraceAge>(
+												`SELECT trace_id, span_count, started_at_ms FROM trace_summaries ORDER BY started_at_ms ASC LIMIT ?`,
+												[config.otel.retentionTraceBatch],
+											)
+								const plan = planSizeBatch(
+									oldest,
+									config.otel.retentionSpanBatch,
+								)
+								progress += yield* evictTraces(plan.traceIds)
+								progress += yield* evictOldestLogs(
 									config.otel.retentionLogBatch,
 									plan.logCutoffMs,
-								)) || deletedLogs
-							yield* Effect.logInfo(
-								`motel: retention draining: ${live} bytes live, ${lowWaterBytes} bytes target`,
-							)
-						}
+								)
+								yield* Effect.logInfo(
+									`motel: retention draining: ${live} bytes live, ${lowWaterBytes} bytes target`,
+								)
+							}
+
+							const spans = yield* storedSpanCount
+							if (spans > maxSpans) {
+								const oldest = yield* queryRows<TraceAge>(
+									`SELECT trace_id, span_count, started_at_ms FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+									[config.otel.retentionTraceBatch],
+								)
+								progress += yield* evictTraces(
+									takeTracesBySpanBudget(oldest, spans - maxSpans),
+								)
+							}
+						} while (
+							progress > progressBefore &&
+							(yield* Clock.currentTimeMillis) - now < retentionPassBudgetMs
+						)
 
 						// Log-side orphans in log_attributes are keyed by log.id,
 						// so prune what no longer has a parent log row. The body
@@ -1824,7 +1863,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						)
 						const deletedOrphans = (yield* changes()) > 0
 
-						return evictedTraces > 0 || deletedLogs || deletedOrphans
+						return progress > 0 || deletedOrphans
 					}),
 				)
 

@@ -39,6 +39,8 @@ const readConfig = (overrides: Record<string, string>) => {
 				readonly queryDeadlineMs: number
 				readonly retentionHours: number
 				readonly maxDbSizeMb: number
+				readonly maxSpans: number
+				readonly retentionPassBudgetMs: number
 				readonly maxBodySizeMb: number
 				readonly retentionTraceBatch: number
 				readonly retentionSpanBatch: number
@@ -73,6 +75,8 @@ describe("config defaults", () => {
 					queryDeadlineMs: 5000,
 					retentionHours: 168,
 					maxDbSizeMb: 1024,
+					maxSpans: 1_000_000,
+					retentionPassBudgetMs: 500,
 					maxBodySizeMb: 128,
 					retentionTraceBatch: 100,
 					retentionSpanBatch: 1000,
@@ -188,6 +192,8 @@ describe("config numeric fallbacks", () => {
 			MOTEL_OTEL_LOG_LIMIT: "0",
 			MOTEL_OTEL_RETENTION_HOURS: "-5",
 			MOTEL_OTEL_MAX_DB_SIZE_MB: "abc",
+			MOTEL_OTEL_MAX_SPANS: "2500",
+			MOTEL_OTEL_RETENTION_PASS_BUDGET_MS: "0",
 			MOTEL_OTEL_MAX_BODY_MB: "1e3",
 			MOTEL_OTEL_RETENTION_TRACE_BATCH: "200",
 			MOTEL_OTEL_RETENTION_SPAN_BATCH: "4000",
@@ -200,6 +206,8 @@ describe("config numeric fallbacks", () => {
 		expect(result.config.otel.logFetchLimit).toBe(80)
 		expect(result.config.otel.retentionHours).toBe(168)
 		expect(result.config.otel.maxDbSizeMb).toBe(1024)
+		expect(result.config.otel.maxSpans).toBe(2500)
+		expect(result.config.otel.retentionPassBudgetMs).toBe(500)
 		expect(result.config.otel.maxBodySizeMb).toBe(1)
 		expect(result.config.otel.retentionTraceBatch).toBe(200)
 		expect(result.config.otel.retentionSpanBatch).toBe(4000)
