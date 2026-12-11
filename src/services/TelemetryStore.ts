@@ -1620,14 +1620,14 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					return yield* Effect.failCause(pass.cause)
 				}
 				yield* execute("COMMIT")
-				if (!pass.value) return
+				if (!pass.value) return false
 
 				// Checkpoint after a big delete pass so the freed pages land
 				// in the main DB file and become eligible for incremental
-				// vacuum. Use RESTART (not PASSIVE): PASSIVE silently no-ops
-				// when readers are active, which is the documented mechanism
-				// behind WAL/freelist starvation when ingest is busy.
-				yield* execute(`PRAGMA wal_checkpoint(RESTART)`).pipe(Effect.ignore)
+				// vacuum. PASSIVE never waits on a reader: a held read snapshot
+				// would turn RESTART into a writer stall, and the maintenance
+				// loop retries the remaining work on its next tick.
+				yield* execute(`PRAGMA wal_checkpoint(PASSIVE)`).pipe(Effect.ignore)
 
 				// Incremental FTS5 merge — DELETE on an FTS5-indexed row
 				// leaves a tombstone in the segment tree that only `merge`
@@ -1668,18 +1668,33 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		// the HTTP event loop and no second writer duplicates cleanup work.
 		if (opts.runRetention) {
 			// Cleanup runs on the telemetry worker, never the HTTP event loop.
-			yield* Effect.forkScoped(
-				Effect.repeat(
-					Effect.andThen(reconcileTraceSummaries, cleanupExpired()).pipe(
+			// A pass that deleted something, or a drain still in progress,
+			// shortens the wait so the store converges without loading the
+			// fixed interval. Idle passes keep the configured cadence.
+			const maintenanceLoop = Effect.gen(function* () {
+				while (true) {
+					const didWork = yield* Effect.andThen(
+						reconcileTraceSummaries,
+						cleanupExpired(),
+					).pipe(
 						Effect.catchCause((cause) =>
-							Effect.logWarning(
-								`motel: maintenance pass failed: ${Cause.pretty(cause)}`,
+							Effect.andThen(
+								Effect.logWarning(
+									`motel: maintenance pass failed: ${Cause.pretty(cause)}`,
+								),
+								Effect.succeed(false),
 							),
 						),
-					),
-					Schedule.fixed(`${config.otel.retentionIntervalSeconds} seconds`),
-				),
-			)
+					)
+					const pending = didWork || (yield* isDraining)
+					yield* Effect.sleep(
+						pending
+							? "200 millis"
+							: `${config.otel.retentionIntervalSeconds} seconds`,
+					)
+				}
+			})
+			yield* Effect.forkScoped(maintenanceLoop)
 
 			// Page reclamation runs on a separate, faster cadence (10s) and
 			// is independent of the eviction loop. The reason: a single sweep
@@ -3712,7 +3727,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			searchAiCalls,
 			getAiCall,
 			aiCallStats,
-			runRetentionNow: cleanupExpired(),
+			runRetentionNow: Effect.asVoid(cleanupExpired()),
 			makeRoom: makeRoom(),
 			checkWritable,
 		})
