@@ -555,6 +555,32 @@ const toFtsMatchQuery = (value: string) => {
 	return tokens.map((token) => `${token}*`).join(" AND ")
 }
 
+export const listServicesSql = () => `
+	WITH RECURSIVE
+		span_services(name) AS (
+			SELECT (SELECT MIN(service_name) FROM spans)
+			UNION ALL
+			SELECT (SELECT MIN(service_name) FROM spans WHERE service_name > span_services.name) FROM span_services WHERE name IS NOT NULL
+		),
+		log_services(name) AS (
+			SELECT (SELECT MIN(service_name) FROM logs)
+			UNION ALL
+			SELECT (SELECT MIN(service_name) FROM logs WHERE service_name > log_services.name) FROM log_services WHERE name IS NOT NULL
+		)
+	SELECT name AS service_name FROM span_services
+	WHERE name IS NOT NULL AND EXISTS (
+		SELECT 1 FROM spans s INDEXED BY idx_spans_service_time
+		WHERE s.service_name = span_services.name AND s.start_time_ms >= ?
+	)
+	UNION
+	SELECT name AS service_name FROM log_services
+	WHERE name IS NOT NULL AND EXISTS (
+		SELECT 1 FROM logs l INDEXED BY idx_logs_service_time
+		WHERE l.service_name = log_services.name AND l.timestamp_ms >= ?
+	)
+	ORDER BY service_name ASC
+`
+
 const buildExactAttributeMatchSubquery = (
 	tableName: "span_attributes" | "log_attributes",
 	idColumns: readonly string[],
@@ -2248,12 +2274,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				// Discover recent activity from span rows, not trace starts: a
 				// long-running trace can emit a current child after its root ages
 				// outside the lookback window.
-				const rows = yield* sqlClient<{ service_name: string }>`
-					SELECT service_name FROM spans WHERE start_time_ms >= ${cutoff}
-					UNION
-					SELECT service_name FROM logs WHERE timestamp_ms >= ${cutoff}
-					ORDER BY service_name ASC
-				`
+				const rows = yield* queryRows<{ service_name: string }>(
+					listServicesSql(),
+					[cutoff, cutoff],
+				)
 				const services = rows.map((row) => row.service_name)
 				yield* Effect.annotateCurrentSpan(
 					"trace.service_count",
