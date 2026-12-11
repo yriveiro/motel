@@ -54,7 +54,10 @@ import {
 	QueryUnavailable,
 } from "./services/queryRpc.js"
 import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
-import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
+import {
+	StoreBackend,
+	TelemetryStoreReadonly,
+} from "./services/TelemetryStore.js"
 
 // Set by the RegistryLayer acquisition once the Bun socket has bound.
 // Both /api/health and the registry entry read from here so they agree
@@ -97,7 +100,11 @@ const errorMessage = (error: unknown): string =>
 
 type QueryFailurePayload = {
 	readonly error: string
-	readonly code: "QUERY_OVERLOADED" | "QUERY_UNAVAILABLE" | "QUERY_DEADLINE"
+	readonly code:
+		| "QUERY_OVERLOADED"
+		| "QUERY_UNAVAILABLE"
+		| "QUERY_DEADLINE"
+		| "STORE_BACKEND"
 }
 const queryErrorResponse = (error: unknown): QueryFailurePayload | null => {
 	const message = error instanceof Error ? error.message : String(error)
@@ -107,6 +114,8 @@ const queryErrorResponse = (error: unknown): QueryFailurePayload | null => {
 		return { error: message, code: "QUERY_DEADLINE" }
 	if (error instanceof QueryUnavailable)
 		return { error: message, code: "QUERY_UNAVAILABLE" }
+	if (error instanceof StoreBackend)
+		return { error: message, code: "STORE_BACKEND" }
 	return null
 }
 const withQueryFailures = <A, E, R>(

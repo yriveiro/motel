@@ -55,6 +55,10 @@ const QueryFailures = [
 		error: Schema.String,
 		code: Schema.Literal("QUERY_DEADLINE"),
 	}).pipe(HttpApiSchema.status(504)),
+	Schema.Struct({
+		error: Schema.String,
+		code: Schema.Literal("STORE_BACKEND"),
+	}).pipe(HttpApiSchema.status(500)),
 ] as const
 const Meta = Schema.Struct({
 	limit: Schema.Number,

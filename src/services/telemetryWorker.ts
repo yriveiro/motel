@@ -22,7 +22,11 @@ import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
 import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.js"
 import { IngestError, IngestRpcs } from "./ingestRpc.ts"
 import { logInvalidRequest } from "./rpcDiagnostics.ts"
-import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
+import {
+	StoreOverBound,
+	TelemetryStore,
+	TelemetryStoreWorkerLive,
+} from "./TelemetryStore.ts"
 
 // Wire the two RPC methods to the existing TelemetryStore service.
 // The store's ingest methods already carry their own Effect.fn spans,
@@ -59,9 +63,7 @@ const summarizeLogPayload = (payload: OtlpLogExportRequest) => {
 const toIngestError = (cause: unknown) =>
 	new IngestError({
 		message: String(cause),
-		...((cause as { _tag?: string })._tag === "StoreOverBound"
-			? { kind: "overBound" as const }
-			: {}),
+		...(cause instanceof StoreOverBound ? { kind: "overBound" as const } : {}),
 	})
 
 const channelName = process.env.MOTEL_INGEST_DIAGNOSTICS_CHANNEL

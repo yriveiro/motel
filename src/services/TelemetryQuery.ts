@@ -8,6 +8,7 @@ import {
 } from "./queryRpc.js"
 import { QueryScheduler } from "./queryScheduler.js"
 import {
+	StoreBackend,
 	type TelemetryStoreReader,
 	TelemetryStoreReadonly,
 } from "./TelemetryStore.js"
@@ -36,13 +37,17 @@ export const TelemetryQueryLive = Layer.effect(
 		) =>
 			Effect.tryPromise({
 				try: (signal) => scheduler.query(method, args, signal) as Promise<A>,
-				catch: (error) =>
-					error instanceof QueryError ||
-					error instanceof QueryOverloaded ||
-					error instanceof QueryDeadlineExceeded ||
-					error instanceof QueryUnavailable
-						? error
-						: new QueryUnavailable({ message: String(error) }),
+				catch: (error) => {
+					if (error instanceof QueryError)
+						return new StoreBackend({ message: error.message })
+					if (
+						error instanceof QueryOverloaded ||
+						error instanceof QueryDeadlineExceeded ||
+						error instanceof QueryUnavailable
+					)
+						return error
+					return new QueryUnavailable({ message: String(error) })
+				},
 			}).pipe(Effect.withSpan(`motel/TelemetryStore.${method}`))
 		return TelemetryStoreReadonly.of({
 			listServices: run("listServices"),

@@ -13,6 +13,7 @@ import {
 	FileSystem,
 	Layer,
 	Schedule,
+	Schema,
 	Scope,
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
@@ -52,6 +53,11 @@ import {
 } from "../otlp.js"
 import { START_TIMEOUT_MS } from "../timeouts.js"
 import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.js"
+import type {
+	QueryDeadlineExceeded,
+	QueryOverloaded,
+	QueryUnavailable,
+} from "./queryRpc.js"
 import {
 	planSizeBatch,
 	type TraceAge,
@@ -640,56 +646,60 @@ const buildContainsAttributeMatchSubquery = (
 // this shape — TelemetryStoreLive can provide both identifiers from
 // one underlying object if needed.
 export interface TelemetryStoreReader {
-	readonly listServices: Effect.Effect<readonly string[], Error>
+	readonly listServices: Effect.Effect<readonly string[], TelemetryReaderError>
 	readonly listRecentTraces: (
 		serviceName: string | null,
 		options?: TraceListOptions,
-	) => Effect.Effect<readonly TraceItem[], Error>
+	) => Effect.Effect<readonly TraceItem[], TelemetryReaderError>
 	readonly listTraceSummaries: (
 		serviceName: string | null,
 		options?: TraceListOptions,
-	) => Effect.Effect<readonly TraceSummaryItem[], Error>
+	) => Effect.Effect<readonly TraceSummaryItem[], TelemetryReaderError>
 	readonly searchTraces: (
 		input: TraceSearch,
-	) => Effect.Effect<readonly TraceItem[], Error>
+	) => Effect.Effect<readonly TraceItem[], TelemetryReaderError>
 	readonly searchTraceSummaries: (
 		input: TraceSearch,
-	) => Effect.Effect<readonly TraceSummaryItem[], Error>
+	) => Effect.Effect<readonly TraceSummaryItem[], TelemetryReaderError>
 	readonly traceStats: (
 		input: TraceStatsSearch,
-	) => Effect.Effect<readonly StatsItem[], Error>
-	readonly getTrace: (traceId: string) => Effect.Effect<TraceItem | null, Error>
-	readonly getSpan: (spanId: string) => Effect.Effect<SpanItem | null, Error>
+	) => Effect.Effect<readonly StatsItem[], TelemetryReaderError>
+	readonly getTrace: (
+		traceId: string,
+	) => Effect.Effect<TraceItem | null, TelemetryReaderError>
+	readonly getSpan: (
+		spanId: string,
+	) => Effect.Effect<SpanItem | null, TelemetryReaderError>
 	readonly listTraceSpans: (
 		traceId: string,
-	) => Effect.Effect<readonly SpanItem[], Error>
+	) => Effect.Effect<readonly SpanItem[], TelemetryReaderError>
 	readonly searchSpans: (
 		input: SpanSearch,
-	) => Effect.Effect<readonly SpanItem[], Error>
+	) => Effect.Effect<readonly SpanItem[], TelemetryReaderError>
 	readonly searchLogs: (
 		input: LogSearch,
-	) => Effect.Effect<readonly LogItem[], Error>
+	) => Effect.Effect<readonly LogItem[], TelemetryReaderError>
 	readonly logStats: (
 		input: LogStatsSearch,
-	) => Effect.Effect<readonly StatsItem[], Error>
+	) => Effect.Effect<readonly StatsItem[], TelemetryReaderError>
 	readonly listFacets: (
 		input: FacetSearch,
-	) => Effect.Effect<readonly FacetItem[], Error>
+	) => Effect.Effect<readonly FacetItem[], TelemetryReaderError>
 	readonly listRecentLogs: (
 		serviceName: string,
-	) => Effect.Effect<readonly LogItem[], Error>
+	) => Effect.Effect<readonly LogItem[], TelemetryReaderError>
 	readonly listTraceLogs: (
 		traceId: string,
-	) => Effect.Effect<readonly LogItem[], Error>
+	) => Effect.Effect<readonly LogItem[], TelemetryReaderError>
 	readonly searchAiCalls: (
 		input: AiCallSearch,
-	) => Effect.Effect<readonly AiCallSummary[], Error>
+	) => Effect.Effect<readonly AiCallSummary[], TelemetryReaderError>
 	readonly getAiCall: (
 		spanId: string,
-	) => Effect.Effect<AiCallDetail | null, Error>
+	) => Effect.Effect<AiCallDetail | null, TelemetryReaderError>
 	readonly aiCallStats: (
 		input: AiCallStatsSearch,
-	) => Effect.Effect<readonly StatsItem[], Error>
+	) => Effect.Effect<readonly StatsItem[], TelemetryReaderError>
 }
 
 export class TelemetryStoreReadonly extends Context.Service<
@@ -702,10 +712,16 @@ export class TelemetryStore extends Context.Service<
 	TelemetryStoreReader & {
 		readonly ingestTraces: (
 			payload: OtlpTraceExportRequest,
-		) => Effect.Effect<{ readonly insertedSpans: number }, Error>
+		) => Effect.Effect<
+			{ readonly insertedSpans: number },
+			StoreOverBound | StoreBackend
+		>
 		readonly ingestLogs: (
 			payload: OtlpLogExportRequest,
-		) => Effect.Effect<{ readonly insertedLogs: number }, Error>
+		) => Effect.Effect<
+			{ readonly insertedLogs: number },
+			StoreOverBound | StoreBackend
+		>
 		readonly runRetentionNow: Effect.Effect<void, Error>
 		readonly makeRoom: Effect.Effect<StoreRoom, Error>
 		readonly holdSizeBound: Effect.Effect<void, Error>
@@ -720,17 +736,27 @@ export interface StoreRoom {
 }
 
 /** An export refused because a maintenance pass could not free enough space. */
-export class StoreOverBound extends Error {
-	readonly _tag = "StoreOverBound"
-	constructor(
-		readonly usedBytes: number,
-		readonly maxBytes: number,
-	) {
-		super(
-			`store is over its size bound (${usedBytes} of ${maxBytes} bytes); export refused`,
-		)
-	}
-}
+export class StoreOverBound extends Schema.TaggedError<StoreOverBound>()(
+	"StoreOverBound",
+	{
+		usedBytes: Schema.Number,
+		maxBytes: Schema.Number,
+		message: Schema.String,
+	},
+) {}
+
+export class StoreBackend extends Schema.TaggedError<StoreBackend>()(
+	"StoreBackend",
+	{
+		message: Schema.String,
+	},
+) {}
+
+export type TelemetryReaderError =
+	| StoreBackend
+	| QueryOverloaded
+	| QueryDeadlineExceeded
+	| QueryUnavailable
 
 /**
  * How this TelemetryStore instance behaves:
@@ -2209,7 +2235,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				const room = yield* dbGate.withPermits(1)(makeRoomUnsafe())
 				if (!room.hasRoom) {
 					return yield* Effect.fail(
-						new StoreOverBound(room.usedBytes, room.maxBytes),
+						new StoreOverBound({
+							usedBytes: room.usedBytes,
+							maxBytes: room.maxBytes,
+							message: `store is over its size bound (${room.usedBytes} of ${room.maxBytes} bytes); export refused`,
+						}),
 					)
 				}
 				let insertedSpans = 0
@@ -2286,7 +2316,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			const room = yield* dbGate.withPermits(1)(makeRoomUnsafe())
 			if (!room.hasRoom) {
 				return yield* Effect.fail(
-					new StoreOverBound(room.usedBytes, room.maxBytes),
+					new StoreOverBound({
+						usedBytes: room.usedBytes,
+						maxBytes: room.maxBytes,
+						message: `store is over its size bound (${room.usedBytes} of ${room.maxBytes} bytes); export refused`,
+					}),
 				)
 			}
 			let insertedLogs = 0
@@ -3715,10 +3749,12 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				)
 
 				const toolCalls = toolCallRows.map((tc) => {
-					const tcAttrs = JSON.parse(tc.attributes_json) as Record<
-						string,
-						string
-					>
+					let tcAttrs: Record<string, string>
+					try {
+						tcAttrs = JSON.parse(tc.attributes_json) as Record<string, string>
+					} catch {
+						tcAttrs = EMPTY_RECORD
+					}
 					return {
 						name:
 							tcAttrs["ai.toolCall.name"] ??
@@ -3977,27 +4013,54 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			},
 		)
 
+		const toStoreBackend = (error: unknown): StoreBackend =>
+			error instanceof StoreBackend
+				? error
+				: new StoreBackend({
+						message: error instanceof Error ? error.message : String(error),
+					})
+		const wrapReader = <A, E, R>(
+			effect: Effect.Effect<A, E, R>,
+		): Effect.Effect<A, StoreBackend, R> =>
+			effect.pipe(Effect.mapError(toStoreBackend))
+		const wrapReaderMethod =
+			<Args extends readonly unknown[], A, E, R>(
+				method: (...args: Args) => Effect.Effect<A, E, R>,
+			) =>
+			(...args: Args): Effect.Effect<A, StoreBackend, R> =>
+				wrapReader(method(...args))
+		const wrapIngestMethod =
+			<Args extends readonly unknown[], A, E, R>(
+				method: (...args: Args) => Effect.Effect<A, E, R>,
+			) =>
+			(...args: Args): Effect.Effect<A, StoreOverBound | StoreBackend, R> =>
+				method(...args).pipe(
+					Effect.mapError((error): StoreOverBound | StoreBackend =>
+						error instanceof StoreOverBound ? error : toStoreBackend(error),
+					),
+				)
+
 		return TelemetryStore.of({
-			ingestTraces,
-			ingestLogs,
-			listServices,
-			listRecentTraces,
-			listTraceSummaries,
-			searchTraces,
-			searchTraceSummaries,
-			traceStats,
-			getTrace,
-			getSpan,
-			listTraceSpans,
-			searchSpans,
-			searchLogs,
-			logStats,
-			listFacets,
-			listRecentLogs,
-			listTraceLogs,
-			searchAiCalls,
-			getAiCall,
-			aiCallStats,
+			ingestTraces: wrapIngestMethod(ingestTraces),
+			ingestLogs: wrapIngestMethod(ingestLogs),
+			listServices: wrapReader(listServices),
+			listRecentTraces: wrapReaderMethod(listRecentTraces),
+			listTraceSummaries: wrapReaderMethod(listTraceSummaries),
+			searchTraces: wrapReaderMethod(searchTraces),
+			searchTraceSummaries: wrapReaderMethod(searchTraceSummaries),
+			traceStats: wrapReaderMethod(traceStats),
+			getTrace: wrapReaderMethod(getTrace),
+			getSpan: wrapReaderMethod(getSpan),
+			listTraceSpans: wrapReaderMethod(listTraceSpans),
+			searchSpans: wrapReaderMethod(searchSpans),
+			searchLogs: wrapReaderMethod(searchLogs),
+			logStats: wrapReaderMethod(logStats),
+			listFacets: wrapReaderMethod(listFacets),
+			listRecentLogs: wrapReaderMethod(listRecentLogs),
+			listTraceLogs: wrapReaderMethod(listTraceLogs),
+			searchAiCalls: wrapReaderMethod(searchAiCalls),
+			getAiCall: wrapReaderMethod(getAiCall),
+			aiCallStats: wrapReaderMethod(aiCallStats),
 			runRetentionNow: Effect.asVoid(cleanupExpired()),
 			makeRoom: makeRoom(),
 			holdSizeBound: holdSizeBound(),
