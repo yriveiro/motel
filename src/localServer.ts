@@ -5,6 +5,7 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpMiddleware from "effect/http/HttpMiddleware"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as HttpStaticServer from "effect/http/HttpStaticServer"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { config } from "./config.js"
@@ -25,6 +26,7 @@ import {
 	type OtlpEncoding,
 	otlpErrorResponse,
 	otlpSuccessResponse,
+	RESOURCE_EXHAUSTED,
 	readOtlpPayload,
 	unsupportedMediaTypeResponse,
 } from "./otlpHttp.js"
@@ -259,6 +261,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								onFailure: (error) => ({
 									_tag: "failed" as const,
 									message: errorMessage(error),
+									overBound:
+										error._tag === "IngestError" && error.kind === "overBound",
 								}),
 								onSuccess: (value) => ({
 									_tag: "ingested" as const,
@@ -267,6 +271,18 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							},
 						)
 						if (ingested._tag === "failed") {
+							if (ingested.overBound) {
+								return HttpServerResponse.setHeader(
+									otlpErrorResponse(
+										encoding,
+										429,
+										RESOURCE_EXHAUSTED,
+										ingested.message,
+									),
+									"retry-after",
+									"1",
+								)
+							}
 							return otlpErrorResponse(
 								encoding,
 								500,
@@ -316,6 +332,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								onFailure: (error) => ({
 									_tag: "failed" as const,
 									message: errorMessage(error),
+									overBound:
+										error._tag === "IngestError" && error.kind === "overBound",
 								}),
 								onSuccess: (value) => ({
 									_tag: "ingested" as const,
@@ -324,6 +342,18 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							},
 						)
 						if (ingested._tag === "failed") {
+							if (ingested.overBound) {
+								return HttpServerResponse.setHeader(
+									otlpErrorResponse(
+										encoding,
+										429,
+										RESOURCE_EXHAUSTED,
+										ingested.message,
+									),
+									"retry-after",
+									"1",
+								)
+							}
 							return otlpErrorResponse(
 								encoding,
 								500,
