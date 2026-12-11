@@ -352,6 +352,28 @@ describe("createMotelLifecycle", () => {
 		expect(calls).toEqual(["daemon.ensure"])
 	})
 
+	test("routes every operation to the daemon for an explicit isolated runtime directory without consulting the service", async () => {
+		const calls: string[] = []
+		const lifecycle = createMotelLifecycle({
+			runtimeDir: "/tmp/motel-release-isolation",
+			service: fakeService(serviceStatus(), calls, true),
+			daemon: fakeDaemon(daemonStatus(), calls),
+		})
+
+		await Effect.runPromise(lifecycle.start)
+		await Effect.runPromise(lifecycle.status)
+		await Effect.runPromise(lifecycle.stop)
+		await Effect.runPromise(lifecycle.restart)
+
+		expect(calls).toEqual([
+			"daemon.ensure",
+			"daemon.getStatus",
+			"daemon.stop",
+			"daemon.stop",
+			"daemon.ensure",
+		])
+	})
+
 	test("projects unknown state through status without failing", async () => {
 		const calls: string[] = []
 		const service = serviceStatus({ manager: "unknown" })
