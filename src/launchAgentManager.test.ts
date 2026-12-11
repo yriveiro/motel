@@ -5,9 +5,9 @@ import type { DaemonStatus } from "./daemon.js"
 import {
 	buildLaunchAgentSpec,
 	createLaunchAgentManager,
+	LaunchAgentError,
 	type LaunchAgentOperations,
 	type LaunchAgentSpec,
-	MACOS_ONLY_MESSAGE,
 } from "./launchAgent.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
 
@@ -715,31 +715,34 @@ describe("LaunchAgent manager", () => {
 		expect(harness.commands).toEqual([])
 	})
 
-	test("fails closed on non-macOS hosts without spawning anything", async () => {
-		const harness = makeHarness({ platform: "linux" })
+	test.each(["linux", "win32"] as const)(
+		"fails closed on %s hosts without spawning anything",
+		async (platform) => {
+			const harness = makeHarness({ platform })
 
-		expect(harness.manager.available).toBe(false)
-		await expect(Effect.runPromise(harness.manager.status)).rejects.toThrow(
-			MACOS_ONLY_MESSAGE,
-		)
-		await expect(
-			Effect.runPromise(harness.manager.install(false)),
-		).rejects.toThrow(MACOS_ONLY_MESSAGE)
-		await expect(Effect.runPromise(harness.manager.uninstall)).rejects.toThrow(
-			MACOS_ONLY_MESSAGE,
-		)
-		await expect(Effect.runPromise(harness.manager.start)).rejects.toThrow(
-			MACOS_ONLY_MESSAGE,
-		)
-		await expect(Effect.runPromise(harness.manager.stop)).rejects.toThrow(
-			MACOS_ONLY_MESSAGE,
-		)
-		await expect(Effect.runPromise(harness.manager.restart)).rejects.toThrow(
-			MACOS_ONLY_MESSAGE,
-		)
-		expect(harness.commands).toHaveLength(0)
-		expect(harness.touches).toBe(0)
-	})
+			expect(harness.manager.available).toBe(false)
+			const operations: Array<Effect.Effect<unknown, LaunchAgentError>> = [
+				harness.manager.status,
+				harness.manager.install(false),
+				harness.manager.uninstall,
+				harness.manager.start,
+				harness.manager.stop,
+				harness.manager.restart,
+			]
+			for (const operation of operations) {
+				const error = await Effect.runPromise(Effect.flip(operation))
+				expect(error).toBeInstanceOf(LaunchAgentError)
+				expect(error.reason).toBe("unsupported-platform")
+				expect(error.message).toBe(
+					"Motel service management is available only on macOS LaunchAgent hosts.",
+				)
+			}
+			expect(harness.commands).toEqual([])
+			expect(harness.events).toEqual([])
+			expect(harness.writes).toBe(0)
+			expect(harness.touches).toBe(0)
+		},
+	)
 
 	test("boots out the loaded target before replacing a divergent plist on install", async () => {
 		const harness = makeHarness({

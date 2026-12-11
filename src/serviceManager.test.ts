@@ -89,7 +89,10 @@ describe("createServiceManager on unsupported platforms", () => {
 	test.each(["linux", "win32"] as const)(
 		"%s returns an unavailable manager failing with the neutral typed error",
 		async (platform) => {
-			const manager = createServiceManager(platform)
+			const calls: string[] = []
+			const manager = createServiceManager(platform, {
+				manager: fakeManager(launchAgentStatus(), calls),
+			})
 
 			expect(manager.available).toBe(false)
 			const operations: Array<Effect.Effect<unknown, ServiceError>> = [
@@ -108,6 +111,7 @@ describe("createServiceManager on unsupported platforms", () => {
 					"Motel service management is available only on macOS LaunchAgent hosts.",
 				)
 			}
+			expect(calls).toEqual([])
 		},
 	)
 
