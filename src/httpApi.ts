@@ -17,7 +17,7 @@ import {
 	TraceSpanStatus,
 	TraceSummaryItem,
 } from "./domain.js"
-import { IngestReadiness } from "./services/ingestReadiness.js"
+import { IngestReadiness, IngestState } from "./services/ingestReadiness.js"
 
 const Cursor = Schema.Union([
 	Schema.Struct({
@@ -106,7 +106,7 @@ const Health = Schema.Struct({
 				"Managed-daemon instance nonce used for readiness and safe shutdown identity checks.",
 		}),
 	),
-	ingest: IngestReadiness.pipe(
+	ingest: IngestState.pipe(
 		Schema.annotateKey({
 			description:
 				"Cached ingest readiness. 'ready' means the worker can take the SQLite write lock. 'starting' means the startup probe has not finished. 'failed' means the last probe or ingest failed.",
@@ -318,6 +318,14 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						OpenApi.Description,
 						"Returns liveness, identity fields (pid, url, workdir, startedAt, version), and cached ingest readiness. Doubles as the MCP discovery handshake: clients compare the returned pid against a registry entry to detect stale registrations that now point at an impostor process on the same port.",
 					),
+
+				HttpApiEndpoint.get("readiness", "/api/readiness", {
+					success: IngestReadiness,
+					error: IngestReadiness.pipe(HttpApiSchema.status(503)),
+				}).annotate(
+					OpenApi.Summary,
+					"Cached writer readiness and progress; does not enqueue database work",
+				),
 
 				HttpApiEndpoint.post("ingestTraces", "/v1/traces", {
 					payload: OtlpIngestPayload,

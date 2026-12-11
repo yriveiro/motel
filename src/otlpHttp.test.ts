@@ -86,11 +86,19 @@ describe("negotiateOtlpEncoding", () => {
 
 describe("readOtlpPayload JSON", () => {
 	it("treats an empty body as an empty export request", async () => {
-		expect(await readJson("")).toEqual({ _tag: "payload", payload: {} })
+		expect(await readJson("")).toEqual({
+			_tag: "payload",
+			payload: {},
+			bytes: 0,
+		})
 	})
 
 	it("parses a padded empty object", async () => {
-		expect(await readJson(" { } ")).toEqual({ _tag: "payload", payload: {} })
+		expect(await readJson(" { } ")).toEqual({
+			_tag: "payload",
+			payload: {},
+			bytes: 5,
+		})
 	})
 
 	it("rejects malformed JSON", async () => {
@@ -113,6 +121,7 @@ describe("readOtlpPayload JSON", () => {
 		expect(await readJson('{"resourceSpans":[]}')).toEqual({
 			_tag: "payload",
 			payload: { resourceSpans: [] },
+			bytes: 20,
 		})
 	})
 })
@@ -130,7 +139,7 @@ describe("readOtlpPayload protobuf", () => {
 				"Invalid.",
 			),
 		)
-		expect(payload).toEqual({ _tag: "payload", payload: 3 })
+		expect(payload).toEqual({ _tag: "payload", payload: 3, bytes: 3 })
 	})
 
 	it("rejects undecodable bytes", async () => {

@@ -15,7 +15,7 @@ export interface OtlpHttpRequest {
 }
 
 export type OtlpPayload<T> =
-	| { readonly _tag: "payload"; readonly payload: T }
+	| { readonly _tag: "payload"; readonly payload: T; readonly bytes: number }
 	| { readonly _tag: "invalid"; readonly message: string }
 
 export interface IngestCount {
@@ -41,7 +41,7 @@ const decodeJsonPayload = <T>(
 	invalidMessage: string,
 ): OtlpPayload<T> => {
 	if (text.trim() === "") {
-		return { _tag: "payload", payload: {} as T }
+		return { _tag: "payload", payload: {} as T, bytes: 0 }
 	}
 	try {
 		const parsed: unknown = JSON.parse(text)
@@ -52,7 +52,11 @@ const decodeJsonPayload = <T>(
 		) {
 			return invalid(invalidMessage)
 		}
-		return { _tag: "payload", payload: parsed as T }
+		return {
+			_tag: "payload",
+			payload: parsed as T,
+			bytes: new TextEncoder().encode(text).byteLength,
+		}
 	} catch {
 		return invalid(invalidMessage)
 	}
@@ -90,6 +94,7 @@ export const readOtlpPayload = <T>(
 						return {
 							_tag: "payload",
 							payload: decodeProtobuf(new Uint8Array(buffer)),
+							bytes: buffer.byteLength,
 						}
 					} catch {
 						return invalid(invalidMessage)

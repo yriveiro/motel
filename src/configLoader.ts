@@ -80,6 +80,9 @@ const otelConfig = Config.all({
 		"MOTEL_OTEL_RETENTION_INTERVAL_SECONDS",
 		10,
 	),
+	ingestDiagnosticsChannel: optionalTrimmedString(
+		"MOTEL_INGEST_DIAGNOSTICS_CHANNEL",
+	),
 })
 
 export const resolveUrl = (base: URL, path: string) =>
@@ -155,6 +158,7 @@ export const loadConfig = (environment: NodeJS.ProcessEnv = process.env) => {
 			retentionLogBatch: raw.retentionLogBatch,
 			evictionLowWaterPercent: raw.evictionLowWaterPercent,
 			retentionIntervalSeconds: raw.retentionIntervalSeconds,
+			ingestDiagnosticsChannel: raw.ingestDiagnosticsChannel,
 		},
 		explicitServiceName,
 	} as const
