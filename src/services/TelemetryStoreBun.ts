@@ -189,9 +189,7 @@ export const TelemetryStoreQueryWorkerLive = Layer.effect(
 			)
 			return { scope, store: Context.get(context, TelemetryStore) }
 		})
-		const current = yield* open.pipe(
-			Effect.retry(queryWorkerBootstrapSchedule),
-		)
+		const current = yield* open.pipe(Effect.retry(queryWorkerBootstrapSchedule))
 		yield* Effect.addFinalizer(() => Scope.close(current.scope, Exit.void))
 		return TelemetryStoreReadonly.of(current.store)
 	}),
