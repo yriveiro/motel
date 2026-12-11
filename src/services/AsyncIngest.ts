@@ -17,7 +17,7 @@
  * queue them on SQLite's lock.
  */
 
-import { Context, Effect, Layer, Schema, Scope } from "effect"
+import { Cause, Context, Effect, Layer, Schema, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
@@ -51,6 +51,49 @@ export class AsyncIngest extends Context.Service<
 	AsyncIngest,
 	IngestClient & { readonly readiness: Effect.Effect<IngestReadiness> }
 >()("@motel/AsyncIngest") {}
+
+const ingestConnectionHooks = Layer.succeed(
+	RpcClient.ConnectionHooks,
+	RpcClient.ConnectionHooks.of({
+		onConnect: Effect.logInfo("motel.async-ingest.worker-connected"),
+		onDisconnect: Effect.logWarning("motel.async-ingest.worker-disconnected"),
+	}),
+)
+
+const asRecord = (value: unknown) =>
+	typeof value === "object" && value !== null
+		? (value as Record<string, unknown>)
+		: undefined
+
+const summarizeTracePayload = (input: { readonly payload: unknown }) => {
+	const resourceSpans = asRecord(input.payload)?.resourceSpans
+	const resources = Array.isArray(resourceSpans) ? resourceSpans : []
+	let spanCount = 0
+	for (const resource of resources) {
+		const scopeSpans = asRecord(resource)?.scopeSpans
+		if (!Array.isArray(scopeSpans)) continue
+		for (const scope of scopeSpans) {
+			const spans = asRecord(scope)?.spans
+			if (Array.isArray(spans)) spanCount += spans.length
+		}
+	}
+	return { resourceSpans: resources.length, spanCount }
+}
+
+const summarizeLogPayload = (input: { readonly payload: unknown }) => {
+	const resourceLogs = asRecord(input.payload)?.resourceLogs
+	const resources = Array.isArray(resourceLogs) ? resourceLogs : []
+	let logCount = 0
+	for (const resource of resources) {
+		const scopeLogs = asRecord(resource)?.scopeLogs
+		if (!Array.isArray(scopeLogs)) continue
+		for (const scope of scopeLogs) {
+			const logRecords = asRecord(scope)?.logRecords
+			if (Array.isArray(logRecords)) logCount += logRecords.length
+		}
+	}
+	return { resourceLogs: resources.length, logCount }
+}
 
 export const AsyncIngestLive = Layer.effect(
 	AsyncIngest,
@@ -99,7 +142,7 @@ export const AsyncIngestLive = Layer.effect(
 				const protocolContext = yield* buildIngestWorkerProtocol(
 					clientScope,
 					spawnWorker,
-				)
+				).pipe(Effect.provide(ingestConnectionHooks))
 				return yield* RpcClient.make(IngestRpcs).pipe(
 					Effect.provide(protocolContext),
 					Effect.provideService(Scope.Scope, clientScope),
@@ -141,26 +184,50 @@ export const AsyncIngestLive = Layer.effect(
 			ingestTraces: (input, options) =>
 				track(
 					input.bytes ?? 0,
-					Effect.flatMap(getClient, (entry) =>
-						entry.client.ingestTraces(input, options).pipe(
+					Effect.gen(function* () {
+						yield* Effect.logInfo("motel.async-ingest.traces-dispatch").pipe(
+							Effect.annotateLogs(summarizeTracePayload(input)),
+						)
+						const entry = yield* getClient
+						return yield* entry.client.ingestTraces(input, options).pipe(
+							Effect.tapCause((cause) =>
+								Effect.logError("motel.async-ingest.traces-rpc-failed").pipe(
+									Effect.annotateLogs({
+										cause: Cause.pretty(cause),
+										...summarizeTracePayload(input),
+									}),
+								),
+							),
 							Effect.tap(() => markReady),
 							Effect.tapError((error) =>
 								isTransportFailure(error) ? failClient(entry) : markFailed,
 							),
-						),
-					),
+						)
+					}),
 				),
 			ingestLogs: (input, options) =>
 				track(
 					input.bytes ?? 0,
-					Effect.flatMap(getClient, (entry) =>
-						entry.client.ingestLogs(input, options).pipe(
+					Effect.gen(function* () {
+						yield* Effect.logInfo("motel.async-ingest.logs-dispatch").pipe(
+							Effect.annotateLogs(summarizeLogPayload(input)),
+						)
+						const entry = yield* getClient
+						return yield* entry.client.ingestLogs(input, options).pipe(
+							Effect.tapCause((cause) =>
+								Effect.logError("motel.async-ingest.logs-rpc-failed").pipe(
+									Effect.annotateLogs({
+										cause: Cause.pretty(cause),
+										...summarizeLogPayload(input),
+									}),
+								),
+							),
 							Effect.tap(() => markReady),
 							Effect.tapError((error) =>
 								isTransportFailure(error) ? failClient(entry) : markFailed,
 							),
-						),
-					),
+						)
+					}),
 				),
 			ping: (input, options) =>
 				Effect.flatMap(getClient, (entry) => entry.client.ping(input, options)),
