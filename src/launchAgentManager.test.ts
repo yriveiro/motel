@@ -59,6 +59,7 @@ const makeHarness = (
 		readonly programExists?: boolean
 		readonly bootoutFails?: boolean
 		readonly malformed?: boolean
+		readonly plutilFails?: boolean
 		readonly platform?: NodeJS.Platform
 		readonly ingestAfterPolls?: number
 	} = {},
@@ -115,6 +116,9 @@ const makeHarness = (
 					: { exitCode: 0, stdout: "OK", stderr: "" }
 			}
 			if (command === "plutil" && args[0] === "-convert") {
+				if (options.plutilFails) {
+					return { exitCode: 1, stdout: "", stderr: "invalid plist" }
+				}
 				if (malformed) {
 					return { exitCode: 0, stdout: "{", stderr: "" }
 				}
@@ -249,6 +253,35 @@ describe("LaunchAgent manager", () => {
 		expect(status.manager).toBe("not-loaded")
 		expect(status.running).toBe(false)
 		expect(status.jobPid).toBeNull()
+	})
+
+	test("reports a plutil parse failure as a malformed configuration diagnostic", async () => {
+		const harness = makeHarness({ installed: true, plutilFails: true })
+
+		const status = await Effect.runPromise(harness.manager.status)
+
+		expect(status.configuration).toBe("malformed")
+		expect(status.configurationDetails).toEqual(["invalid plist"])
+		expect(status.manager).toBe("not-loaded")
+	})
+
+	test("probes launchctl print for a divergent definition", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: { ...plistValue(spec), Label: "other" },
+			launchctl: "loaded",
+		})
+
+		const status = await Effect.runPromise(harness.manager.status)
+
+		expect(status.configuration).toBe("divergent")
+		expect(status.configurationDetails).toEqual(["Label"])
+		expect(status.manager).toBe("loaded")
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith(`launchctl print ${spec.target}`),
+			),
+		).toBe(true)
 	})
 
 	test("installs a fresh service and waits for readiness", async () => {
@@ -543,11 +576,7 @@ describe("LaunchAgent manager", () => {
 		const result = await Effect.runPromise(harness.manager.uninstall)
 
 		expect(result).toEqual({ removed: false, unloaded: true })
-		expect(
-			harness.commands.some((command) =>
-				command.startsWith("launchctl bootout"),
-			),
-		).toBe(true)
+		expect(harness.commands).toContain(`launchctl bootout ${spec.target}`)
 	})
 
 	test("does not unlink the plist when bootout fails", async () => {
