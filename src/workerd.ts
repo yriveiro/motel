@@ -39,6 +39,7 @@ interface DurableObjectTransactionLike {
 
 interface DurableObjectStorageLike {
 	readonly sql: {
+		readonly databaseSize: number
 		exec: (
 			sql: string,
 			...bindings: ReadonlyArray<unknown>
@@ -202,11 +203,21 @@ const wrapManualTransactions = (
 			catch: (cause) => cause,
 		}).pipe(Effect.ignore, Effect.as([] as readonly Record<string, unknown>[]))
 	})
+	const pageSize = Effect.succeed([{ page_size: 4096 }])
+	const pageCount = Effect.suspend(() =>
+		Effect.succeed([
+			{ page_count: Math.ceil(storage.sql.databaseSize / 4096) },
+		]),
+	)
+	const freelistCount = Effect.succeed([{ freelist_count: 0 }])
 	const unsafe = ((sql: string, params?: ReadonlyArray<unknown>) => {
 		const statement = sql.trim().toUpperCase()
 		if (statement === "BEGIN IMMEDIATE") return begin
 		if (statement === "COMMIT") return commit
 		if (statement === "ROLLBACK") return rollback
+		if (statement === "PRAGMA PAGE_COUNT") return pageCount
+		if (statement === "PRAGMA FREELIST_COUNT") return freelistCount
+		if (statement === "PRAGMA PAGE_SIZE") return pageSize
 		return originalUnsafe(sql, params)
 	}) as SqlClient["unsafe"]
 	return Object.assign(client, { unsafe })
@@ -290,7 +301,7 @@ export class MotelCollector extends DurableObjectBase {
 		const storeLayer = makeTelemetryStoreLayer({
 			readonly: false,
 			runRetention: false,
-			capabilities: neutralTelemetryStoreCapabilities,
+			capabilities: { ...neutralTelemetryStoreCapabilities, sizeProbe: true },
 		}).pipe(Layer.provide(sqlLayer))
 		const toIngestError = (cause: unknown) =>
 			new IngestError({
