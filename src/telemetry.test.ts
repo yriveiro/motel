@@ -703,7 +703,7 @@ describe("motel telemetry store", () => {
 		}
 	})
 
-	it("retention cleans orphan log indexes even when no logs are deleted", async () => {
+	it("retention cleans orphan log attributes and indexed bodies follow log deletes", async () => {
 		const probe = new Database(dbPath)
 		try {
 			probe
@@ -711,11 +711,12 @@ describe("motel telemetry store", () => {
 					`INSERT INTO log_attributes(log_id, key, value) VALUES (?, 'orphan', 'value')`,
 				)
 				.run(9_999_999)
-			probe
+			const inserted = probe
 				.query(
-					`INSERT INTO log_body_fts(log_id, body) VALUES (?, 'orphan body')`,
+					`INSERT INTO logs (service_name, severity_text, timestamp_ms, body, attributes_json, resource_json) VALUES ('orphan-svc', 'INFO', ?, 'orphanbodyterm', '{}', '{}') RETURNING id`,
 				)
-				.run("9999999")
+				.get(Date.now()) as { id: number }
+			probe.query(`DELETE FROM logs WHERE id = ?`).run(inserted.id)
 		} finally {
 			probe.close()
 		}
@@ -741,7 +742,7 @@ describe("motel telemetry store", () => {
 				(
 					check
 						.query(
-							`SELECT COUNT(*) AS c FROM log_body_fts WHERE log_id = '9999999'`,
+							`SELECT COUNT(*) AS c FROM log_body_fts WHERE log_body_fts MATCH 'orphanbodyterm'`,
 						)
 						.get() as { c: number }
 				).c,
