@@ -117,6 +117,35 @@ describe("usesLaunchAgentRuntime", () => {
 			}),
 		).toBe(false)
 	})
+
+	test("rejects a divergent query URL even when the base URL is global", () => {
+		expect(
+			usesLaunchAgentRuntime({
+				environment: {
+					XDG_STATE_HOME: "/tmp/state",
+					MOTEL_OTEL_BASE_URL: "http://127.0.0.1:27686",
+					MOTEL_OTEL_QUERY_URL: "http://127.0.0.1:27687",
+				},
+			}),
+		).toBe(false)
+		expect(
+			usesLaunchAgentRuntime({
+				environment: {
+					XDG_STATE_HOME: "/tmp/state",
+					MOTEL_OTEL_BASE_URL: "https://127.0.0.1:27686",
+				},
+			}),
+		).toBe(false)
+		expect(
+			usesLaunchAgentRuntime({
+				environment: {
+					XDG_STATE_HOME: "/tmp/state",
+					MOTEL_OTEL_QUERY_URL: "not a url",
+					MOTEL_OTEL_BASE_URL: "http://127.0.0.1:27686",
+				},
+			}),
+		).toBe(false)
+	})
 })
 
 describe("createMotelLifecycle", () => {
@@ -223,9 +252,46 @@ describe("createMotelLifecycle", () => {
 			daemon: fakeDaemon(daemonStatus(), calls),
 		})
 
-		await expect(Effect.runPromise(lifecycle.stop)).rejects.toThrow(
-			/Unable to determine/,
-		)
+		for (const operation of [
+			lifecycle.start,
+			lifecycle.stop,
+			lifecycle.restart,
+		]) {
+			await expect(Effect.runPromise(operation)).rejects.toThrow(
+				/Unable to determine/,
+			)
+		}
+		expect(calls).toEqual([
+			"service.status",
+			"service.status",
+			"service.status",
+		])
+	})
+
+	test("never consults the service for a divergent query URL identity", async () => {
+		const calls: string[] = []
+		const lifecycle = createMotelLifecycle({
+			environment: {
+				XDG_STATE_HOME: "/tmp/state",
+				MOTEL_OTEL_BASE_URL: "http://127.0.0.1:27686",
+				MOTEL_OTEL_QUERY_URL: "http://127.0.0.1:27687",
+			},
+			service: fakeService(serviceStatus(), calls),
+			daemon: fakeDaemon(daemonStatus(), calls),
+		})
+
+		await Effect.runPromise(lifecycle.start)
+		await Effect.runPromise(lifecycle.status)
+		await Effect.runPromise(lifecycle.stop)
+		await Effect.runPromise(lifecycle.restart)
+
+		expect(calls).toEqual([
+			"daemon.ensure",
+			"daemon.getStatus",
+			"daemon.stop",
+			"daemon.stop",
+			"daemon.ensure",
+		])
 	})
 
 	test("restarts a missing unloaded service through the daemon", async () => {

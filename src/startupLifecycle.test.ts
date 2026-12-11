@@ -134,6 +134,21 @@ describe("stopConflictingDaemon", () => {
 		expect(calls).toEqual(["service.status"])
 	})
 
+	test("refuses when a loaded job has no pid to match", async () => {
+		const calls: string[] = []
+		await expect(
+			stopConflictingDaemon(conflictStatus(), {
+				service: fakeService(
+					serviceStatus({ manager: "loaded", jobPid: null }),
+					calls,
+				),
+				createManager: fakeManager(calls),
+				runtime: () => true,
+			}),
+		).rejects.toThrow(/definition is present/)
+		expect(calls).toEqual(["service.status"])
+	})
+
 	test("refuses when launchctl state is unknown", async () => {
 		const calls: string[] = []
 		await expect(

@@ -35,21 +35,39 @@ export type ServiceLifecycleOptions = DaemonIdentityOptions & {
 
 const normalizeUrl = (url: string) => url.replace(/\/+$/, "")
 
+const originOf = (url: string): string | null => {
+	try {
+		const parsed = new URL(url)
+		return `${parsed.protocol}//${parsed.host}`
+	} catch {
+		return null
+	}
+}
+
 export const usesLaunchAgentRuntime = (
 	options: DaemonIdentityOptions = {},
 ): boolean => {
 	const identity = resolveDaemonIdentity(options)
+	const environment = options.environment ?? process.env
 	const home = options.environment?.HOME?.trim()
-	const target = buildLaunchAgentSpec({
+	const spec = buildLaunchAgentSpec({
 		home,
 		environment: options.environment,
-	}).identity
+	})
+	const target = spec.identity
+	const baseUrl = environment.MOTEL_OTEL_BASE_URL?.trim()
+	const queryUrl = environment.MOTEL_OTEL_QUERY_URL?.trim()
+	const effectiveBaseUrl = baseUrl || queryUrl || identity.baseUrl
+	const effectiveQueryUrl = queryUrl || baseUrl || identity.baseUrl
+	const targetQueryUrl = spec.environment.MOTEL_OTEL_QUERY_URL
 	return (
 		path.resolve(identity.runtimeDir) === path.resolve(target.runtimeDir) &&
 		path.resolve(identity.databasePath) === path.resolve(target.databasePath) &&
 		normalizeUrl(identity.baseUrl) === normalizeUrl(target.baseUrl) &&
 		identity.host === target.host &&
-		identity.port === target.port
+		identity.port === target.port &&
+		originOf(effectiveBaseUrl) === originOf(target.baseUrl) &&
+		originOf(effectiveQueryUrl) === originOf(targetQueryUrl ?? target.baseUrl)
 	)
 }
 
