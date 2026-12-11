@@ -126,7 +126,7 @@ const logIngest = (
 // paginated response.
 type LogPageQuery = {
 	readonly limit: number
-	readonly lookbackMinutes: number
+	readonly lookbackMinutes: number | undefined
 	readonly cursor: Parameters<typeof logCursorArgs>[0]
 	readonly attributeFilters: Readonly<Record<string, string>>
 	readonly attributeContainsFilters: Readonly<Record<string, string>>
@@ -469,7 +469,9 @@ const makeTelemetryGroupLive = (options: MotelHttpOptions) =>
 								store,
 								{
 									limit: query.limit,
-									lookbackMinutes: Duration.toMinutes(query.lookback),
+									lookbackMinutes: query.lookback
+										? Duration.toMinutes(query.lookback)
+										: undefined,
 									cursor: query.cursor ?? null,
 									...filters,
 								},
@@ -489,7 +491,9 @@ const makeTelemetryGroupLive = (options: MotelHttpOptions) =>
 								store,
 								{
 									limit: query.limit,
-									lookbackMinutes: Duration.toMinutes(query.lookback),
+									lookbackMinutes: query.lookback
+										? Duration.toMinutes(query.lookback)
+										: undefined,
 									cursor: query.cursor ?? null,
 									...filters,
 								},

@@ -22,13 +22,16 @@ const formatLookback = (minutes: number) => {
 
 export const listMeta = (input: {
 	readonly limit: number
-	readonly lookbackMinutes: number
+	readonly lookbackMinutes: number | undefined
 	readonly returned: number
 	readonly truncated: boolean
 	readonly nextCursor: CursorShape | null
 }) => ({
 	limit: input.limit,
-	lookback: formatLookback(input.lookbackMinutes),
+	lookback:
+		input.lookbackMinutes == null
+			? "all"
+			: formatLookback(input.lookbackMinutes),
 	returned: input.returned,
 	truncated: input.truncated,
 	nextCursor: input.nextCursor,
@@ -60,7 +63,10 @@ export const paginateSummaries = (
 
 export const paginateLogs = (
 	logs: readonly LogItem[],
-	options: { readonly limit: number; readonly lookbackMinutes: number },
+	options: {
+		readonly limit: number
+		readonly lookbackMinutes: number | undefined
+	},
 ) => {
 	const page = logs.slice(0, options.limit)
 	const last = page.at(-1)

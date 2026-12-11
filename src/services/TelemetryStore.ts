@@ -38,6 +38,7 @@ import {
 	type OtlpLogExportRequest,
 	type OtlpTraceExportRequest,
 	parseAnyValue,
+	severityTextFromNumber,
 	spanKindLabel,
 	spanStatusLabel,
 	stringifyValue,
@@ -2389,7 +2390,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 										normalizeOtlpBinaryId(rawSpanId, 8),
 										serviceName,
 										scopeName,
-										record.severityText ?? "INFO",
+										record.severityText ??
+											severityTextFromNumber(record.severityNumber) ??
+											"INFO",
 										timestampMs,
 										body,
 										JSON.stringify(attributes),

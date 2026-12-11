@@ -588,4 +588,69 @@ describe("OTLP HTTP ingest negotiation", () => {
 			}
 		}
 	}, 10_000)
+
+	test("returns logs older than the default lookback for a trace id without lookback", async () => {
+		const service = serviceName("old-trace-logs")
+		const traceId = "aa".repeat(16)
+		const spanId = "bb".repeat(8)
+		const oldNanos = String(
+			BigInt(Date.now() - 2 * 60 * 60 * 1000) * 1_000_000n,
+		)
+		const response = await post("/v1/logs", {
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				resourceLogs: [
+					{
+						resource: {
+							attributes: [
+								{ key: "service.name", value: { stringValue: service } },
+							],
+						},
+						scopeLogs: [
+							{
+								scope: { name: "fixture" },
+								logRecords: [
+									{
+										timeUnixNano: oldNanos,
+										severityText: "INFO",
+										body: { stringValue: "old trace log" },
+										traceId,
+										spanId,
+									},
+								],
+							},
+						],
+					},
+				],
+			}),
+		})
+		expect(response.status).toBe(200)
+
+		const byTrace = await fetch(`${baseUrl}/api/traces/${traceId}/logs`)
+		const traceBody = (await byTrace.json()) as {
+			data: ReadonlyArray<{ body: string }>
+			meta: { lookback: string }
+		}
+		expect(byTrace.status).toBe(200)
+		expect(traceBody.data.map((log) => log.body)).toContain("old trace log")
+		expect(traceBody.meta.lookback).toBe("all")
+
+		const bySpan = await fetch(`${baseUrl}/api/spans/${spanId}/logs`)
+		const spanBody = (await bySpan.json()) as {
+			data: ReadonlyArray<{ body: string }>
+		}
+		expect(spanBody.data.map((log) => log.body)).toContain("old trace log")
+
+		const bounded = await fetch(
+			`${baseUrl}/api/traces/${traceId}/logs?lookback=30m`,
+		)
+		const boundedBody = (await bounded.json()) as {
+			data: ReadonlyArray<{ body: string }>
+			meta: { lookback: string }
+		}
+		expect(boundedBody.data.map((log) => log.body)).not.toContain(
+			"old trace log",
+		)
+		expect(boundedBody.meta.lookback).toBe("30m")
+	}, 10_000)
 })

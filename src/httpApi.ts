@@ -264,6 +264,12 @@ const LookbackParam = LookbackDuration.pipe(
 				"Time window to look back. Examples: 30m, 1h, 6h, 1d. Default: 60m",
 		}),
 )
+const OptionalLookbackParam = Schema.optionalKey(LookbackDuration).pipe(
+	Schema.annotateKey({
+		description:
+			"Time window to look back. Examples: 30m, 1h, 6h, 1d. Omit for no time bound (ID-scoped fetches).",
+	}),
+)
 const TraceLimitParam = Schema.Number.check(
 	Schema.isBetween({ minimum: 1, maximum: 500 }),
 ).pipe(
@@ -471,7 +477,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						),
 					},
 					query: {
-						lookback: LookbackParam,
+						lookback: OptionalLookbackParam,
 						limit: LogLimitParam,
 						cursor: CursorParam,
 					},
@@ -481,7 +487,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 					.annotate(OpenApi.Summary, "Get logs for a trace")
 					.annotate(
 						OpenApi.Description,
-						"Returns log records correlated with the given trace, across all spans. Ordered by timestamp descending. Supports cursor pagination and bounded lookback/limit defaults.",
+						"Returns log records correlated with the given trace, across all spans. Ordered by timestamp descending. Supports cursor pagination. Lookback is unbounded unless explicitly passed.",
 					),
 
 				HttpApiEndpoint.get("traceSpans", "/api/traces/:traceId/spans", {
@@ -527,7 +533,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						),
 					},
 					query: {
-						lookback: LookbackParam,
+						lookback: OptionalLookbackParam,
 						limit: LogLimitParam,
 						cursor: CursorParam,
 					},
@@ -537,7 +543,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 					.annotate(OpenApi.Summary, "Get logs for a span")
 					.annotate(
 						OpenApi.Description,
-						"Returns log records correlated with the given span. Ordered by timestamp descending. Supports cursor pagination and bounded lookback/limit defaults.",
+						"Returns log records correlated with the given span. Ordered by timestamp descending. Supports cursor pagination. Lookback is unbounded unless explicitly passed.",
 					),
 
 				HttpApiEndpoint.get("searchSpans", "/api/spans/search", {
