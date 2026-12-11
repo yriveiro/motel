@@ -307,6 +307,35 @@ describe("createMotelLifecycle", () => {
 		expect(calls).toEqual(["service.status"])
 	})
 
+	test("never falls through to PID control for a malformed service", async () => {
+		const calls: string[] = []
+		const lifecycle = createMotelLifecycle({
+			...identity,
+			service: fakeService(
+				serviceStatus({
+					configuration: "malformed",
+					configurationDetails: ["invalid plist"],
+					manager: "not-loaded",
+				}),
+				calls,
+			),
+			daemon: fakeDaemon(daemonStatus(), calls),
+		})
+
+		for (const operation of [
+			lifecycle.start,
+			lifecycle.stop,
+			lifecycle.restart,
+		]) {
+			await expect(Effect.runPromise(operation)).rejects.toThrow(/malformed/)
+		}
+		expect(calls).toEqual([
+			"service.status",
+			"service.status",
+			"service.status",
+		])
+	})
+
 	test("routes to the daemon when the runtime is isolated", async () => {
 		const calls: string[] = []
 		const lifecycle = createMotelLifecycle({
