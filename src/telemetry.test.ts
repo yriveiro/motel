@@ -38,13 +38,22 @@ describe("motel telemetry store", () => {
 		process.env.MOTEL_OTEL_DB_PATH = dbPath
 		process.env.MOTEL_OTEL_RETENTION_HOURS = "24"
 		const suffix = `?test=${Date.now()}`
-		;({ storeRuntime } = await import(`./runtime.ts${suffix}`))
 		;({
 			TelemetryStore,
 			queryWorkerBootstrapSchedule,
 			makeTelemetryStoreLayer,
 		} = await import(`./services/TelemetryStore.ts${suffix}`))
 		;({ motelOpenApiSpec } = await import(`./httpApi.ts${suffix}`))
+		// Build the store here with an explicit path. Importing runtime.ts would
+		// reuse a config.js cached by an earlier test file, whose database path
+		// differs, and the schema would land in the wrong file.
+		storeRuntime = ManagedRuntime.make(
+			makeTelemetryStoreLayer({
+				readonly: false,
+				runRetention: false,
+				databasePath: dbPath,
+			}),
+		)
 
 		const nowNanos = BigInt(Date.now()) * 1_000_000n
 		const oneSecond = 1_000_000_000n
