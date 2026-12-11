@@ -93,11 +93,6 @@ const healthPayload = () => ({
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error)
 
-// Query handlers resolve against the readonly store identifier so they
-// don't contend with the writer connection that owns ingest/retention.
-const withRead = <A>(
-	f: (store: TelemetryStoreReadonly["Service"]) => Effect.Effect<A, Error>,
-) => Effect.flatMap(TelemetryStoreReadonly, f)
 const INSERTED_SPANS_HEADER = "x-motel-inserted-spans"
 const INSERTED_LOGS_HEADER = "x-motel-inserted-logs"
 
@@ -125,6 +120,7 @@ type LogPageQuery = {
 }
 
 const loadLogsPage = (
+	store: TelemetryStoreReadonly["Service"],
 	query: LogPageQuery,
 	filters: {
 		readonly serviceName?: string | null
@@ -135,16 +131,14 @@ const loadLogsPage = (
 	},
 ) =>
 	Effect.map(
-		withRead((store) =>
-			store.searchLogs({
-				...filters,
-				...logCursorArgs(query.cursor),
-				attributeFilters: query.attributeFilters,
-				attributeContainsFilters: query.attributeContainsFilters,
-				lookbackMinutes: query.lookbackMinutes,
-				limit: query.limit + 1,
-			}),
-		),
+		store.searchLogs({
+			...filters,
+			...logCursorArgs(query.cursor),
+			attributeFilters: query.attributeFilters,
+			attributeContainsFilters: query.attributeContainsFilters,
+			lookbackMinutes: query.lookbackMinutes,
+			limit: query.limit + 1,
+		}),
 		(logs) => paginateLogs(logs, query),
 	)
 
@@ -243,516 +237,520 @@ export const withIngestShedTimeout = <A, E, R>(
 const TelemetryGroupLive = HttpApiBuilder.group(
 	MotelHttpApi,
 	"telemetry",
-	(handlers) =>
-		handlers
-			.handle("root", () =>
-				Effect.succeed(
-					"motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n",
-				),
-			)
-			.handle("health", () =>
-				HttpMiddleware.withLoggerDisabled(Effect.succeed(healthPayload())),
-			)
-			// OTLP ingest is routed to the worker thread via AsyncIngest
-			// so the main event loop stays free during heavy SQLite writes.
-			// Read queries use a separate query worker so synchronous SQLite
-			// work cannot block the HTTP event loop.
-			.handleRaw("ingestTraces", ({ request }) =>
-				HttpMiddleware.withLoggerDisabled(
-					Effect.gen(function* () {
-						const contentType = request.headers["content-type"]
-						const encoding = negotiateOtlpEncoding(contentType)
-						if (encoding === null) {
-							return unsupportedMediaTypeResponse(contentType)
-						}
-						const decoded = yield* readOtlpPayload(
-							request,
-							encoding,
-							decodeProtobufTraces,
-							"Invalid OTLP trace export payload.",
-						)
-						if (decoded._tag === "invalid") {
-							return otlpErrorResponse(
+	Effect.fn(function* (handlers) {
+		const ingest = yield* AsyncIngest
+		const store = yield* TelemetryStoreReadonly
+
+		return (
+			handlers
+				.handle("root", () =>
+					Effect.succeed(
+						"motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n",
+					),
+				)
+				.handle("health", () =>
+					HttpMiddleware.withLoggerDisabled(Effect.succeed(healthPayload())),
+				)
+				// OTLP ingest is routed to the worker thread via AsyncIngest
+				// so the main event loop stays free during heavy SQLite writes.
+				// Read queries use a separate query worker so synchronous SQLite
+				// work cannot block the HTTP event loop.
+				.handleRaw("ingestTraces", ({ request }) =>
+					HttpMiddleware.withLoggerDisabled(
+						Effect.gen(function* () {
+							const contentType = request.headers["content-type"]
+							const encoding = negotiateOtlpEncoding(contentType)
+							if (encoding === null) {
+								return unsupportedMediaTypeResponse(contentType)
+							}
+							const decoded = yield* readOtlpPayload(
+								request,
 								encoding,
-								400,
-								INVALID_ARGUMENT,
-								decoded.message,
+								decodeProtobufTraces,
+								"Invalid OTLP trace export payload.",
 							)
-						}
-						const ingested = yield* Effect.match(
-							withIngestShedTimeout(
-								Effect.flatMap(AsyncIngest, (ingest) =>
+							if (decoded._tag === "invalid") {
+								return otlpErrorResponse(
+									encoding,
+									400,
+									INVALID_ARGUMENT,
+									decoded.message,
+								)
+							}
+							const ingested = yield* Effect.match(
+								withIngestShedTimeout(
 									ingest.ingestTraces({ payload: decoded.payload }),
+									"ingestTraces",
 								),
-								"ingestTraces",
-							),
-							{
-								onFailure: (error) => ({
-									_tag: "failed" as const,
-									message: errorMessage(error),
-									overBound:
-										error._tag === "IngestError" && error.kind === "overBound",
-								}),
-								onSuccess: (value) => ({
-									_tag: "ingested" as const,
-									value,
-								}),
-							},
-						)
-						if (ingested._tag === "failed") {
-							if (ingested.overBound) {
-								return HttpServerResponse.setHeader(
-									otlpErrorResponse(
-										encoding,
-										429,
-										RESOURCE_EXHAUSTED,
-										ingested.message,
-									),
-									"retry-after",
-									"1",
+								{
+									onFailure: (error) => ({
+										_tag: "failed" as const,
+										message: errorMessage(error),
+										overBound:
+											error._tag === "IngestError" &&
+											error.kind === "overBound",
+									}),
+									onSuccess: (value) => ({
+										_tag: "ingested" as const,
+										value,
+									}),
+								},
+							)
+							if (ingested._tag === "failed") {
+								if (ingested.overBound) {
+									return HttpServerResponse.setHeader(
+										otlpErrorResponse(
+											encoding,
+											429,
+											RESOURCE_EXHAUSTED,
+											ingested.message,
+										),
+										"retry-after",
+										"1",
+									)
+								}
+								return otlpErrorResponse(
+									encoding,
+									500,
+									INTERNAL,
+									ingested.message,
 								)
 							}
-							return otlpErrorResponse(
+							yield* logIngest("traces", encoding, ingested.value.insertedSpans)
+							return otlpSuccessResponse(
 								encoding,
-								500,
-								INTERNAL,
-								ingested.message,
+								{
+									name: INSERTED_SPANS_HEADER,
+									value: ingested.value.insertedSpans,
+								},
+								encodeProtobufTraceSuccess,
 							)
-						}
-						yield* logIngest("traces", encoding, ingested.value.insertedSpans)
-						return otlpSuccessResponse(
-							encoding,
-							{
-								name: INSERTED_SPANS_HEADER,
-								value: ingested.value.insertedSpans,
-							},
-							encodeProtobufTraceSuccess,
-						)
-					}),
-				),
-			)
-			.handleRaw("ingestLogs", ({ request }) =>
-				HttpMiddleware.withLoggerDisabled(
-					Effect.gen(function* () {
-						const contentType = request.headers["content-type"]
-						const encoding = negotiateOtlpEncoding(contentType)
-						if (encoding === null) {
-							return unsupportedMediaTypeResponse(contentType)
-						}
-						const decoded = yield* readOtlpPayload(
-							request,
-							encoding,
-							decodeProtobufLogs,
-							"Invalid OTLP log export payload.",
-						)
-						if (decoded._tag === "invalid") {
-							return otlpErrorResponse(
+						}),
+					),
+				)
+				.handleRaw("ingestLogs", ({ request }) =>
+					HttpMiddleware.withLoggerDisabled(
+						Effect.gen(function* () {
+							const contentType = request.headers["content-type"]
+							const encoding = negotiateOtlpEncoding(contentType)
+							if (encoding === null) {
+								return unsupportedMediaTypeResponse(contentType)
+							}
+							const decoded = yield* readOtlpPayload(
+								request,
 								encoding,
-								400,
-								INVALID_ARGUMENT,
-								decoded.message,
+								decodeProtobufLogs,
+								"Invalid OTLP log export payload.",
 							)
-						}
-						const ingested = yield* Effect.match(
-							withIngestShedTimeout(
-								Effect.flatMap(AsyncIngest, (ingest) =>
+							if (decoded._tag === "invalid") {
+								return otlpErrorResponse(
+									encoding,
+									400,
+									INVALID_ARGUMENT,
+									decoded.message,
+								)
+							}
+							const ingested = yield* Effect.match(
+								withIngestShedTimeout(
 									ingest.ingestLogs({ payload: decoded.payload }),
+									"ingestLogs",
 								),
-								"ingestLogs",
-							),
-							{
-								onFailure: (error) => ({
-									_tag: "failed" as const,
-									message: errorMessage(error),
-									overBound:
-										error._tag === "IngestError" && error.kind === "overBound",
-								}),
-								onSuccess: (value) => ({
-									_tag: "ingested" as const,
-									value,
-								}),
-							},
-						)
-						if (ingested._tag === "failed") {
-							if (ingested.overBound) {
-								return HttpServerResponse.setHeader(
-									otlpErrorResponse(
-										encoding,
-										429,
-										RESOURCE_EXHAUSTED,
-										ingested.message,
-									),
-									"retry-after",
-									"1",
+								{
+									onFailure: (error) => ({
+										_tag: "failed" as const,
+										message: errorMessage(error),
+										overBound:
+											error._tag === "IngestError" &&
+											error.kind === "overBound",
+									}),
+									onSuccess: (value) => ({
+										_tag: "ingested" as const,
+										value,
+									}),
+								},
+							)
+							if (ingested._tag === "failed") {
+								if (ingested.overBound) {
+									return HttpServerResponse.setHeader(
+										otlpErrorResponse(
+											encoding,
+											429,
+											RESOURCE_EXHAUSTED,
+											ingested.message,
+										),
+										"retry-after",
+										"1",
+									)
+								}
+								return otlpErrorResponse(
+									encoding,
+									500,
+									INTERNAL,
+									ingested.message,
 								)
 							}
-							return otlpErrorResponse(
+							yield* logIngest("logs", encoding, ingested.value.insertedLogs)
+							return otlpSuccessResponse(
 								encoding,
-								500,
-								INTERNAL,
-								ingested.message,
+								{
+									name: INSERTED_LOGS_HEADER,
+									value: ingested.value.insertedLogs,
+								},
+								encodeProtobufLogsSuccess,
 							)
+						}),
+					),
+				)
+				.handle("services", () =>
+					Effect.map(store.listServices, (data) => ({ data })).pipe(
+						Effect.orDie,
+					),
+				)
+				.handle("traces", ({ query }) =>
+					Effect.gen(function* () {
+						const lookbackMinutes = Duration.toMinutes(query.lookback)
+						const data = yield* store
+							.listTraceSummaries(query.service ?? null, {
+								limit: query.limit + 1,
+								lookbackMinutes,
+								...traceCursorArgs(query.cursor ?? null),
+							})
+							.pipe(Effect.orDie)
+						return paginateSummaries(data, {
+							limit: query.limit,
+							lookbackMinutes,
+						})
+					}),
+				)
+				.handle("searchTraces", ({ query }) =>
+					Effect.gen(function* () {
+						const lookbackMinutes = Duration.toMinutes(query.lookback)
+						const filters = yield* readAttributeFilters
+						const data = yield* store
+							.searchTraceSummaries({
+								serviceName: query.service ?? null,
+								operation: query.operation ?? null,
+								status: query.status ?? null,
+								minDurationMs: query.minDurationMs ?? null,
+								...filters,
+								aiText: query.aiText ?? null,
+								limit: query.limit + 1,
+								lookbackMinutes,
+								...traceCursorArgs(query.cursor ?? null),
+							})
+							.pipe(Effect.orDie)
+						return paginateSummaries(data, {
+							limit: query.limit,
+							lookbackMinutes,
+						})
+					}),
+				)
+				.handle("traceStats", ({ query }) =>
+					Effect.gen(function* () {
+						const filters = yield* readAttributeFilters
+						const data = yield* store
+							.traceStats({
+								groupBy: query.groupBy,
+								agg: query.agg,
+								serviceName: query.service ?? null,
+								operation: query.operation ?? null,
+								status: query.status ?? null,
+								minDurationMs: query.minDurationMs ?? null,
+								...filters,
+								limit: query.limit,
+								lookbackMinutes: Duration.toMinutes(query.lookback),
+							})
+							.pipe(Effect.orDie)
+						return { data }
+					}),
+				)
+				.handle("searchSpans", ({ query }) =>
+					Effect.gen(function* () {
+						const lookbackMinutes = Duration.toMinutes(query.lookback)
+						const filters = yield* readAttributeFilters
+						const data = yield* store
+							.searchSpans({
+								serviceName: query.service ?? null,
+								traceId: query.traceId ?? null,
+								operation: query.operation ?? null,
+								parentOperation: query.parentOperation ?? null,
+								status: query.status ?? null,
+								...filters,
+								limit: query.limit + 1,
+								lookbackMinutes,
+							})
+							.pipe(Effect.orDie)
+						const truncated = data.length > query.limit
+						const page = truncated ? data.slice(0, query.limit) : data
+						return {
+							data: page,
+							meta: listMeta({
+								limit: query.limit,
+								lookbackMinutes,
+								returned: page.length,
+								truncated,
+								nextCursor: null,
+							}),
 						}
-						yield* logIngest("logs", encoding, ingested.value.insertedLogs)
-						return otlpSuccessResponse(
-							encoding,
+					}),
+				)
+				.handle("traceLogs", ({ params, query }) =>
+					Effect.gen(function* () {
+						const filters = yield* readAttributeFilters
+						return yield* loadLogsPage(
+							store,
 							{
-								name: INSERTED_LOGS_HEADER,
-								value: ingested.value.insertedLogs,
+								limit: query.limit,
+								lookbackMinutes: Duration.toMinutes(query.lookback),
+								cursor: query.cursor ?? null,
+								...filters,
 							},
-							encodeProtobufLogsSuccess,
+							{ traceId: params.traceId },
+						).pipe(Effect.orDie)
+					}),
+				)
+				.handle("traceSpans", ({ params }) =>
+					Effect.map(store.listTraceSpans(params.traceId), (data) => ({
+						data,
+					})).pipe(Effect.orDie),
+				)
+				.handle("spanLogs", ({ params, query }) =>
+					Effect.gen(function* () {
+						const filters = yield* readAttributeFilters
+						return yield* loadLogsPage(
+							store,
+							{
+								limit: query.limit,
+								lookbackMinutes: Duration.toMinutes(query.lookback),
+								cursor: query.cursor ?? null,
+								...filters,
+							},
+							{ spanId: params.spanId },
+						).pipe(Effect.orDie)
+					}),
+				)
+				.handle("span", ({ params }) =>
+					Effect.gen(function* () {
+						const data = yield* store.getSpan(params.spanId).pipe(Effect.orDie)
+						if (!data) {
+							return yield* new NotFoundError({ error: "Span not found" })
+						}
+						return { data }
+					}),
+				)
+				.handle("trace", ({ params }) =>
+					Effect.gen(function* () {
+						const data = yield* store
+							.getTrace(params.traceId)
+							.pipe(Effect.orDie)
+						if (!data) {
+							return yield* new NotFoundError({ error: "Trace not found" })
+						}
+						return { data }
+					}),
+				)
+				.handle("logs", ({ query }) =>
+					Effect.gen(function* () {
+						const filters = yield* readAttributeFilters
+						return yield* loadLogsPage(
+							store,
+							{
+								limit: query.limit,
+								lookbackMinutes: Duration.toMinutes(query.lookback),
+								cursor: query.cursor ?? null,
+								...filters,
+							},
+							{
+								serviceName: query.service ?? null,
+								severity: query.severity ?? null,
+								traceId: query.traceId ?? null,
+								spanId: query.spanId ?? null,
+								body: query.body ?? null,
+							},
+						).pipe(Effect.orDie)
+					}),
+				)
+				.handle("searchLogs", ({ query }) =>
+					Effect.gen(function* () {
+						const filters = yield* readAttributeFilters
+						return yield* loadLogsPage(
+							store,
+							{
+								limit: query.limit,
+								lookbackMinutes: Duration.toMinutes(query.lookback),
+								cursor: query.cursor ?? null,
+								...filters,
+							},
+							{
+								serviceName: query.service ?? null,
+								severity: query.severity ?? null,
+								traceId: query.traceId ?? null,
+								spanId: query.spanId ?? null,
+								body: query.body ?? null,
+							},
+						).pipe(Effect.orDie)
+					}),
+				)
+				.handle("logStats", ({ query }) =>
+					Effect.gen(function* () {
+						const filters = yield* readAttributeFilters
+						const data = yield* store
+							.logStats({
+								groupBy: query.groupBy,
+								agg: "count",
+								serviceName: query.service ?? null,
+								traceId: query.traceId ?? null,
+								spanId: query.spanId ?? null,
+								body: query.body ?? null,
+								...filters,
+								limit: query.limit,
+								lookbackMinutes: Duration.toMinutes(query.lookback),
+							})
+							.pipe(Effect.orDie)
+						return { data }
+					}),
+				)
+				.handle("docs", () =>
+					Effect.succeed({
+						docs: [
+							{
+								name: "debug",
+								title: "Motel Debug Workflow",
+								path: "/api/docs/debug",
+							},
+							{
+								name: "effect",
+								title: "Effect Instrumentation Guide",
+								path: "/api/docs/effect",
+							},
+						],
+					}),
+				)
+				.handle("doc", ({ params }) =>
+					Effect.gen(function* () {
+						const fileSystem = yield* FileSystem.FileSystem
+						const docFiles: Record<string, string> = {
+							debug: path.resolve(
+								import.meta.dir,
+								"../skills/motel-debug/SKILL.md",
+							),
+							effect: path.resolve(
+								import.meta.dir,
+								"../skills/motel-debug/references/effect.md",
+							),
+						}
+						const filePath = docFiles[params.name]
+						if (!filePath) {
+							return yield* new NotFoundError({
+								error: `Unknown doc: ${params.name}. Available: ${Object.keys(docFiles).join(", ")}`,
+							})
+						}
+						return yield* fileSystem.readFileString(filePath).pipe(
+							Effect.catch(() =>
+								Effect.fail(
+									new NotFoundError({
+										error: `Doc file not found: ${params.name}`,
+									}),
+								),
+							),
 						)
 					}),
-				),
-			)
-			.handle("services", () =>
-				Effect.map(
-					withRead((store) => store.listServices),
-					(data) => ({ data }),
-				).pipe(Effect.orDie),
-			)
-			.handle("traces", ({ query }) =>
-				Effect.gen(function* () {
-					const lookbackMinutes = Duration.toMinutes(query.lookback)
-					const data = yield* withRead((store) =>
-						store.listTraceSummaries(query.service ?? null, {
-							limit: query.limit + 1,
-							lookbackMinutes,
-							...traceCursorArgs(query.cursor ?? null),
-						}),
-					).pipe(Effect.orDie)
-					return paginateSummaries(data, {
-						limit: query.limit,
-						lookbackMinutes,
-					})
-				}),
-			)
-			.handle("searchTraces", ({ query }) =>
-				Effect.gen(function* () {
-					const lookbackMinutes = Duration.toMinutes(query.lookback)
-					const filters = yield* readAttributeFilters
-					const data = yield* withRead((store) =>
-						store.searchTraceSummaries({
-							serviceName: query.service ?? null,
-							operation: query.operation ?? null,
-							status: query.status ?? null,
-							minDurationMs: query.minDurationMs ?? null,
-							...filters,
-							aiText: query.aiText ?? null,
-							limit: query.limit + 1,
-							lookbackMinutes,
-							...traceCursorArgs(query.cursor ?? null),
-						}),
-					).pipe(Effect.orDie)
-					return paginateSummaries(data, {
-						limit: query.limit,
-						lookbackMinutes,
-					})
-				}),
-			)
-			.handle("traceStats", ({ query }) =>
-				Effect.gen(function* () {
-					const filters = yield* readAttributeFilters
-					const data = yield* withRead((store) =>
-						store.traceStats({
-							groupBy: query.groupBy,
-							agg: query.agg,
-							serviceName: query.service ?? null,
-							operation: query.operation ?? null,
-							status: query.status ?? null,
-							minDurationMs: query.minDurationMs ?? null,
-							...filters,
-							limit: query.limit,
-							lookbackMinutes: Duration.toMinutes(query.lookback),
-						}),
-					).pipe(Effect.orDie)
-					return { data }
-				}),
-			)
-			.handle("searchSpans", ({ query }) =>
-				Effect.gen(function* () {
-					const lookbackMinutes = Duration.toMinutes(query.lookback)
-					const filters = yield* readAttributeFilters
-					const data = yield* withRead((store) =>
-						store.searchSpans({
-							serviceName: query.service ?? null,
-							traceId: query.traceId ?? null,
-							operation: query.operation ?? null,
-							parentOperation: query.parentOperation ?? null,
-							status: query.status ?? null,
-							...filters,
-							limit: query.limit + 1,
-							lookbackMinutes,
-						}),
-					).pipe(Effect.orDie)
-					const truncated = data.length > query.limit
-					const page = truncated ? data.slice(0, query.limit) : data
-					return {
-						data: page,
-						meta: listMeta({
-							limit: query.limit,
-							lookbackMinutes,
-							returned: page.length,
-							truncated,
-							nextCursor: null,
-						}),
-					}
-				}),
-			)
-			.handle("traceLogs", ({ params, query }) =>
-				Effect.gen(function* () {
-					const filters = yield* readAttributeFilters
-					return yield* loadLogsPage(
-						{
-							limit: query.limit,
-							lookbackMinutes: Duration.toMinutes(query.lookback),
-							cursor: query.cursor ?? null,
-							...filters,
-						},
-						{ traceId: params.traceId },
-					).pipe(Effect.orDie)
-				}),
-			)
-			.handle("traceSpans", ({ params }) =>
-				Effect.map(
-					withRead((store) => store.listTraceSpans(params.traceId)),
-					(data) => ({ data }),
-				).pipe(Effect.orDie),
-			)
-			.handle("spanLogs", ({ params, query }) =>
-				Effect.gen(function* () {
-					const filters = yield* readAttributeFilters
-					return yield* loadLogsPage(
-						{
-							limit: query.limit,
-							lookbackMinutes: Duration.toMinutes(query.lookback),
-							cursor: query.cursor ?? null,
-							...filters,
-						},
-						{ spanId: params.spanId },
-					).pipe(Effect.orDie)
-				}),
-			)
-			.handle("span", ({ params }) =>
-				Effect.gen(function* () {
-					const data = yield* withRead((store) =>
-						store.getSpan(params.spanId),
-					).pipe(Effect.orDie)
-					if (!data) {
-						return yield* new NotFoundError({ error: "Span not found" })
-					}
-					return { data }
-				}),
-			)
-			.handle("trace", ({ params }) =>
-				Effect.gen(function* () {
-					const data = yield* withRead((store) =>
-						store.getTrace(params.traceId),
-					).pipe(Effect.orDie)
-					if (!data) {
-						return yield* new NotFoundError({ error: "Trace not found" })
-					}
-					return { data }
-				}),
-			)
-			.handle("logs", ({ query }) =>
-				Effect.gen(function* () {
-					const filters = yield* readAttributeFilters
-					return yield* loadLogsPage(
-						{
-							limit: query.limit,
-							lookbackMinutes: Duration.toMinutes(query.lookback),
-							cursor: query.cursor ?? null,
-							...filters,
-						},
-						{
-							serviceName: query.service ?? null,
-							severity: query.severity ?? null,
-							traceId: query.traceId ?? null,
-							spanId: query.spanId ?? null,
-							body: query.body ?? null,
-						},
-					).pipe(Effect.orDie)
-				}),
-			)
-			.handle("searchLogs", ({ query }) =>
-				Effect.gen(function* () {
-					const filters = yield* readAttributeFilters
-					return yield* loadLogsPage(
-						{
-							limit: query.limit,
-							lookbackMinutes: Duration.toMinutes(query.lookback),
-							cursor: query.cursor ?? null,
-							...filters,
-						},
-						{
-							serviceName: query.service ?? null,
-							severity: query.severity ?? null,
-							traceId: query.traceId ?? null,
-							spanId: query.spanId ?? null,
-							body: query.body ?? null,
-						},
-					).pipe(Effect.orDie)
-				}),
-			)
-			.handle("logStats", ({ query }) =>
-				Effect.gen(function* () {
-					const filters = yield* readAttributeFilters
-					const data = yield* withRead((store) =>
-						store.logStats({
-							groupBy: query.groupBy,
-							agg: "count",
-							serviceName: query.service ?? null,
-							traceId: query.traceId ?? null,
-							spanId: query.spanId ?? null,
-							body: query.body ?? null,
-							...filters,
-							limit: query.limit,
-							lookbackMinutes: Duration.toMinutes(query.lookback),
-						}),
-					).pipe(Effect.orDie)
-					return { data }
-				}),
-			)
-			.handle("docs", () =>
-				Effect.succeed({
-					docs: [
-						{
-							name: "debug",
-							title: "Motel Debug Workflow",
-							path: "/api/docs/debug",
-						},
-						{
-							name: "effect",
-							title: "Effect Instrumentation Guide",
-							path: "/api/docs/effect",
-						},
-					],
-				}),
-			)
-			.handle("doc", ({ params }) =>
-				Effect.gen(function* () {
-					const fileSystem = yield* FileSystem.FileSystem
-					const docFiles: Record<string, string> = {
-						debug: path.resolve(
-							import.meta.dir,
-							"../skills/motel-debug/SKILL.md",
-						),
-						effect: path.resolve(
-							import.meta.dir,
-							"../skills/motel-debug/references/effect.md",
-						),
-					}
-					const filePath = docFiles[params.name]
-					if (!filePath) {
-						return yield* new NotFoundError({
-							error: `Unknown doc: ${params.name}. Available: ${Object.keys(docFiles).join(", ")}`,
-						})
-					}
-					return yield* fileSystem.readFileString(filePath).pipe(
-						Effect.catch(() =>
-							Effect.fail(
-								new NotFoundError({
-									error: `Doc file not found: ${params.name}`,
-								}),
-							),
-						),
-					)
-				}),
-			)
-			.handle("facets", ({ query }) =>
-				Effect.gen(function* () {
-					const data = yield* withRead((store) =>
-						store.listFacets({
-							type: query.type,
-							field: query.field,
-							serviceName: query.service ?? null,
-							key: query.key ?? null,
-							lookbackMinutes: Duration.toMinutes(query.lookback),
-							limit: query.limit,
-						}),
-					).pipe(Effect.orDie)
-					return { data }
-				}),
-			)
-			.handle("aiCalls", ({ query }) =>
-				Effect.gen(function* () {
-					const lookbackMinutes = Duration.toMinutes(query.lookback)
-					const data = yield* withRead((store) =>
-						store.searchAiCalls({
-							service: query.service ?? null,
-							traceId: query.traceId ?? null,
-							sessionId: query.sessionId ?? null,
-							functionId: query.functionId ?? null,
-							provider: query.provider ?? null,
-							model: query.model ?? null,
-							operation: query.operation ?? null,
-							status: query.status ?? null,
-							minDurationMs: query.minDurationMs ?? null,
-							text: query.text ?? null,
-							lookbackMinutes,
-							limit: query.limit,
-						}),
-					).pipe(Effect.orDie)
-					return {
-						data,
-						meta: listMeta({
-							limit: query.limit,
-							lookbackMinutes,
-							returned: data.length,
-							truncated: false,
-							nextCursor: null,
-						}),
-					}
-				}),
-			)
-			.handle("aiCall", ({ params }) =>
-				Effect.gen(function* () {
-					const data = yield* withRead((store) =>
-						store.getAiCall(params.spanId),
-					).pipe(Effect.orDie)
-					if (!data) {
-						return yield* new NotFoundError({ error: "AI call not found" })
-					}
-					return { data }
-				}),
-			)
-			.handle("aiStats", ({ query }) =>
-				Effect.gen(function* () {
-					const data = yield* withRead((store) =>
-						store.aiCallStats({
-							groupBy: query.groupBy,
-							agg: query.agg,
-							service: query.service ?? null,
-							traceId: query.traceId ?? null,
-							sessionId: query.sessionId ?? null,
-							functionId: query.functionId ?? null,
-							provider: query.provider ?? null,
-							model: query.model ?? null,
-							operation: query.operation ?? null,
-							status: query.status ?? null,
-							minDurationMs: query.minDurationMs ?? null,
-							lookbackMinutes: Duration.toMinutes(query.lookback),
-							limit: query.limit,
-						}),
-					).pipe(Effect.orDie)
-					return { data }
-				}),
-			)
-			.handle("tracePage", ({ params }) =>
-				Effect.gen(function* () {
-					const trace = yield* withRead((store) =>
-						store.getTrace(params.traceId),
-					).pipe(Effect.orDie)
-					if (!trace) {
-						return yield* new NotFoundError({ error: "Trace not found" })
-					}
-					const logs = yield* withRead((store) =>
-						store.listTraceLogs(params.traceId),
-					).pipe(Effect.orDie)
-					return renderTracePage(trace, logs)
-				}),
-			),
+				)
+				.handle("facets", ({ query }) =>
+					Effect.gen(function* () {
+						const data = yield* store
+							.listFacets({
+								type: query.type,
+								field: query.field,
+								serviceName: query.service ?? null,
+								key: query.key ?? null,
+								lookbackMinutes: Duration.toMinutes(query.lookback),
+								limit: query.limit,
+							})
+							.pipe(Effect.orDie)
+						return { data }
+					}),
+				)
+				.handle("aiCalls", ({ query }) =>
+					Effect.gen(function* () {
+						const lookbackMinutes = Duration.toMinutes(query.lookback)
+						const data = yield* store
+							.searchAiCalls({
+								service: query.service ?? null,
+								traceId: query.traceId ?? null,
+								sessionId: query.sessionId ?? null,
+								functionId: query.functionId ?? null,
+								provider: query.provider ?? null,
+								model: query.model ?? null,
+								operation: query.operation ?? null,
+								status: query.status ?? null,
+								minDurationMs: query.minDurationMs ?? null,
+								text: query.text ?? null,
+								lookbackMinutes,
+								limit: query.limit,
+							})
+							.pipe(Effect.orDie)
+						return {
+							data,
+							meta: listMeta({
+								limit: query.limit,
+								lookbackMinutes,
+								returned: data.length,
+								truncated: false,
+								nextCursor: null,
+							}),
+						}
+					}),
+				)
+				.handle("aiCall", ({ params }) =>
+					Effect.gen(function* () {
+						const data = yield* store
+							.getAiCall(params.spanId)
+							.pipe(Effect.orDie)
+						if (!data) {
+							return yield* new NotFoundError({ error: "AI call not found" })
+						}
+						return { data }
+					}),
+				)
+				.handle("aiStats", ({ query }) =>
+					Effect.gen(function* () {
+						const data = yield* store
+							.aiCallStats({
+								groupBy: query.groupBy,
+								agg: query.agg,
+								service: query.service ?? null,
+								traceId: query.traceId ?? null,
+								sessionId: query.sessionId ?? null,
+								functionId: query.functionId ?? null,
+								provider: query.provider ?? null,
+								model: query.model ?? null,
+								operation: query.operation ?? null,
+								status: query.status ?? null,
+								minDurationMs: query.minDurationMs ?? null,
+								lookbackMinutes: Duration.toMinutes(query.lookback),
+								limit: query.limit,
+							})
+							.pipe(Effect.orDie)
+						return { data }
+					}),
+				)
+				.handle("tracePage", ({ params }) =>
+					Effect.gen(function* () {
+						const trace = yield* store
+							.getTrace(params.traceId)
+							.pipe(Effect.orDie)
+						if (!trace) {
+							return yield* new NotFoundError({ error: "Trace not found" })
+						}
+						const logs = yield* store
+							.listTraceLogs(params.traceId)
+							.pipe(Effect.orDie)
+						return renderTracePage(trace, logs)
+					}),
+				)
+		)
+	}),
 )
 
 // ---------------------------------------------------------------------------
