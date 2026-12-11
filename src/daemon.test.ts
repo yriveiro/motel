@@ -488,21 +488,24 @@ describe("daemon manager", () => {
 		expect(readyHealth.ingest).toBe("ready")
 	}, 20_000)
 
-	test("force-kills an identity-verified daemon that ignores graceful shutdown", async () => {
-		const harness = makeHarness({
-			gracefulStopTimeoutMs: 250,
-			forceStopTimeoutMs: 1_000,
-		})
-		activeHarnesses.push(harness)
-		const started = await Effect.runPromise(harness.manager.ensure)
-		if (started.pid === null) throw new Error("Expected managed daemon pid")
-		process.kill(started.pid, "SIGSTOP")
+	test.skipIf(process.platform === "win32")(
+		"force-kills an identity-verified daemon that ignores graceful shutdown",
+		async () => {
+			const harness = makeHarness({
+				gracefulStopTimeoutMs: 250,
+				forceStopTimeoutMs: 1_000,
+			})
+			activeHarnesses.push(harness)
+			const started = await Effect.runPromise(harness.manager.ensure)
+			if (started.pid === null) throw new Error("Expected managed daemon pid")
+			process.kill(started.pid, "SIGSTOP")
 
-		const startedAt = performance.now()
-		const stopped = await Effect.runPromise(harness.manager.stop)
-		expect(stopped.running).toBe(false)
-		expect(performance.now() - startedAt).toBeLessThan(2_000)
-	})
+			const startedAt = performance.now()
+			const stopped = await Effect.runPromise(harness.manager.stop)
+			expect(stopped.running).toBe(false)
+			expect(performance.now() - startedAt).toBeLessThan(2_000)
+		},
+	)
 
 	test("does not write response logs for ingest endpoints", async () => {
 		const harness = makeHarness()
