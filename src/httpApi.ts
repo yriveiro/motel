@@ -258,7 +258,7 @@ const LookbackParam = LookbackDuration.pipe(
 		}),
 )
 const TraceLimitParam = Schema.Number.check(
-	Schema.isBetween({ minimum: 1, maximum: 100 }),
+	Schema.isBetween({ minimum: 1, maximum: 500 }),
 ).pipe(
 	Schema.withDecodingDefault(Effect.succeed(20)),
 	Schema.annotateKey({ description: "Maximum number of results to return" }),

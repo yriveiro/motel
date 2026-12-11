@@ -1,7 +1,7 @@
-import { useAtomSuspense } from "@effect/atom-react"
+import { useAtomSuspense, useAtomValue } from "@effect/atom-react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { AsyncResult } from "effect/reactivity"
-import { Suspense, useRef } from "react"
+import { Suspense, useMemo, useRef } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { defaultLookback, MotelClient, queryRetention } from "../api"
 import {
@@ -13,6 +13,7 @@ import {
 	RefreshButton,
 } from "../components/shared"
 import { formatDuration, formatRelativeTime, serviceColor } from "../format"
+import { useLivePolling } from "../useLivePolling"
 
 type TracesAtom = ReturnType<typeof MotelClient.query<"telemetry", "traces">>
 
@@ -20,18 +21,34 @@ export function TracesPage() {
 	const [searchParams] = useSearchParams()
 	const service = searchParams.get("service") || undefined
 
-	const tracesAtom = MotelClient.query("telemetry", "traces", {
-		...queryRetention,
-		query: {
-			...(service ? { service } : {}),
-			limit: 500,
-			lookback: defaultLookback,
-		},
+	const tracesAtom = useMemo(
+		() =>
+			MotelClient.query("telemetry", "traces", {
+				...queryRetention,
+				query: {
+					...(service ? { service } : {}),
+					limit: 500,
+					lookback: defaultLookback,
+				},
+			}),
+		[service],
+	)
+
+	// Poll the list while visible so new traces, and running ones, surface
+	// without a reload. Same decaying policy as the detail page.
+	const result = useAtomValue(tracesAtom)
+	const traces = AsyncResult.isSuccess(result) ? result.value.data : []
+	const isLive = useLivePolling({
+		atom: tracesAtom,
+		fingerprint: traces.length,
+		running: traces.some((trace) => trace.isRunning),
+		pending: traces.length === 0,
 	})
 
 	return (
 		<div className="flex flex-col h-full">
 			<PageHeader title={service ? `Traces / ${service}` : "Traces"}>
+				{isLive && <LiveBadge pulse />}
 				<Suspense fallback={null}>
 					<RefreshButton atom={tracesAtom} />
 				</Suspense>

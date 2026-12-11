@@ -69,6 +69,16 @@ describe("HTTP API schema decoding", () => {
 		expect(response.status).toBe(200)
 	})
 
+	test("accepts the web trace list limit of 500", async () => {
+		const response = await fetch(`${baseUrl}/api/traces?limit=500`)
+		expect(response.status).toBe(200)
+	})
+
+	test("rejects a trace limit above 500", async () => {
+		const response = await fetch(`${baseUrl}/api/traces?limit=501`)
+		expect(response.status).toBe(400)
+	})
+
 	test("returns the declared not-found body", async () => {
 		const response = await fetch(`${baseUrl}/api/traces/${"0".repeat(32)}`)
 		expect(response.status).toBe(404)
