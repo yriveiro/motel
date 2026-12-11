@@ -8,11 +8,13 @@ import {
 	Context,
 	Duration,
 	Effect,
+	Exit,
 	FileSystem,
 	Layer,
 	Schedule,
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
+import * as Semaphore from "effect/Semaphore"
 import type { SqlClient } from "effect/sql/SqlClient"
 import { config } from "../config.js"
 import type {
@@ -29,8 +31,10 @@ import type {
 } from "../domain.js"
 import {
 	AI_ATTR_MAP,
+	AI_FIELD_KEYS,
 	AI_FTS_KEYS,
 	AI_TEXT_SEARCH_KEYS,
+	GEN_AI_MARKER_KEYS,
 	truncatePreview,
 } from "../domain.js"
 import {
@@ -45,6 +49,7 @@ import {
 	stringifyValue,
 } from "../otlp.js"
 import { START_TIMEOUT_MS } from "../timeouts.js"
+import { planSizeBatch, type TraceAge } from "./retentionBatch.js"
 
 interface SpanRow {
 	readonly trace_id: string
@@ -666,9 +671,29 @@ export class TelemetryStore extends Context.Service<
 			payload: OtlpLogExportRequest,
 		) => Effect.Effect<{ readonly insertedLogs: number }, Error>
 		readonly runRetentionNow: Effect.Effect<void, Error>
+		readonly makeRoom: Effect.Effect<StoreRoom, Error>
 		readonly checkWritable: Effect.Effect<void, Error>
 	}
 >()("motel/TelemetryStore") {}
+
+export interface StoreRoom {
+	readonly usedBytes: number
+	readonly maxBytes: number
+	readonly hasRoom: boolean
+}
+
+/** An export refused because a maintenance pass could not free enough space. */
+export class StoreOverBound extends Error {
+	readonly _tag = "StoreOverBound"
+	constructor(
+		readonly usedBytes: number,
+		readonly maxBytes: number,
+	) {
+		super(
+			`store is over its size bound (${usedBytes} of ${maxBytes} bytes); export refused`,
+		)
+	}
+}
 
 /**
  * How this TelemetryStore instance behaves:
@@ -688,6 +713,10 @@ export interface TelemetryStoreOptions {
 	readonly readonly: boolean
 	readonly runRetention: boolean
 	readonly databasePath?: string
+	/** Overrides `MOTEL_OTEL_MAX_DB_SIZE_MB` for embedded uses and tests. */
+	readonly maxDbSizeBytes?: number
+	/** Overrides `MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT` for embedded uses. */
+	readonly evictionLowWaterPercent?: number
 }
 
 const parseAiOperation = (
@@ -700,6 +729,55 @@ const parseAiOperation = (
 	}
 	return genAiOperation ?? operationName
 }
+
+const GEN_AI_MARKER_IN = GEN_AI_MARKER_KEYS.map((key) => `'${key}'`).join(", ")
+
+const AI_ALL_FIELD_KEYS = [
+	...new Set([
+		...Object.values(AI_FIELD_KEYS).flat(),
+		AI_ATTR_MAP.genAiOperation,
+	]),
+]
+
+/** First non-null attribute value across a field's candidate keys for span `s`. */
+const firstAttrSql = (keys: readonly string[]) => {
+	const parts = keys.map(
+		(key) =>
+			`(SELECT value FROM span_attributes AS a WHERE a.trace_id = s.trace_id AND a.span_id = s.span_id AND a.key = '${key}' LIMIT 1)`,
+	)
+	return `COALESCE(${parts.join(", ")}, 'unknown')`
+}
+
+/** First present value across a field's candidate keys. */
+const firstPresent = <T>(
+	values: ReadonlyMap<string, T> | undefined,
+	keys: readonly string[],
+): T | null => {
+	if (!values) return null
+	for (const key of keys) {
+		const value = values.get(key)
+		if (value != null) return value
+	}
+	return null
+}
+
+const firstAttr = (
+	attrs: ReadonlyMap<string, string> | undefined,
+	keys: readonly string[],
+): string | null => firstPresent(attrs, keys)
+
+const firstAttrNumber = (
+	attrs: ReadonlyMap<string, string> | undefined,
+	keys: readonly string[],
+): number | null => {
+	const value = firstPresent(attrs, keys)
+	return value != null ? Number(value) : null
+}
+
+const firstToken = (
+	tokens: ReadonlyMap<string, number> | undefined,
+	keys: readonly string[],
+): number => firstPresent(tokens, keys) ?? 0
 
 /**
  * AI-call queries seek `idx_spans_ai_time` instead of reading every span
@@ -726,25 +804,32 @@ const aiSpanSourceFor = (
 		UNION
 		SELECT sg.rowid FROM span_attributes AS sa
 		JOIN spans AS sg ON sg.trace_id = sa.trace_id AND sg.span_id = sa.span_id
-		WHERE sa.key = '${AI_ATTR_MAP.genAiOperation}' AND sg.start_time_ms >= ?
+		WHERE sa.key IN (${GEN_AI_MARKER_IN}) AND sg.start_time_ms >= ?
 	) AS c JOIN spans AS s ON s.rowid = c.rowid`
 }
 
 /**
  * A span is an AI call when its operation name is `ai.*` (Vercel AI
- * SDK) or when it carries `gen_ai.operation.name` (the cross-vendor
- * semantic convention). An AI SDK span that also carries a GenAI marker
- * counts once, and an `execute_tool` child stays listed under an AI SDK
- * parent because it is the tool half of that call.
+ * SDK) or when it carries a GenAI marker key (the cross-vendor semantic
+ * convention). An AI SDK span that also carries a GenAI marker counts
+ * once, and an `execute_tool` child stays listed under an AI SDK parent
+ * because it is the tool half of that call.
  */
 const aiCallPredicate = `(
 	(s.operation_name LIKE 'ai.%' AND s.operation_name NOT LIKE 'ai.%.do%')
-	OR EXISTS (
-		SELECT 1 FROM span_attributes AS genop
-		WHERE genop.trace_id = s.trace_id AND genop.span_id = s.span_id
-		AND genop.key = '${AI_ATTR_MAP.genAiOperation}'
+	OR (
+		EXISTS (
+			SELECT 1 FROM span_attributes AS genop
+			WHERE genop.trace_id = s.trace_id AND genop.span_id = s.span_id
+			AND genop.key IN (${GEN_AI_MARKER_IN})
+		)
 		AND (
-			genop.value = 'execute_tool'
+			EXISTS (
+				SELECT 1 FROM span_attributes AS gentool
+				WHERE gentool.trace_id = s.trace_id AND gentool.span_id = s.span_id
+				AND gentool.key = '${AI_ATTR_MAP.genAiOperation}'
+				AND gentool.value = 'execute_tool'
+			)
 			OR NOT EXISTS (
 				SELECT 1 FROM span_attributes AS legacyop
 				WHERE legacyop.trace_id = s.trace_id AND legacyop.span_id = s.span_id
@@ -783,30 +868,20 @@ const aiAttributeFilters = (
 	const clauses: string[] = []
 	const params: Array<string | number> = []
 
-	if (input.sessionId) {
-		clauses.push(`EXISTS (
-			SELECT 1 FROM span_attributes AS sessionattr
-			WHERE sessionattr.trace_id = s.trace_id AND sessionattr.span_id = s.span_id
-			AND sessionattr.key IN (?, ?) AND sessionattr.value = ?
-		)`)
-		params.push(
-			AI_ATTR_MAP.sessionId,
-			AI_ATTR_MAP.genAiConversationId,
-			input.sessionId,
-		)
-	}
-
-	const attrFilters: Array<[string, string]> = []
+	const namedFilters: Array<[readonly string[], string]> = []
+	if (input.sessionId)
+		namedFilters.push([AI_FIELD_KEYS.sessionId, input.sessionId])
 	if (input.functionId)
-		attrFilters.push([AI_ATTR_MAP.functionId, input.functionId])
-	if (input.provider) attrFilters.push([AI_ATTR_MAP.provider, input.provider])
-	if (input.model) attrFilters.push([AI_ATTR_MAP.model, input.model])
+		namedFilters.push([AI_FIELD_KEYS.functionId, input.functionId])
+	if (input.provider)
+		namedFilters.push([AI_FIELD_KEYS.provider, input.provider])
+	if (input.model) namedFilters.push([AI_FIELD_KEYS.model, input.model])
 
-	for (const [key, value] of attrFilters) {
+	for (const [keys, value] of namedFilters) {
 		clauses.push(
-			"EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key = ? AND value = ?)",
+			`EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key IN ${jsonValues} AND value = ?)`,
 		)
-		params.push(key, value)
+		params.push(JSON.stringify(keys), value)
 	}
 
 	// Text search across prompt/response/tool attribute values via
@@ -1064,6 +1139,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_started_at ON trace_summaries(started_at_ms DESC, trace_id DESC)",
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_service_started_at ON trace_summaries(service_name, started_at_ms DESC, trace_id DESC)",
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_duration ON trace_summaries(duration_ms DESC)",
+				// The age pass selects completed traces by `ended_at_ms`. The
+				// partial index keeps that scan off the full summary table.
+				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_completed_ended_at ON trace_summaries(ended_at_ms) WHERE active_span_count = 0",
 				`CREATE TABLE IF NOT EXISTS span_attributes (
 					trace_id TEXT NOT NULL,
 					span_id TEXT NOT NULL,
@@ -1421,9 +1499,14 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				)
 			})
 
-		const maxDbSizeBytes = ByteSize.toNumberUnsafe(
-			ByteSize.mebibytes(config.otel.maxDbSizeMb),
-		)
+		const maxDbSizeBytes =
+			opts.maxDbSizeBytes ??
+			ByteSize.toNumberUnsafe(ByteSize.mebibytes(config.otel.maxDbSizeMb))
+
+		// Ingest and a maintenance pass both write through one SQLite
+		// connection. A pass opens a transaction, so the two must never
+		// interleave on that connection.
+		const dbGate = yield* Semaphore.make(1)
 
 		// Freelist-ratio thresholds for the adaptive reclaim loop. Below the
 		// LOW threshold there's nothing worth doing; above HIGH we are in the
@@ -1496,155 +1579,278 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			},
 		)
 
-		const cleanupExpired = Effect.fn("motel/TelemetryStore.cleanupExpired")(
+		// Once live bytes cross the cap, eviction keeps going until they reach
+		// the low-water mark. A pass used to stop at the cap, so the next
+		// export crossed it again and every export paid for another pass.
+		// Eviction starts at 95% so a minute of ingest between passes has
+		// headroom before the file crosses the cap.
+		const lowWaterBytes = Math.floor(
+			maxDbSizeBytes *
+				(Math.min(
+					100,
+					Math.max(
+						1,
+						opts.evictionLowWaterPercent ?? config.otel.evictionLowWaterPercent,
+					),
+				) /
+					100),
+		)
+		const evictStartBytes = Math.floor(maxDbSizeBytes * 0.95)
+
+		// The drain spans several passes. A restarted or reloaded collector
+		// must remember it, so the flag lives in `motel_maintenance` instead
+		// of process memory.
+		const isDraining = Effect.gen(function* () {
+			const row = (yield* queryRows<{ value: string }>(
+				`SELECT value FROM motel_maintenance WHERE key = 'size_drain'`,
+			))[0]
+			return row?.value === "1"
+		})
+		const setDraining = (value: boolean) =>
+			execute(
+				`INSERT INTO motel_maintenance(key, value) VALUES ('size_drain', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+				[value ? "1" : "0"],
+			)
+
+		const liveBytes = Effect.gen(function* () {
+			const pageCount =
+				(yield* queryRows<{ page_count: number }>(`PRAGMA page_count`))[0]
+					?.page_count ?? 0
+			const freePages =
+				(yield* queryRows<{ freelist_count: number }>(
+					`PRAGMA freelist_count`,
+				))[0]?.freelist_count ?? 0
+			const pageSize =
+				(yield* queryRows<{ page_size: number }>(`PRAGMA page_size`))[0]
+					?.page_size ?? 0
+			return (pageCount - freePages) * pageSize
+		})
+
+		/** Deletes every row reachable from the trace ids, in 500-id batches. */
+		const evictTraces = (traceIds: readonly string[]) =>
+			Effect.gen(function* () {
+				if (traceIds.length === 0) return 0
+				// The FTS delete runs once for the whole batch: it is keyed by
+				// trace id and does not need the 500-row split.
+				yield* execute(
+					`DELETE FROM span_operation_fts WHERE trace_id IN ${jsonValues}`,
+					[JSON.stringify(traceIds)],
+				).pipe(Effect.ignore)
+				const BATCH_SIZE = 500
+				for (let offset = 0; offset < traceIds.length; offset += BATCH_SIZE) {
+					const batch = JSON.stringify(
+						traceIds.slice(offset, offset + BATCH_SIZE),
+					)
+					yield* execute(
+						`DELETE FROM span_attributes WHERE trace_id IN ${jsonValues}`,
+						[batch],
+					)
+					yield* execute(`DELETE FROM spans WHERE trace_id IN ${jsonValues}`, [
+						batch,
+					])
+					yield* execute(`DELETE FROM logs WHERE trace_id IN ${jsonValues}`, [
+						batch,
+					])
+					yield* execute(
+						`DELETE FROM trace_summaries WHERE trace_id IN ${jsonValues}`,
+						[batch],
+					)
+				}
+				return traceIds.length
+			})
+
+		/**
+		 * Deletes the oldest logs that are not newer than `beforeMs`. The
+		 * size pass passes the newest evicted trace's start time, so a fresh
+		 * log survives while older spans remain.
+		 */
+		const evictOldestLogs = (limit: number, beforeMs: number) =>
+			Effect.gen(function* () {
+				yield* execute(
+					`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms <= ? ORDER BY timestamp_ms ASC LIMIT ?)`,
+					[beforeMs, limit],
+				)
+				return (yield* changes()) > 0
+			})
+
+		const cleanupPass = Effect.fn("motel/TelemetryStore.cleanupExpired")(
 			function* () {
 				const now = yield* Clock.currentTimeMillis
 
-				yield* Effect.gen(function* () {
-					const cutoff = now - config.otel.retentionHours * 60 * 60 * 1000
+				// One pass commits or rolls back as a unit. A failure cannot
+				// leave spans without their index rows, and the persisted drain
+				// flag rolls back with it.
+				yield* execute("BEGIN IMMEDIATE")
+				const pass = yield* Effect.exit(
+					Effect.gen(function* () {
+						const cutoff = now - config.otel.retentionHours * 60 * 60 * 1000
+						let evictedTraces = 0
+						let deletedLogs = false
 
-					// Evict at TRACE granularity so we never leave a trace half-gutted
-					// (previous logic deleted oldest 20% of spans, which happily sliced
-					// across traces and corrupted the summary rebuild). Running traces
-					// are protected — only `active_span_count = 0` summaries are in
-					// scope for eviction.
-					const toEvict = new Set<string>()
-
-					// Time-based: completed traces whose last span ended before cutoff.
-					const timeExpired = yield* queryRows<{ trace_id: string }>(
-						`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ?`,
-						[cutoff, config.otel.retentionTraceBatch],
-					)
-					for (const row of timeExpired) toEvict.add(row.trace_id)
-
-					// Size-based: if actual data exceeds the target, drop one bounded
-					// batch of the oldest completed traces. `(page_count - freelist_count)`
-					// ignores freed-but-not-vacuumed pages so a large freelist doesn't
-					// trigger a deletion death spiral.
-					const pageCount =
-						(yield* queryRows<{ page_count: number }>(`PRAGMA page_count`))[0]
-							?.page_count ?? 0
-					const freePages =
-						(yield* queryRows<{ freelist_count: number }>(
-							`PRAGMA freelist_count`,
-						))[0]?.freelist_count ?? 0
-					const pageSize =
-						(yield* queryRows<{ page_size: number }>(`PRAGMA page_size`))[0]
-							?.page_size ?? 0
-					const dbSize = (pageCount - freePages) * pageSize
-					if (dbSize > maxDbSizeBytes) {
-						const oldest = yield* queryRows<{ trace_id: string }>(
-							`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
-							[config.otel.retentionTraceBatch],
+						// Time-based: completed traces whose last span ended before
+						// cutoff. Running traces are protected — only
+						// `active_span_count = 0` summaries are in scope.
+						const timeExpired = yield* queryRows<{ trace_id: string }>(
+							`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 AND ended_at_ms > 0 AND ended_at_ms < ? ORDER BY ended_at_ms ASC LIMIT ?`,
+							[cutoff, config.otel.retentionTraceBatch],
 						)
-						// Set.add dedupes overlap with the time-expired batch above.
-						for (const row of oldest) toEvict.add(row.trace_id)
-					}
+						if (timeExpired.length > 0) {
+							evictedTraces += yield* evictTraces(
+								timeExpired.map((row) => row.trace_id),
+							)
+						}
 
-					// Logs have their own retention boundary. A correlated log may refer
-					// to a trace that was sampled elsewhere or never reached Motel, so
-					// tying log eviction to trace_summaries lets those rows grow forever.
-					yield* execute(
-						`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`,
-						[cutoff, config.otel.retentionLogBatch],
-					)
-					let deletedLogs = (yield* changes()) > 0
-					if (dbSize > maxDbSizeBytes) {
+						// Logs have their own retention boundary. A correlated log may
+						// refer to a trace that was sampled elsewhere or never reached
+						// Motel, so tying log eviction to trace_summaries lets those rows
+						// grow forever.
 						yield* execute(
-							`DELETE FROM logs WHERE id IN (SELECT id FROM logs ORDER BY timestamp_ms ASC LIMIT ?)`,
+							`DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp_ms < ? ORDER BY timestamp_ms ASC LIMIT ?)`,
+							[cutoff, config.otel.retentionLogBatch],
+						)
+						deletedLogs = (yield* changes()) > 0
+
+						// Size-based: once live bytes cross 95% of the cap, each pass
+						// drains one bounded batch toward the low-water mark instead of
+						// stopping at the cap. FTS tombstones and WAL pages keep the
+						// on-disk size above the row bytes until the pass-end merge and
+						// checkpoint, so a single pass cannot measure its way to the
+						// target. The flag carries the drain across passes until a
+						// pass-start measurement lands at or below the target.
+						const live = yield* liveBytes
+						const draining = yield* isDraining
+						const nextDraining =
+							live > lowWaterBytes && (draining || live > evictStartBytes)
+						if (nextDraining !== draining) yield* setDraining(nextDraining)
+						if (nextDraining) {
+							const completed = yield* queryRows<TraceAge>(
+								`SELECT trace_id, span_count, started_at_ms FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+								[config.otel.retentionTraceBatch],
+							)
+							// Never wedge on a store whose traces are all still
+							// running: when no completed trace can be evicted, fall
+							// back to the oldest summaries.
+							const oldest =
+								completed.length > 0
+									? completed
+									: yield* queryRows<TraceAge>(
+											`SELECT trace_id, span_count, started_at_ms FROM trace_summaries ORDER BY started_at_ms ASC LIMIT ?`,
+											[config.otel.retentionTraceBatch],
+										)
+							const plan = planSizeBatch(oldest, config.otel.retentionSpanBatch)
+							evictedTraces += yield* evictTraces(plan.traceIds)
+							deletedLogs =
+								(yield* evictOldestLogs(
+									config.otel.retentionLogBatch,
+									plan.logCutoffMs,
+								)) || deletedLogs
+							yield* Effect.logInfo(
+								`motel: retention draining: ${live} bytes live, ${lowWaterBytes} bytes target`,
+							)
+						}
+
+						// Log-side orphans (log_attributes + FTS) are keyed by log.id,
+						// so prune what no longer has a parent log row.
+						yield* execute(
+							`DELETE FROM log_attributes WHERE rowid IN (SELECT log_attributes.rowid FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id) LIMIT ?)`,
 							[config.otel.retentionLogBatch],
 						)
-						deletedLogs = deletedLogs || (yield* changes()) > 0
-					}
-
-					// Each batch wipes every row reachable from those trace_ids
-					// across the cascade tables. The id list is one JSON parameter,
-					// so the statement never grows with the batch.
-					const traceIds = Array.from(toEvict)
-					const BATCH_SIZE = 500
-					for (let offset = 0; offset < traceIds.length; offset += BATCH_SIZE) {
-						const batch = JSON.stringify(
-							traceIds.slice(offset, offset + BATCH_SIZE),
+						let deletedOrphans = (yield* changes()) > 0
+						const orphanFtsDeleted = yield* execute(
+							`DELETE FROM log_body_fts WHERE rowid IN (SELECT rowid FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER)) LIMIT ?)`,
+							[config.otel.retentionLogBatch],
+						).pipe(
+							Effect.map(() => true),
+							Effect.catch(() => Effect.succeed(false)),
 						)
-						yield* execute(
-							`DELETE FROM span_attributes WHERE trace_id IN ${jsonValues}`,
-							[batch],
-						)
-						yield* execute(
-							`DELETE FROM span_operation_fts WHERE trace_id IN ${jsonValues}`,
-							[batch],
-						).pipe(Effect.ignore)
-						yield* execute(
-							`DELETE FROM spans WHERE trace_id IN ${jsonValues}`,
-							[batch],
-						)
-						yield* execute(`DELETE FROM logs WHERE trace_id IN ${jsonValues}`, [
-							batch,
-						])
-						yield* execute(
-							`DELETE FROM trace_summaries WHERE trace_id IN ${jsonValues}`,
-							[batch],
-						)
-					}
+						if (orphanFtsDeleted) {
+							deletedOrphans = deletedOrphans || (yield* changes()) > 0
+						}
 
-					// Log-side orphans (log_attributes + FTS) are keyed by log.id,
-					// so prune what no longer has a parent log row.
-					yield* execute(
-						`DELETE FROM log_attributes WHERE rowid IN (SELECT log_attributes.rowid FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id) LIMIT ?)`,
-						[config.otel.retentionLogBatch],
-					)
-					let deletedOrphans = (yield* changes()) > 0
-					const orphanFtsDeleted = yield* execute(
-						`DELETE FROM log_body_fts WHERE rowid IN (SELECT rowid FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER)) LIMIT ?)`,
-						[config.otel.retentionLogBatch],
-					).pipe(
-						Effect.map(() => true),
-						Effect.catch(() => Effect.succeed(false)),
-					)
-					if (orphanFtsDeleted) {
-						deletedOrphans = deletedOrphans || (yield* changes()) > 0
-					}
+						return evictedTraces > 0 || deletedLogs || deletedOrphans
+					}),
+				)
 
-					// Checkpoint after a big delete pass so the freed pages land
-					// in the main DB file and become eligible for incremental
-					// vacuum. Use RESTART (not PASSIVE): PASSIVE silently no-ops
-					// when readers are active, which is the documented mechanism
-					// behind WAL/freelist starvation when ingest is busy.
-					if (toEvict.size === 0 && !deletedLogs && !deletedOrphans) return
-					yield* execute(`PRAGMA wal_checkpoint(RESTART)`).pipe(Effect.ignore)
+				if (Exit.isFailure(pass)) {
+					yield* execute("ROLLBACK").pipe(Effect.ignore)
+					return yield* Effect.failCause(pass.cause)
+				}
+				yield* execute("COMMIT")
+				if (!pass.value) return false
 
-					// Incremental FTS5 merge — DELETE on an FTS5-indexed row
-					// leaves a tombstone in the segment tree that only `merge`
-					// reclaims. Skipping this is the second compounding cause
-					// (after fixed-size vacuum) of the slow freelist accretion
-					// that took the DB to 17GB. 100 pages of merge work per
-					// retention tick is bounded and runs in milliseconds.
-					yield* incrementalFtsMerge(100)
+				// Checkpoint after a big delete pass so the freed pages land
+				// in the main DB file and become eligible for incremental
+				// vacuum. PASSIVE never waits on a reader: a held read snapshot
+				// would turn RESTART into a writer stall, and the maintenance
+				// loop retries the remaining work on its next tick.
+				yield* execute(`PRAGMA wal_checkpoint(PASSIVE)`).pipe(Effect.ignore)
 
-					// Actual page reclamation lives in `reclaimSpace`, which
-					// runs on its own faster cadence so the file shrinks even
-					// when no traces are evicted in a given retention tick (e.g.
-					// after a large historical eviction has already happened).
-				})
+				// Incremental FTS5 merge — DELETE on an FTS5-indexed row
+				// leaves a tombstone in the segment tree that only `merge`
+				// reclaims. Skipping this is the second compounding cause
+				// (after fixed-size vacuum) of the slow freelist accretion
+				// that took the DB to 17GB. 100 pages of merge work per
+				// retention tick is bounded and runs in milliseconds.
+				yield* incrementalFtsMerge(100)
+
+				// Actual page reclamation lives in `reclaimSpace`, which
+				// runs on its own faster cadence so the file shrinks even
+				// when no traces are evicted in a given retention tick (e.g.
+				// after a large historical eviction has already happened).
 			},
 		)
+
+		const cleanupExpired = () => dbGate.withPermits(1)(cleanupPass())
+
+		const makeRoomUnsafe = Effect.fn("motel/TelemetryStore.makeRoom")(
+			function* () {
+				let usedBytes = yield* liveBytes
+				if (usedBytes <= maxDbSizeBytes) {
+					return { usedBytes, maxBytes: maxDbSizeBytes, hasRoom: true }
+				}
+				yield* cleanupPass()
+				usedBytes = yield* liveBytes
+				return {
+					usedBytes,
+					maxBytes: maxDbSizeBytes,
+					hasRoom: usedBytes <= maxDbSizeBytes,
+				}
+			},
+		)
+
+		const makeRoom = () => dbGate.withPermits(1)(makeRoomUnsafe())
 
 		// Retention only runs in the ingest worker so maintenance never blocks
 		// the HTTP event loop and no second writer duplicates cleanup work.
 		if (opts.runRetention) {
 			// Cleanup runs on the telemetry worker, never the HTTP event loop.
-			yield* Effect.forkScoped(
-				Effect.repeat(
-					Effect.andThen(reconcileTraceSummaries, cleanupExpired()).pipe(
+			// A pass that deleted something, or a drain still in progress,
+			// shortens the wait so the store converges without loading the
+			// fixed interval. Idle passes keep the configured cadence.
+			const maintenanceLoop = Effect.gen(function* () {
+				while (true) {
+					const didWork = yield* Effect.andThen(
+						reconcileTraceSummaries,
+						cleanupExpired(),
+					).pipe(
 						Effect.catchCause((cause) =>
-							Effect.logWarning(
-								`motel: maintenance pass failed: ${Cause.pretty(cause)}`,
+							Effect.andThen(
+								Effect.logWarning(
+									`motel: maintenance pass failed: ${Cause.pretty(cause)}`,
+								),
+								Effect.succeed(false),
 							),
 						),
-					),
-					Schedule.fixed(`${config.otel.retentionIntervalSeconds} seconds`),
-				),
-			)
+					)
+					const pending = didWork || (yield* isDraining)
+					yield* Effect.sleep(
+						pending
+							? "200 millis"
+							: `${config.otel.retentionIntervalSeconds} seconds`,
+					)
+				}
+			})
+			yield* Effect.forkScoped(maintenanceLoop)
 
 			// Page reclamation runs on a separate, faster cadence (10s) and
 			// is independent of the eviction loop. The reason: a single sweep
@@ -1653,7 +1859,16 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// catch up adaptively (see VACUUM_PAGES_BUSY/PANIC) without
 			// changing the cost of the heavier delete sweep.
 			yield* Effect.forkScoped(
-				Effect.repeat(reclaimSpace(), Schedule.fixed("10 seconds")),
+				Effect.repeat(
+					reclaimSpace().pipe(
+						Effect.catchCause((cause) =>
+							Effect.logWarning(
+								`motel: reclaim pass failed: ${Cause.pretty(cause)}`,
+							),
+						),
+					),
+					Schedule.fixed("10 seconds"),
+				),
 			)
 
 			// Periodically refresh query planner stats. `PRAGMA optimize` is a
@@ -1851,87 +2066,95 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 		const ingestTraces = Effect.fn("motel/TelemetryStore.ingestTraces")(
 			function* (payload: OtlpTraceExportRequest) {
+				const room = yield* dbGate.withPermits(1)(makeRoomUnsafe())
+				if (!room.hasRoom) {
+					return yield* Effect.fail(
+						new StoreOverBound(room.usedBytes, room.maxBytes),
+					)
+				}
 				let insertedSpans = 0
-				yield* sqlClient.withTransaction(
-					Effect.gen(function* () {
-						const buffer: SpanWriteBuffer = {
-							attributeRows: [],
-							touchedOperations: [],
-							replacedOperations: [],
-							touchedTraceIds: new Set(),
-						}
-						for (const resourceSpans of payload.resourceSpans ?? []) {
-							const resourceAttributes = attributeMap(
-								resourceSpans.resource?.attributes,
-							)
-							const serviceName =
-								resourceAttributes["service.name"] ||
-								resourceAttributes["service_name"] ||
-								"unknown"
+				yield* dbGate.withPermits(1)(
+					sqlClient.withTransaction(
+						Effect.gen(function* () {
+							const buffer: SpanWriteBuffer = {
+								attributeRows: [],
+								touchedOperations: [],
+								replacedOperations: [],
+								touchedTraceIds: new Set(),
+							}
+							for (const resourceSpans of payload.resourceSpans ?? []) {
+								const resourceAttributes = attributeMap(
+									resourceSpans.resource?.attributes,
+								)
+								const serviceName =
+									resourceAttributes["service.name"] ||
+									resourceAttributes["service_name"] ||
+									"unknown"
 
-							for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
-								const scopeName = scopeSpans.scope?.name ?? null
+								for (const scopeSpans of resourceSpans.scopeSpans ?? []) {
+									const scopeName = scopeSpans.scope?.name ?? null
 
-								for (const span of scopeSpans.spans ?? []) {
-									const traceId = normalizeOtlpBinaryId(span.traceId, 16)
-									const spanId = normalizeOtlpBinaryId(span.spanId, 8)
-									if (!traceId || !spanId) continue
-									yield* storeExportSpan({
-										traceId,
-										spanId,
-										parentSpanId: normalizeOtlpBinaryId(span.parentSpanId, 8),
-										serviceName,
-										scopeName,
-										operationName: span.name ?? "unknown",
-										kind: spanKindLabel(span.kind),
-										status: spanStatusLabel(span.status?.code),
-										startTimeMs: nanosToMilliseconds(span.startTimeUnixNano),
-										endTimeMs: nanosToMilliseconds(span.endTimeUnixNano),
-										attributes: attributeMap(span.attributes),
-										resourceAttributes,
-										events: (span.events ?? []).map((event) => ({
-											name: event.name ?? "event",
-											timestamp: nanosToMilliseconds(event.timeUnixNano),
-											attributes: attributeMap(event.attributes),
-										})),
-										buffer,
-									})
-									insertedSpans += 1
+									for (const span of scopeSpans.spans ?? []) {
+										const traceId = normalizeOtlpBinaryId(span.traceId, 16)
+										const spanId = normalizeOtlpBinaryId(span.spanId, 8)
+										if (!traceId || !spanId) continue
+										yield* storeExportSpan({
+											traceId,
+											spanId,
+											parentSpanId: normalizeOtlpBinaryId(span.parentSpanId, 8),
+											serviceName,
+											scopeName,
+											operationName: span.name ?? "unknown",
+											kind: spanKindLabel(span.kind),
+											status: spanStatusLabel(span.status?.code),
+											startTimeMs: nanosToMilliseconds(span.startTimeUnixNano),
+											endTimeMs: nanosToMilliseconds(span.endTimeUnixNano),
+											attributes: attributeMap(span.attributes),
+											resourceAttributes,
+											events: (span.events ?? []).map((event) => ({
+												name: event.name ?? "event",
+												timestamp: nanosToMilliseconds(event.timeUnixNano),
+												attributes: attributeMap(event.attributes),
+											})),
+											buffer,
+										})
+										insertedSpans += 1
+									}
 								}
 							}
-						}
-						const BATCH_SIZE = 500
-						for (
-							let offset = 0;
-							offset < buffer.attributeRows.length;
-							offset += 2000
-						) {
-							yield* insertSpanAttributeRows(
-								buffer.attributeRows.slice(offset, offset + 2000),
-							)
-						}
-						for (
-							let offset = 0;
-							offset < buffer.replacedOperations.length;
-							offset += BATCH_SIZE
-						) {
-							yield* deleteSpanOperationSearchMany(
-								buffer.replacedOperations.slice(offset, offset + BATCH_SIZE),
-							).pipe(Effect.ignore)
-						}
-						for (
-							let offset = 0;
-							offset < buffer.touchedOperations.length;
-							offset += BATCH_SIZE
-						) {
-							yield* insertSpanOperationSearchMany(
-								buffer.touchedOperations.slice(offset, offset + BATCH_SIZE),
-							).pipe(Effect.ignore)
-						}
-						for (const traceId of buffer.touchedTraceIds) {
-							yield* execute(upsertTraceSummarySql, [traceId])
-						}
-					}),
+							const BATCH_SIZE = 500
+							for (
+								let offset = 0;
+								offset < buffer.attributeRows.length;
+								offset += 2000
+							) {
+								yield* insertSpanAttributeRows(
+									buffer.attributeRows.slice(offset, offset + 2000),
+								)
+							}
+							for (
+								let offset = 0;
+								offset < buffer.replacedOperations.length;
+								offset += BATCH_SIZE
+							) {
+								yield* deleteSpanOperationSearchMany(
+									buffer.replacedOperations.slice(offset, offset + BATCH_SIZE),
+								).pipe(Effect.ignore)
+							}
+							for (
+								let offset = 0;
+								offset < buffer.touchedOperations.length;
+								offset += BATCH_SIZE
+							) {
+								yield* insertSpanOperationSearchMany(
+									buffer.touchedOperations.slice(offset, offset + BATCH_SIZE),
+								).pipe(Effect.ignore)
+							}
+							for (const traceId of buffer.touchedTraceIds) {
+								yield* execute(upsertTraceSummarySql, [traceId])
+							}
+						}),
+					),
 				)
 				return { insertedSpans }
 			},
@@ -1940,71 +2163,79 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const ingestLogs = Effect.fn("motel/TelemetryStore.ingestLogs")(function* (
 			payload: OtlpLogExportRequest,
 		) {
+			const room = yield* dbGate.withPermits(1)(makeRoomUnsafe())
+			if (!room.hasRoom) {
+				return yield* Effect.fail(
+					new StoreOverBound(room.usedBytes, room.maxBytes),
+				)
+			}
 			let insertedLogs = 0
-			yield* sqlClient.withTransaction(
-				Effect.gen(function* () {
-					const touchedLogBodies: Array<readonly [string, string]> = []
-					for (const resourceLogs of payload.resourceLogs ?? []) {
-						const resourceAttributes = attributeMap(
-							resourceLogs.resource?.attributes,
-						)
-						const serviceName =
-							resourceAttributes["service.name"] ||
-							resourceAttributes["service_name"] ||
-							"unknown"
+			yield* dbGate.withPermits(1)(
+				sqlClient.withTransaction(
+					Effect.gen(function* () {
+						const touchedLogBodies: Array<readonly [string, string]> = []
+						for (const resourceLogs of payload.resourceLogs ?? []) {
+							const resourceAttributes = attributeMap(
+								resourceLogs.resource?.attributes,
+							)
+							const serviceName =
+								resourceAttributes["service.name"] ||
+								resourceAttributes["service_name"] ||
+								"unknown"
 
-						for (const scopeLogs of resourceLogs.scopeLogs ?? []) {
-							const scopeName = scopeLogs.scope?.name ?? null
+							for (const scopeLogs of resourceLogs.scopeLogs ?? []) {
+								const scopeName = scopeLogs.scope?.name ?? null
 
-							for (const record of scopeLogs.logRecords ?? []) {
-								const attributes = attributeMap(record.attributes)
-								const mergedAttributes = {
-									...resourceAttributes,
-									...attributes,
+								for (const record of scopeLogs.logRecords ?? []) {
+									const attributes = attributeMap(record.attributes)
+									const mergedAttributes = {
+										...resourceAttributes,
+										...attributes,
+									}
+									const timestampMs = nanosToMilliseconds(
+										record.timeUnixNano ?? record.observedTimeUnixNano,
+									)
+									const body = stringifyValue(parseAnyValue(record.body))
+									const rawTraceId =
+										attributes.traceId ||
+										attributes.trace_id ||
+										record.traceId ||
+										null
+									const rawSpanId =
+										attributes.spanId ||
+										attributes.span_id ||
+										record.spanId ||
+										null
+									yield* execute(insertLogSql, [
+										normalizeOtlpBinaryId(rawTraceId, 16),
+										normalizeOtlpBinaryId(rawSpanId, 8),
+										serviceName,
+										scopeName,
+										record.severityText ?? "INFO",
+										timestampMs,
+										body,
+										JSON.stringify(attributes),
+										JSON.stringify(resourceAttributes),
+									])
+									const logId = yield* lastInsertRowid()
+									yield* insertLogAttributesMany(logId, mergedAttributes)
+									touchedLogBodies.push([String(logId), body])
+									insertedLogs += 1
 								}
-								const timestampMs = nanosToMilliseconds(
-									record.timeUnixNano ?? record.observedTimeUnixNano,
-								)
-								const body = stringifyValue(parseAnyValue(record.body))
-								const rawTraceId =
-									attributes.traceId ||
-									attributes.trace_id ||
-									record.traceId ||
-									null
-								const rawSpanId =
-									attributes.spanId ||
-									attributes.span_id ||
-									record.spanId ||
-									null
-								yield* execute(insertLogSql, [
-									normalizeOtlpBinaryId(rawTraceId, 16),
-									normalizeOtlpBinaryId(rawSpanId, 8),
-									serviceName,
-									scopeName,
-									record.severityText ?? "INFO",
-									timestampMs,
-									body,
-									JSON.stringify(attributes),
-									JSON.stringify(resourceAttributes),
-								])
-								const logId = yield* lastInsertRowid()
-								yield* insertLogAttributesMany(logId, mergedAttributes)
-								touchedLogBodies.push([String(logId), body])
-								insertedLogs += 1
 							}
 						}
-					}
-					const BATCH_SIZE = 500
-					for (
-						let offset = 0;
-						offset < touchedLogBodies.length;
-						offset += BATCH_SIZE
-					) {
-						yield* insertLogBodySearchMany(
-							touchedLogBodies.slice(offset, offset + BATCH_SIZE),
-						).pipe(Effect.ignore)
-					}
-				}),
+						const BATCH_SIZE = 500
+						for (
+							let offset = 0;
+							offset < touchedLogBodies.length;
+							offset += BATCH_SIZE
+						) {
+							yield* insertLogBodySearchMany(
+								touchedLogBodies.slice(offset, offset + BATCH_SIZE),
+							).pipe(Effect.ignore)
+						}
+					}),
+				),
 			)
 			return { insertedLogs }
 		})
@@ -3253,24 +3484,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					if (rows.length === 0) return [] as readonly AiCallSummary[]
 
 					// Batch-load the attributes we need for summaries
-					const summaryAttrKeys = [
-						AI_ATTR_MAP.functionId,
-						AI_ATTR_MAP.provider,
-						AI_ATTR_MAP.model,
-						AI_ATTR_MAP.sessionId,
-						AI_ATTR_MAP.userId,
-						AI_ATTR_MAP.finishReason,
-						AI_ATTR_MAP.inputTokens,
-						AI_ATTR_MAP.outputTokens,
-						AI_ATTR_MAP.totalTokens,
-						AI_ATTR_MAP.cachedInputTokens,
-						AI_ATTR_MAP.reasoningTokens,
-						AI_ATTR_MAP.promptMessages,
-						AI_ATTR_MAP.prompt,
-						AI_ATTR_MAP.responseText,
-						AI_ATTR_MAP.genAiOperation,
-						AI_ATTR_MAP.genAiConversationId,
-					]
+					const summaryAttrKeys = AI_ALL_FIELD_KEYS
 					const attrMap = yield* loadSpanAttrValues(rows, summaryAttrKeys)
 
 					// Count tool call child spans per AI span
@@ -3302,13 +3516,12 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						const spanKey = `${row.trace_id}:${row.span_id}`
 						const attrs = attrMap.get(spanKey)
 						const get = (key: string) => attrs?.get(key) ?? null
-						const getNum = (key: string) => {
-							const v = get(key)
-							return v != null ? Number(v) : null
-						}
+						const first = (keys: readonly string[]) => firstAttr(attrs, keys)
+						const firstNum = (keys: readonly string[]) =>
+							firstAttrNumber(attrs, keys)
 
 						const promptContent =
-							get(AI_ATTR_MAP.promptMessages) ?? get(AI_ATTR_MAP.prompt)
+							first(AI_FIELD_KEYS.promptMessages) ?? first(AI_FIELD_KEYS.prompt)
 
 						return {
 							traceId: row.trace_id,
@@ -3318,26 +3531,26 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 								get(AI_ATTR_MAP.genAiOperation),
 							),
 							service: row.service_name,
-							functionId: get(AI_ATTR_MAP.functionId),
-							provider: get(AI_ATTR_MAP.provider),
-							model: get(AI_ATTR_MAP.model),
+							functionId: first(AI_FIELD_KEYS.functionId),
+							provider: first(AI_FIELD_KEYS.provider),
+							model: first(AI_FIELD_KEYS.model),
 							status: row.status === "error" ? "error" : "ok",
 							startedAt: new Date(row.start_time_ms).toISOString(),
 							durationMs: row.duration_ms,
-							sessionId:
-								get(AI_ATTR_MAP.sessionId) ??
-								get(AI_ATTR_MAP.genAiConversationId),
-							userId: get(AI_ATTR_MAP.userId),
+							sessionId: first(AI_FIELD_KEYS.sessionId),
+							userId: first(AI_FIELD_KEYS.userId),
 							promptPreview: truncatePreview(promptContent),
-							responsePreview: truncatePreview(get(AI_ATTR_MAP.responseText)),
-							finishReason: get(AI_ATTR_MAP.finishReason),
+							responsePreview: truncatePreview(
+								first(AI_FIELD_KEYS.responseText),
+							),
+							finishReason: first(AI_FIELD_KEYS.finishReason),
 							toolCallCount: toolCounts.get(row.span_id) ?? 0,
 							usage: {
-								inputTokens: getNum(AI_ATTR_MAP.inputTokens),
-								outputTokens: getNum(AI_ATTR_MAP.outputTokens),
-								totalTokens: getNum(AI_ATTR_MAP.totalTokens),
-								cachedInputTokens: getNum(AI_ATTR_MAP.cachedInputTokens),
-								reasoningTokens: getNum(AI_ATTR_MAP.reasoningTokens),
+								inputTokens: firstNum(AI_FIELD_KEYS.inputTokens),
+								outputTokens: firstNum(AI_FIELD_KEYS.outputTokens),
+								totalTokens: firstNum(AI_FIELD_KEYS.totalTokens),
+								cachedInputTokens: firstNum(AI_FIELD_KEYS.cachedInputTokens),
+								reasoningTokens: firstNum(AI_FIELD_KEYS.reasoningTokens),
 							},
 						}
 					})
@@ -3366,10 +3579,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				)
 				const attrs = new Map(attrRows.map((r) => [r.key, r.value]))
 				const get = (key: string) => attrs.get(key) ?? null
-				const getNum = (key: string) => {
-					const v = get(key)
-					return v != null ? Number(v) : null
-				}
+				const first = (keys: readonly string[]) => firstAttr(attrs, keys)
+				const firstNum = (keys: readonly string[]) =>
+					firstAttrNumber(attrs, keys)
 
 				// Load tool call child spans
 				const toolCallRows = yield* queryRows<SpanRow>(
@@ -3415,7 +3627,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 				// Parse prompt - try as JSON first for structured display
 				const promptRaw =
-					get(AI_ATTR_MAP.promptMessages) ?? get(AI_ATTR_MAP.prompt)
+					first(AI_FIELD_KEYS.promptMessages) ?? first(AI_FIELD_KEYS.prompt)
 				let promptMessages: unknown = null
 				if (promptRaw) {
 					try {
@@ -3426,7 +3638,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				}
 
 				// Parse tools
-				const toolsRaw = get(AI_ATTR_MAP.tools)
+				const toolsRaw = first(AI_FIELD_KEYS.tools)
 				let toolsAvailable: unknown = null
 				if (toolsRaw) {
 					try {
@@ -3437,7 +3649,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				}
 
 				// Parse provider metadata
-				const providerMetaRaw = get(AI_ATTR_MAP.providerMetadata)
+				const providerMetaRaw = first(AI_FIELD_KEYS.providerMetadata)
 				let providerMetadata: unknown = null
 				if (providerMetaRaw) {
 					try {
@@ -3455,33 +3667,32 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						get(AI_ATTR_MAP.genAiOperation),
 					),
 					service: row.service_name,
-					functionId: get(AI_ATTR_MAP.functionId),
-					provider: get(AI_ATTR_MAP.provider),
-					model: get(AI_ATTR_MAP.model),
+					functionId: first(AI_FIELD_KEYS.functionId),
+					provider: first(AI_FIELD_KEYS.provider),
+					model: first(AI_FIELD_KEYS.model),
 					status: row.status === "error" ? ("error" as const) : ("ok" as const),
 					startedAt: new Date(row.start_time_ms).toISOString(),
 					durationMs: row.duration_ms,
-					sessionId:
-						get(AI_ATTR_MAP.sessionId) ?? get(AI_ATTR_MAP.genAiConversationId),
-					userId: get(AI_ATTR_MAP.userId),
-					finishReason: get(AI_ATTR_MAP.finishReason),
+					sessionId: first(AI_FIELD_KEYS.sessionId),
+					userId: first(AI_FIELD_KEYS.userId),
+					finishReason: first(AI_FIELD_KEYS.finishReason),
 					promptMessages,
-					responseText: get(AI_ATTR_MAP.responseText),
+					responseText: first(AI_FIELD_KEYS.responseText),
 					toolCalls,
 					toolsAvailable,
 					providerMetadata,
 					usage: {
-						inputTokens: getNum(AI_ATTR_MAP.inputTokens),
-						outputTokens: getNum(AI_ATTR_MAP.outputTokens),
-						totalTokens: getNum(AI_ATTR_MAP.totalTokens),
-						cachedInputTokens: getNum(AI_ATTR_MAP.cachedInputTokens),
-						reasoningTokens: getNum(AI_ATTR_MAP.reasoningTokens),
+						inputTokens: firstNum(AI_FIELD_KEYS.inputTokens),
+						outputTokens: firstNum(AI_FIELD_KEYS.outputTokens),
+						totalTokens: firstNum(AI_FIELD_KEYS.totalTokens),
+						cachedInputTokens: firstNum(AI_FIELD_KEYS.cachedInputTokens),
+						reasoningTokens: firstNum(AI_FIELD_KEYS.reasoningTokens),
 					},
 					timing: {
-						msToFirstChunk: getNum(AI_ATTR_MAP.msToFirstChunk),
-						msToFinish: getNum(AI_ATTR_MAP.msToFinish),
-						avgOutputTokensPerSecond: getNum(
-							AI_ATTR_MAP.avgOutputTokensPerSecond,
+						msToFirstChunk: firstNum(AI_FIELD_KEYS.msToFirstChunk),
+						msToFinish: firstNum(AI_FIELD_KEYS.msToFinish),
+						avgOutputTokensPerSecond: firstNum(
+							AI_FIELD_KEYS.avgOutputTokensPerSecond,
 						),
 					},
 					logs,
@@ -3537,19 +3748,20 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							}))
 					}
 
-					// For attribute-based groupBy, we need to join span_attributes
-					const groupByAttrKey =
+					// For attribute-based groupBy, resolve the first present
+					// candidate key per span through correlated subqueries.
+					const groupByKeys =
 						input.groupBy === "provider"
-							? AI_ATTR_MAP.provider
+							? AI_FIELD_KEYS.provider
 							: input.groupBy === "model"
-								? AI_ATTR_MAP.model
+								? AI_FIELD_KEYS.model
 								: input.groupBy === "functionId"
-									? AI_ATTR_MAP.functionId
+									? AI_FIELD_KEYS.functionId
 									: input.groupBy === "sessionId"
-										? AI_ATTR_MAP.sessionId
+										? AI_FIELD_KEYS.sessionId
 										: null
 
-					if (!groupByAttrKey) return []
+					if (!groupByKeys) return []
 
 					// First get the matching spans with their group values
 					const rows = yield* queryRows<{
@@ -3560,13 +3772,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					}>(
 						`
 					SELECT
-						COALESCE(ga.value, 'unknown') AS grp,
+						${firstAttrSql(groupByKeys)} AS grp,
 						s.span_id,
 						s.duration_ms,
 						s.status
 					FROM ${source}
-					LEFT JOIN span_attributes AS ga
-						ON ga.trace_id = s.trace_id AND ga.span_id = s.span_id AND ga.key = '${groupByAttrKey}'
 					WHERE ${clauses.join(" AND ")}
 				`,
 						params,
@@ -3589,37 +3799,43 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						groups.set(row.grp, bucket)
 					}
 
-					// For token aggregations, batch-load from span_attributes
+					// For token aggregations, batch-load the candidate keys and
+					// take the first present key per span.
 					if (
 						input.agg === "total_input_tokens" ||
 						input.agg === "total_output_tokens"
 					) {
-						const tokenKey =
+						const tokenKeys =
 							input.agg === "total_input_tokens"
-								? AI_ATTR_MAP.inputTokens
-								: AI_ATTR_MAP.outputTokens
+								? AI_FIELD_KEYS.inputTokens
+								: AI_FIELD_KEYS.outputTokens
 						const allSpanIds = [...groups.values()].flatMap((b) => b.spanIds)
 						if (allSpanIds.length > 0) {
 							const tokenRows = yield* queryRows<{
 								span_id: string
+								key: string
 								tokens: number
 							}>(
 								`
-							SELECT span_id, CAST(value AS REAL) AS tokens
+							SELECT span_id, key, CAST(value AS REAL) AS tokens
 							FROM span_attributes
-							WHERE key = ? AND span_id IN ${jsonValues}
+							WHERE key IN ${jsonValues} AND span_id IN ${jsonValues}
 						`,
-								[tokenKey, JSON.stringify(allSpanIds)],
+								[JSON.stringify(tokenKeys), JSON.stringify(allSpanIds)],
 							)
 
-							const tokenBySpan = new Map(
-								tokenRows.map((r) => [r.span_id, r.tokens]),
-							)
+							const tokensBySpan = new Map<string, Map<string, number>>()
+							for (const row of tokenRows) {
+								const values = tokensBySpan.get(row.span_id) ?? new Map()
+								values.set(row.key, row.tokens)
+								tokensBySpan.set(row.span_id, values)
+							}
 
 							return [...groups.entries()]
 								.map(([group, bucket]) => {
 									const total = bucket.spanIds.reduce(
-										(sum, sid) => sum + (tokenBySpan.get(sid) ?? 0),
+										(sum, sid) =>
+											sum + firstToken(tokensBySpan.get(sid), tokenKeys),
 										0,
 									)
 									return { group, value: total, count: bucket.count }
@@ -3669,7 +3885,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			searchAiCalls,
 			getAiCall,
 			aiCallStats,
-			runRetentionNow: cleanupExpired(),
+			runRetentionNow: Effect.asVoid(cleanupExpired()),
+			makeRoom: makeRoom(),
 			checkWritable,
 		})
 	})

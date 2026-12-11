@@ -252,6 +252,65 @@ export const AI_ATTR_MAP = {
 } as const
 
 /**
+ * Ordered candidate attribute keys per normalized AI-call field: the
+ * Vercel AI SDK key first, then the OpenTelemetry GenAI semantic
+ * convention keys (including the deprecated token names still emitted by
+ * older instrumentations). Both the summary/detail mapping and the stats
+ * grouping read through these lists, so adding a convention is a
+ * one-line change here.
+ */
+export const AI_FIELD_KEYS = {
+	functionId: ["ai.telemetry.functionId", "gen_ai.agent.name"],
+	provider: ["ai.model.provider", "gen_ai.system", "gen_ai.provider.name"],
+	model: ["ai.model.id", "gen_ai.request.model", "gen_ai.response.model"],
+	sessionId: ["ai.telemetry.metadata.sessionId", "gen_ai.conversation.id"],
+	userId: ["ai.telemetry.metadata.userId"],
+	finishReason: ["ai.response.finishReason", "gen_ai.response.finish_reasons"],
+	inputTokens: [
+		"ai.usage.inputTokens",
+		"gen_ai.usage.input_tokens",
+		"gen_ai.usage.prompt_tokens",
+	],
+	outputTokens: [
+		"ai.usage.outputTokens",
+		"gen_ai.usage.output_tokens",
+		"gen_ai.usage.completion_tokens",
+	],
+	totalTokens: ["ai.usage.totalTokens", "gen_ai.usage.total_tokens"],
+	cachedInputTokens: [
+		"ai.usage.cachedInputTokens",
+		"gen_ai.usage.cache_read_input_tokens",
+	],
+	reasoningTokens: [
+		"ai.usage.reasoningTokens",
+		"gen_ai.usage.reasoning_tokens",
+	],
+	msToFirstChunk: ["ai.response.msToFirstChunk"],
+	msToFinish: ["ai.response.msToFinish"],
+	avgOutputTokensPerSecond: ["ai.response.avgOutputTokensPerSecond"],
+	promptMessages: ["ai.prompt.messages", "gen_ai.input.messages"],
+	prompt: ["ai.prompt", "gen_ai.prompt", "gen_ai.system_instructions"],
+	responseText: [
+		"ai.response.text",
+		"gen_ai.output.messages",
+		"gen_ai.completion",
+	],
+	tools: ["ai.prompt.tools", "gen_ai.tool.definitions"],
+	providerMetadata: ["ai.response.providerMetadata"],
+} as const satisfies Record<string, readonly string[]>
+
+/**
+ * Presence of any of these keys marks a span as a GenAI call even when its
+ * span name is not `ai.*`. `gen_ai.operation.name` is the primary marker;
+ * the other two cover instrumentations that emit only model/system data.
+ */
+export const GEN_AI_MARKER_KEYS = [
+	"gen_ai.operation.name",
+	"gen_ai.system",
+	"gen_ai.request.model",
+] as const
+
+/**
  * Attribute keys that carry LLM prompt/response content and should be
  * indexed in the span-attribute FTS table. These are the keys emitted by
  * well-known LLM instrumentation conventions:

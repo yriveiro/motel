@@ -116,6 +116,7 @@ export const otlpSuccessResponse = (
 		: HttpServerResponse.jsonUnsafe({}, { headers })
 }
 
+export const RESOURCE_EXHAUSTED = 8
 export const otlpErrorResponse = (
 	encoding: OtlpEncoding,
 	status: number,

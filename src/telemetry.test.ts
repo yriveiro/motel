@@ -425,6 +425,37 @@ describe("motel telemetry store", () => {
 															key: "gen_ai.conversation.id",
 															value: { stringValue: "ses_genai_chat" },
 														},
+														{
+															key: "gen_ai.system",
+															value: { stringValue: "anthropic" },
+														},
+														{
+															key: "gen_ai.request.model",
+															value: { stringValue: "claude-sonnet-4" },
+														},
+														{
+															key: "gen_ai.response.finish_reasons",
+															value: { stringValue: "end_turn" },
+														},
+														{
+															key: "gen_ai.usage.input_tokens",
+															value: { stringValue: "120" },
+														},
+														{
+															key: "gen_ai.usage.output_tokens",
+															value: { stringValue: "30" },
+														},
+														{
+															key: "gen_ai.input.messages",
+															value: {
+																stringValue:
+																	'[{"role":"user","content":"Summarize the changelog"}]',
+															},
+														},
+														{
+															key: "gen_ai.output.messages",
+															value: { stringValue: "Three fixes landed." },
+														},
 													],
 												},
 												{
@@ -462,6 +493,25 @@ describe("motel telemetry store", () => {
 														{
 															key: "gen_ai.operation.name",
 															value: { stringValue: "chat" },
+														},
+													],
+												},
+												{
+													traceId: "trace-ai",
+													spanId: "genai-system-only",
+													parentSpanId: "ai-stream-2",
+													name: "openai.chat",
+													kind: 1,
+													startTimeUnixNano: String(nowNanos + 67n * oneSecond),
+													endTimeUnixNano: String(nowNanos + 68n * oneSecond),
+													attributes: [
+														{
+															key: "gen_ai.system",
+															value: { stringValue: "openai" },
+														},
+														{
+															key: "gen_ai.request.model",
+															value: { stringValue: "o4-mini" },
 														},
 													],
 												},
@@ -1447,7 +1497,7 @@ describe("motel telemetry store", () => {
 			),
 		)
 
-		expect(result).toHaveLength(6) // two AI SDK roots, three tool spans, one GenAI chat
+		expect(result).toHaveLength(7) // two AI SDK roots, three tool spans, one GenAI chat
 		const streamCall = result.find((c) => c.spanId === "ai-stream-1")
 		expect(streamCall).toBeDefined()
 		expect(streamCall?.operation).toBe("streamText")
@@ -1591,6 +1641,60 @@ describe("motel telemetry store", () => {
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 		expect(byOperation.map((call) => call.spanId)).toEqual(["genai-chat"])
+	})
+
+	it("maps GenAI fields across summary, detail and stats", async () => {
+		const byModel = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchAiCalls({ model: "claude-sonnet-4" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(byModel.map((call) => call.spanId)).toEqual(["genai-chat"])
+		expect(byModel[0]?.provider).toBe("anthropic")
+		expect(byModel[0]?.usage?.inputTokens).toBe(120)
+		expect(byModel[0]?.usage?.outputTokens).toBe(30)
+		expect(byModel[0]?.finishReason).toBe("end_turn")
+		expect(byModel[0]?.promptPreview).toContain("Summarize the changelog")
+		expect(byModel[0]?.responsePreview).toBe("Three fixes landed.")
+
+		const detail = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getAiCall("genai-chat"),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(detail?.provider).toBe("anthropic")
+		expect(detail?.model).toBe("claude-sonnet-4")
+		expect(detail?.usage?.inputTokens).toBe(120)
+
+		const bySession = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.aiCallStats({ groupBy: "sessionId", agg: "count" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(bySession.find((row) => row.group === "ses_genai_chat")?.count).toBe(
+			1,
+		)
+
+		const tokens = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.aiCallStats({ groupBy: "model", agg: "total_input_tokens" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(tokens.find((row) => row.group === "claude-sonnet-4")?.value).toBe(
+			120,
+		)
+	})
+
+	it("detects a GenAI span from a system and model marker alone", async () => {
+		const result = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchAiCalls({ model: "o4-mini" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(result.map((call) => call.spanId)).toEqual(["genai-system-only"])
+		expect(result[0]?.provider).toBe("openai")
 	})
 
 	it("excludes a GenAI marker on an AI SDK span from the call list", async () => {
@@ -2008,6 +2112,23 @@ describe("motel telemetry store", () => {
 		expect(protobufLog?.body).toBe("hello")
 		expect(jsonLog?.body).toBe("hello")
 		expect(jsonLog?.attributes).toEqual(protobufLog?.attributes)
+	})
+
+	it("indexes completed trace endings for the age retention pass", () => {
+		const probe = new Database(dbPath, { readonly: true })
+		try {
+			expect(
+				probe
+					.query(
+						`SELECT sql FROM sqlite_master WHERE name = 'idx_trace_summaries_completed_ended_at'`,
+					)
+					.get(),
+			).toEqual({
+				sql: "CREATE INDEX idx_trace_summaries_completed_ended_at ON trace_summaries(ended_at_ms) WHERE active_span_count = 0",
+			})
+		} finally {
+			probe.close()
+		}
 	})
 
 	it("drops the duplicate attribute indexes and serves AI calls through the AI span index", async () => {

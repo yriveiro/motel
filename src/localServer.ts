@@ -5,6 +5,7 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpMiddleware from "effect/http/HttpMiddleware"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as HttpStaticServer from "effect/http/HttpStaticServer"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { config } from "./config.js"
@@ -25,6 +26,7 @@ import {
 	type OtlpEncoding,
 	otlpErrorResponse,
 	otlpSuccessResponse,
+	RESOURCE_EXHAUSTED,
 	readOtlpPayload,
 	unsupportedMediaTypeResponse,
 } from "./otlpHttp.js"
@@ -47,6 +49,7 @@ import {
 } from "./registry.js"
 import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
 import { getIngestReadiness } from "./services/ingestReadiness.js"
+import { IngestError } from "./services/ingestRpc.js"
 import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
 import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
 import { lifecycleLabel } from "./ui/format.js"
@@ -212,6 +215,31 @@ pre { white-space:pre-wrap; margin:0; color:#ede7da; }
 </html>`
 }
 
+// Fail-fast guard on the ingest worker round-trip. The worker queue is
+// FIFO: when the worker falls behind (SQLite degradation, runaway DB
+// growth), every OTLP POST otherwise waits in line while the exporter
+// gives up, abandons its socket and opens another on the next flush.
+// Shedding the batch with a 500 completes the request cycle and keeps
+// the socket count flat. The timeout interrupts the queued RPC too.
+const INGEST_SHED_TIMEOUT = Duration.seconds(30)
+const shedIngestLoad = (method: string) =>
+	Effect.fail(
+		new IngestError({
+			message: `${method} timed out after ${Duration.toSeconds(INGEST_SHED_TIMEOUT)}s: ingest worker is backlogged; batch dropped`,
+		}),
+	)
+
+export const withIngestShedTimeout = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
+	method: string,
+) =>
+	effect.pipe(
+		Effect.timeoutOrElse({
+			duration: INGEST_SHED_TIMEOUT,
+			orElse: () => shedIngestLoad(method),
+		}),
+	)
+
 const TelemetryGroupLive = HttpApiBuilder.group(
 	MotelHttpApi,
 	"telemetry",
@@ -252,13 +280,18 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							)
 						}
 						const ingested = yield* Effect.match(
-							Effect.flatMap(AsyncIngest, (ingest) =>
-								ingest.ingestTraces({ payload: decoded.payload }),
+							withIngestShedTimeout(
+								Effect.flatMap(AsyncIngest, (ingest) =>
+									ingest.ingestTraces({ payload: decoded.payload }),
+								),
+								"ingestTraces",
 							),
 							{
 								onFailure: (error) => ({
 									_tag: "failed" as const,
 									message: errorMessage(error),
+									overBound:
+										error._tag === "IngestError" && error.kind === "overBound",
 								}),
 								onSuccess: (value) => ({
 									_tag: "ingested" as const,
@@ -267,6 +300,18 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							},
 						)
 						if (ingested._tag === "failed") {
+							if (ingested.overBound) {
+								return HttpServerResponse.setHeader(
+									otlpErrorResponse(
+										encoding,
+										429,
+										RESOURCE_EXHAUSTED,
+										ingested.message,
+									),
+									"retry-after",
+									"1",
+								)
+							}
 							return otlpErrorResponse(
 								encoding,
 								500,
@@ -309,13 +354,18 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							)
 						}
 						const ingested = yield* Effect.match(
-							Effect.flatMap(AsyncIngest, (ingest) =>
-								ingest.ingestLogs({ payload: decoded.payload }),
+							withIngestShedTimeout(
+								Effect.flatMap(AsyncIngest, (ingest) =>
+									ingest.ingestLogs({ payload: decoded.payload }),
+								),
+								"ingestLogs",
 							),
 							{
 								onFailure: (error) => ({
 									_tag: "failed" as const,
 									message: errorMessage(error),
+									overBound:
+										error._tag === "IngestError" && error.kind === "overBound",
 								}),
 								onSuccess: (value) => ({
 									_tag: "ingested" as const,
@@ -324,6 +374,18 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							},
 						)
 						if (ingested._tag === "failed") {
+							if (ingested.overBound) {
+								return HttpServerResponse.setHeader(
+									otlpErrorResponse(
+										encoding,
+										429,
+										RESOURCE_EXHAUSTED,
+										ingested.message,
+									),
+									"retry-after",
+									"1",
+								)
+							}
 							return otlpErrorResponse(
 								encoding,
 								500,

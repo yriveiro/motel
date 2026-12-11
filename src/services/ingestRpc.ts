@@ -26,6 +26,7 @@ export class IngestError extends Schema.TaggedError<IngestError>()(
 	"IngestError",
 	{
 		message: Schema.String,
+		kind: Schema.optional(Schema.Literals(["overBound"])),
 	},
 ) {}
 

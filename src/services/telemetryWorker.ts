@@ -29,6 +29,14 @@ import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
 // framework also auto-spans each incoming request with method +
 // payload-size attributes, giving us visibility into how ingest is
 // splitting its time across the queue / wire / SQL stages.
+const toIngestError = (cause: unknown) =>
+	new IngestError({
+		message: String(cause),
+		...((cause as { _tag?: string })._tag === "StoreOverBound"
+			? { kind: "overBound" as const }
+			: {}),
+	})
+
 const IngestHandlers = IngestRpcs.toLayer(
 	Effect.gen(function* () {
 		const store = yield* TelemetryStore
@@ -36,25 +44,12 @@ const IngestHandlers = IngestRpcs.toLayer(
 			ingestTraces: ({ payload }) =>
 				store
 					.ingestTraces(payload as OtlpTraceExportRequest)
-					.pipe(
-						Effect.mapError(
-							(cause) => new IngestError({ message: String(cause) }),
-						),
-					),
+					.pipe(Effect.mapError(toIngestError)),
 			ingestLogs: ({ payload }) =>
 				store
 					.ingestLogs(payload as OtlpLogExportRequest)
-					.pipe(
-						Effect.mapError(
-							(cause) => new IngestError({ message: String(cause) }),
-						),
-					),
-			ping: () =>
-				store.checkWritable.pipe(
-					Effect.mapError(
-						(cause) => new IngestError({ message: String(cause) }),
-					),
-				),
+					.pipe(Effect.mapError(toIngestError)),
+			ping: () => store.checkWritable.pipe(Effect.mapError(toIngestError)),
 		}
 	}),
 )
