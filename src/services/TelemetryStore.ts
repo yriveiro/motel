@@ -28,8 +28,10 @@ import type {
 } from "../domain.js"
 import {
 	AI_ATTR_MAP,
+	AI_FIELD_KEYS,
 	AI_FTS_KEYS,
 	AI_TEXT_SEARCH_KEYS,
+	GEN_AI_MARKER_KEYS,
 	truncatePreview,
 } from "../domain.js"
 import {
@@ -700,6 +702,55 @@ const parseAiOperation = (
 	return genAiOperation ?? operationName
 }
 
+const GEN_AI_MARKER_IN = GEN_AI_MARKER_KEYS.map((key) => `'${key}'`).join(", ")
+
+const AI_ALL_FIELD_KEYS = [
+	...new Set([
+		...Object.values(AI_FIELD_KEYS).flat(),
+		AI_ATTR_MAP.genAiOperation,
+	]),
+]
+
+/** First non-null attribute value across a field's candidate keys for span `s`. */
+const firstAttrSql = (keys: readonly string[]) => {
+	const parts = keys.map(
+		(key) =>
+			`(SELECT value FROM span_attributes AS a WHERE a.trace_id = s.trace_id AND a.span_id = s.span_id AND a.key = '${key}' LIMIT 1)`,
+	)
+	return `COALESCE(${parts.join(", ")}, 'unknown')`
+}
+
+/** First present value across a field's candidate keys. */
+const firstPresent = <T>(
+	values: ReadonlyMap<string, T> | undefined,
+	keys: readonly string[],
+): T | null => {
+	if (!values) return null
+	for (const key of keys) {
+		const value = values.get(key)
+		if (value != null) return value
+	}
+	return null
+}
+
+const firstAttr = (
+	attrs: ReadonlyMap<string, string> | undefined,
+	keys: readonly string[],
+): string | null => firstPresent(attrs, keys)
+
+const firstAttrNumber = (
+	attrs: ReadonlyMap<string, string> | undefined,
+	keys: readonly string[],
+): number | null => {
+	const value = firstPresent(attrs, keys)
+	return value != null ? Number(value) : null
+}
+
+const firstToken = (
+	tokens: ReadonlyMap<string, number> | undefined,
+	keys: readonly string[],
+): number => firstPresent(tokens, keys) ?? 0
+
 /**
  * AI-call queries seek `idx_spans_ai_time` instead of reading every span
  * in the lookback window. That partial index only holds spans whose
@@ -725,25 +776,32 @@ const aiSpanSourceFor = (
 		UNION
 		SELECT sg.rowid FROM span_attributes AS sa
 		JOIN spans AS sg ON sg.trace_id = sa.trace_id AND sg.span_id = sa.span_id
-		WHERE sa.key = '${AI_ATTR_MAP.genAiOperation}' AND sg.start_time_ms >= ?
+		WHERE sa.key IN (${GEN_AI_MARKER_IN}) AND sg.start_time_ms >= ?
 	) AS c JOIN spans AS s ON s.rowid = c.rowid`
 }
 
 /**
  * A span is an AI call when its operation name is `ai.*` (Vercel AI
- * SDK) or when it carries `gen_ai.operation.name` (the cross-vendor
- * semantic convention). An AI SDK span that also carries a GenAI marker
- * counts once, and an `execute_tool` child stays listed under an AI SDK
- * parent because it is the tool half of that call.
+ * SDK) or when it carries a GenAI marker key (the cross-vendor semantic
+ * convention). An AI SDK span that also carries a GenAI marker counts
+ * once, and an `execute_tool` child stays listed under an AI SDK parent
+ * because it is the tool half of that call.
  */
 const aiCallPredicate = `(
 	(s.operation_name LIKE 'ai.%' AND s.operation_name NOT LIKE 'ai.%.do%')
-	OR EXISTS (
-		SELECT 1 FROM span_attributes AS genop
-		WHERE genop.trace_id = s.trace_id AND genop.span_id = s.span_id
-		AND genop.key = '${AI_ATTR_MAP.genAiOperation}'
+	OR (
+		EXISTS (
+			SELECT 1 FROM span_attributes AS genop
+			WHERE genop.trace_id = s.trace_id AND genop.span_id = s.span_id
+			AND genop.key IN (${GEN_AI_MARKER_IN})
+		)
 		AND (
-			genop.value = 'execute_tool'
+			EXISTS (
+				SELECT 1 FROM span_attributes AS gentool
+				WHERE gentool.trace_id = s.trace_id AND gentool.span_id = s.span_id
+				AND gentool.key = '${AI_ATTR_MAP.genAiOperation}'
+				AND gentool.value = 'execute_tool'
+			)
 			OR NOT EXISTS (
 				SELECT 1 FROM span_attributes AS legacyop
 				WHERE legacyop.trace_id = s.trace_id AND legacyop.span_id = s.span_id
@@ -782,30 +840,20 @@ const aiAttributeFilters = (
 	const clauses: string[] = []
 	const params: Array<string | number> = []
 
-	if (input.sessionId) {
-		clauses.push(`EXISTS (
-			SELECT 1 FROM span_attributes AS sessionattr
-			WHERE sessionattr.trace_id = s.trace_id AND sessionattr.span_id = s.span_id
-			AND sessionattr.key IN (?, ?) AND sessionattr.value = ?
-		)`)
-		params.push(
-			AI_ATTR_MAP.sessionId,
-			AI_ATTR_MAP.genAiConversationId,
-			input.sessionId,
-		)
-	}
-
-	const attrFilters: Array<[string, string]> = []
+	const namedFilters: Array<[readonly string[], string]> = []
+	if (input.sessionId)
+		namedFilters.push([AI_FIELD_KEYS.sessionId, input.sessionId])
 	if (input.functionId)
-		attrFilters.push([AI_ATTR_MAP.functionId, input.functionId])
-	if (input.provider) attrFilters.push([AI_ATTR_MAP.provider, input.provider])
-	if (input.model) attrFilters.push([AI_ATTR_MAP.model, input.model])
+		namedFilters.push([AI_FIELD_KEYS.functionId, input.functionId])
+	if (input.provider)
+		namedFilters.push([AI_FIELD_KEYS.provider, input.provider])
+	if (input.model) namedFilters.push([AI_FIELD_KEYS.model, input.model])
 
-	for (const [key, value] of attrFilters) {
+	for (const [keys, value] of namedFilters) {
 		clauses.push(
-			"EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key = ? AND value = ?)",
+			`EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key IN ${jsonValues} AND value = ?)`,
 		)
-		params.push(key, value)
+		params.push(JSON.stringify(keys), value)
 	}
 
 	// Text search across prompt/response/tool attribute values via
@@ -3140,24 +3188,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					if (rows.length === 0) return [] as readonly AiCallSummary[]
 
 					// Batch-load the attributes we need for summaries
-					const summaryAttrKeys = [
-						AI_ATTR_MAP.functionId,
-						AI_ATTR_MAP.provider,
-						AI_ATTR_MAP.model,
-						AI_ATTR_MAP.sessionId,
-						AI_ATTR_MAP.userId,
-						AI_ATTR_MAP.finishReason,
-						AI_ATTR_MAP.inputTokens,
-						AI_ATTR_MAP.outputTokens,
-						AI_ATTR_MAP.totalTokens,
-						AI_ATTR_MAP.cachedInputTokens,
-						AI_ATTR_MAP.reasoningTokens,
-						AI_ATTR_MAP.promptMessages,
-						AI_ATTR_MAP.prompt,
-						AI_ATTR_MAP.responseText,
-						AI_ATTR_MAP.genAiOperation,
-						AI_ATTR_MAP.genAiConversationId,
-					]
+					const summaryAttrKeys = AI_ALL_FIELD_KEYS
 					const attrMap = yield* loadSpanAttrValues(rows, summaryAttrKeys)
 
 					// Count tool call child spans per AI span
@@ -3189,13 +3220,12 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						const spanKey = `${row.trace_id}:${row.span_id}`
 						const attrs = attrMap.get(spanKey)
 						const get = (key: string) => attrs?.get(key) ?? null
-						const getNum = (key: string) => {
-							const v = get(key)
-							return v != null ? Number(v) : null
-						}
+						const first = (keys: readonly string[]) => firstAttr(attrs, keys)
+						const firstNum = (keys: readonly string[]) =>
+							firstAttrNumber(attrs, keys)
 
 						const promptContent =
-							get(AI_ATTR_MAP.promptMessages) ?? get(AI_ATTR_MAP.prompt)
+							first(AI_FIELD_KEYS.promptMessages) ?? first(AI_FIELD_KEYS.prompt)
 
 						return {
 							traceId: row.trace_id,
@@ -3205,26 +3235,26 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 								get(AI_ATTR_MAP.genAiOperation),
 							),
 							service: row.service_name,
-							functionId: get(AI_ATTR_MAP.functionId),
-							provider: get(AI_ATTR_MAP.provider),
-							model: get(AI_ATTR_MAP.model),
+							functionId: first(AI_FIELD_KEYS.functionId),
+							provider: first(AI_FIELD_KEYS.provider),
+							model: first(AI_FIELD_KEYS.model),
 							status: row.status === "error" ? "error" : "ok",
 							startedAt: new Date(row.start_time_ms).toISOString(),
 							durationMs: row.duration_ms,
-							sessionId:
-								get(AI_ATTR_MAP.sessionId) ??
-								get(AI_ATTR_MAP.genAiConversationId),
-							userId: get(AI_ATTR_MAP.userId),
+							sessionId: first(AI_FIELD_KEYS.sessionId),
+							userId: first(AI_FIELD_KEYS.userId),
 							promptPreview: truncatePreview(promptContent),
-							responsePreview: truncatePreview(get(AI_ATTR_MAP.responseText)),
-							finishReason: get(AI_ATTR_MAP.finishReason),
+							responsePreview: truncatePreview(
+								first(AI_FIELD_KEYS.responseText),
+							),
+							finishReason: first(AI_FIELD_KEYS.finishReason),
 							toolCallCount: toolCounts.get(row.span_id) ?? 0,
 							usage: {
-								inputTokens: getNum(AI_ATTR_MAP.inputTokens),
-								outputTokens: getNum(AI_ATTR_MAP.outputTokens),
-								totalTokens: getNum(AI_ATTR_MAP.totalTokens),
-								cachedInputTokens: getNum(AI_ATTR_MAP.cachedInputTokens),
-								reasoningTokens: getNum(AI_ATTR_MAP.reasoningTokens),
+								inputTokens: firstNum(AI_FIELD_KEYS.inputTokens),
+								outputTokens: firstNum(AI_FIELD_KEYS.outputTokens),
+								totalTokens: firstNum(AI_FIELD_KEYS.totalTokens),
+								cachedInputTokens: firstNum(AI_FIELD_KEYS.cachedInputTokens),
+								reasoningTokens: firstNum(AI_FIELD_KEYS.reasoningTokens),
 							},
 						}
 					})
@@ -3253,10 +3283,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				)
 				const attrs = new Map(attrRows.map((r) => [r.key, r.value]))
 				const get = (key: string) => attrs.get(key) ?? null
-				const getNum = (key: string) => {
-					const v = get(key)
-					return v != null ? Number(v) : null
-				}
+				const first = (keys: readonly string[]) => firstAttr(attrs, keys)
+				const firstNum = (keys: readonly string[]) =>
+					firstAttrNumber(attrs, keys)
 
 				// Load tool call child spans
 				const toolCallRows = yield* queryRows<SpanRow>(
@@ -3302,7 +3331,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 				// Parse prompt - try as JSON first for structured display
 				const promptRaw =
-					get(AI_ATTR_MAP.promptMessages) ?? get(AI_ATTR_MAP.prompt)
+					first(AI_FIELD_KEYS.promptMessages) ?? first(AI_FIELD_KEYS.prompt)
 				let promptMessages: unknown = null
 				if (promptRaw) {
 					try {
@@ -3313,7 +3342,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				}
 
 				// Parse tools
-				const toolsRaw = get(AI_ATTR_MAP.tools)
+				const toolsRaw = first(AI_FIELD_KEYS.tools)
 				let toolsAvailable: unknown = null
 				if (toolsRaw) {
 					try {
@@ -3324,7 +3353,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				}
 
 				// Parse provider metadata
-				const providerMetaRaw = get(AI_ATTR_MAP.providerMetadata)
+				const providerMetaRaw = first(AI_FIELD_KEYS.providerMetadata)
 				let providerMetadata: unknown = null
 				if (providerMetaRaw) {
 					try {
@@ -3342,33 +3371,32 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						get(AI_ATTR_MAP.genAiOperation),
 					),
 					service: row.service_name,
-					functionId: get(AI_ATTR_MAP.functionId),
-					provider: get(AI_ATTR_MAP.provider),
-					model: get(AI_ATTR_MAP.model),
+					functionId: first(AI_FIELD_KEYS.functionId),
+					provider: first(AI_FIELD_KEYS.provider),
+					model: first(AI_FIELD_KEYS.model),
 					status: row.status === "error" ? ("error" as const) : ("ok" as const),
 					startedAt: new Date(row.start_time_ms).toISOString(),
 					durationMs: row.duration_ms,
-					sessionId:
-						get(AI_ATTR_MAP.sessionId) ?? get(AI_ATTR_MAP.genAiConversationId),
-					userId: get(AI_ATTR_MAP.userId),
-					finishReason: get(AI_ATTR_MAP.finishReason),
+					sessionId: first(AI_FIELD_KEYS.sessionId),
+					userId: first(AI_FIELD_KEYS.userId),
+					finishReason: first(AI_FIELD_KEYS.finishReason),
 					promptMessages,
-					responseText: get(AI_ATTR_MAP.responseText),
+					responseText: first(AI_FIELD_KEYS.responseText),
 					toolCalls,
 					toolsAvailable,
 					providerMetadata,
 					usage: {
-						inputTokens: getNum(AI_ATTR_MAP.inputTokens),
-						outputTokens: getNum(AI_ATTR_MAP.outputTokens),
-						totalTokens: getNum(AI_ATTR_MAP.totalTokens),
-						cachedInputTokens: getNum(AI_ATTR_MAP.cachedInputTokens),
-						reasoningTokens: getNum(AI_ATTR_MAP.reasoningTokens),
+						inputTokens: firstNum(AI_FIELD_KEYS.inputTokens),
+						outputTokens: firstNum(AI_FIELD_KEYS.outputTokens),
+						totalTokens: firstNum(AI_FIELD_KEYS.totalTokens),
+						cachedInputTokens: firstNum(AI_FIELD_KEYS.cachedInputTokens),
+						reasoningTokens: firstNum(AI_FIELD_KEYS.reasoningTokens),
 					},
 					timing: {
-						msToFirstChunk: getNum(AI_ATTR_MAP.msToFirstChunk),
-						msToFinish: getNum(AI_ATTR_MAP.msToFinish),
-						avgOutputTokensPerSecond: getNum(
-							AI_ATTR_MAP.avgOutputTokensPerSecond,
+						msToFirstChunk: firstNum(AI_FIELD_KEYS.msToFirstChunk),
+						msToFinish: firstNum(AI_FIELD_KEYS.msToFinish),
+						avgOutputTokensPerSecond: firstNum(
+							AI_FIELD_KEYS.avgOutputTokensPerSecond,
 						),
 					},
 					logs,
@@ -3424,19 +3452,20 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							}))
 					}
 
-					// For attribute-based groupBy, we need to join span_attributes
-					const groupByAttrKey =
+					// For attribute-based groupBy, resolve the first present
+					// candidate key per span through correlated subqueries.
+					const groupByKeys =
 						input.groupBy === "provider"
-							? AI_ATTR_MAP.provider
+							? AI_FIELD_KEYS.provider
 							: input.groupBy === "model"
-								? AI_ATTR_MAP.model
+								? AI_FIELD_KEYS.model
 								: input.groupBy === "functionId"
-									? AI_ATTR_MAP.functionId
+									? AI_FIELD_KEYS.functionId
 									: input.groupBy === "sessionId"
-										? AI_ATTR_MAP.sessionId
+										? AI_FIELD_KEYS.sessionId
 										: null
 
-					if (!groupByAttrKey) return []
+					if (!groupByKeys) return []
 
 					// First get the matching spans with their group values
 					const rows = yield* queryRows<{
@@ -3447,13 +3476,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					}>(
 						`
 					SELECT
-						COALESCE(ga.value, 'unknown') AS grp,
+						${firstAttrSql(groupByKeys)} AS grp,
 						s.span_id,
 						s.duration_ms,
 						s.status
 					FROM ${source}
-					LEFT JOIN span_attributes AS ga
-						ON ga.trace_id = s.trace_id AND ga.span_id = s.span_id AND ga.key = '${groupByAttrKey}'
 					WHERE ${clauses.join(" AND ")}
 				`,
 						params,
@@ -3476,37 +3503,43 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						groups.set(row.grp, bucket)
 					}
 
-					// For token aggregations, batch-load from span_attributes
+					// For token aggregations, batch-load the candidate keys and
+					// take the first present key per span.
 					if (
 						input.agg === "total_input_tokens" ||
 						input.agg === "total_output_tokens"
 					) {
-						const tokenKey =
+						const tokenKeys =
 							input.agg === "total_input_tokens"
-								? AI_ATTR_MAP.inputTokens
-								: AI_ATTR_MAP.outputTokens
+								? AI_FIELD_KEYS.inputTokens
+								: AI_FIELD_KEYS.outputTokens
 						const allSpanIds = [...groups.values()].flatMap((b) => b.spanIds)
 						if (allSpanIds.length > 0) {
 							const tokenRows = yield* queryRows<{
 								span_id: string
+								key: string
 								tokens: number
 							}>(
 								`
-							SELECT span_id, CAST(value AS REAL) AS tokens
+							SELECT span_id, key, CAST(value AS REAL) AS tokens
 							FROM span_attributes
-							WHERE key = ? AND span_id IN ${jsonValues}
+							WHERE key IN ${jsonValues} AND span_id IN ${jsonValues}
 						`,
-								[tokenKey, JSON.stringify(allSpanIds)],
+								[JSON.stringify(tokenKeys), JSON.stringify(allSpanIds)],
 							)
 
-							const tokenBySpan = new Map(
-								tokenRows.map((r) => [r.span_id, r.tokens]),
-							)
+							const tokensBySpan = new Map<string, Map<string, number>>()
+							for (const row of tokenRows) {
+								const values = tokensBySpan.get(row.span_id) ?? new Map()
+								values.set(row.key, row.tokens)
+								tokensBySpan.set(row.span_id, values)
+							}
 
 							return [...groups.entries()]
 								.map(([group, bucket]) => {
 									const total = bucket.spanIds.reduce(
-										(sum, sid) => sum + (tokenBySpan.get(sid) ?? 0),
+										(sum, sid) =>
+											sum + firstToken(tokensBySpan.get(sid), tokenKeys),
 										0,
 									)
 									return { group, value: total, count: bucket.count }
