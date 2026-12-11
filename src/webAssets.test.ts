@@ -51,4 +51,14 @@ describe("web scrollbar and shared controls", () => {
 		expect(buttons.length).toBeGreaterThan(0)
 		expect(typed.length).toBe(buttons.length)
 	})
+
+	test("severity badge normalizes the stored casing once", () => {
+		const shared = read("components/shared.tsx")
+		const badge =
+			shared.match(/export function SeverityBadge[\s\S]*?\n}/)?.[0] ?? ""
+		expect(badge).toContain("const normalizedSeverity = severity.toUpperCase()")
+		expect(badge).toContain("SEVERITY_STYLES[normalizedSeverity]")
+		expect(badge).not.toContain("SEVERITY_STYLES[severity]")
+		expect(badge).toContain("{normalizedSeverity}")
+	})
 })

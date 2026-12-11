@@ -759,7 +759,15 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					PRIMARY KEY (trace_id, span_id, key)
 				)`,
 				"CREATE INDEX IF NOT EXISTS idx_span_attributes_key_value ON span_attributes(key, value, trace_id, span_id)",
-				"CREATE INDEX IF NOT EXISTS idx_span_attributes_trace_span ON span_attributes(trace_id, span_id)",
+				// The primary key (trace_id, span_id, key) already serves every
+				// (trace_id, span_id) lookup, so this index only duplicated storage
+				// and doubled the write per attribute row. Drop it from databases
+				// that still carry it.
+				"DROP INDEX IF EXISTS idx_span_attributes_trace_span",
+				// AI-call search filters on operation_name with no index, so it read
+				// every span in the lookback window. The partial index covers the
+				// predicate the query already writes.
+				"CREATE INDEX IF NOT EXISTS idx_spans_ai_time ON spans(start_time_ms DESC) WHERE operation_name LIKE 'ai.%'",
 				`CREATE TABLE IF NOT EXISTS log_attributes (
 					log_id INTEGER NOT NULL,
 					key TEXT NOT NULL,
@@ -767,7 +775,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					PRIMARY KEY (log_id, key)
 				)`,
 				"CREATE INDEX IF NOT EXISTS idx_log_attributes_key_value ON log_attributes(key, value, log_id)",
-				"CREATE INDEX IF NOT EXISTS idx_log_attributes_log_id ON log_attributes(log_id)",
+				// The primary key (log_id, key) covers log_id-only deletes and
+				// fetches. The separate index was pure write amplification on log
+				// ingest; drop it from databases that still carry it.
+				"DROP INDEX IF EXISTS idx_log_attributes_log_id",
 				`CREATE TABLE IF NOT EXISTS motel_maintenance (
 					key TEXT PRIMARY KEY,
 					value TEXT NOT NULL
@@ -784,6 +795,21 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		// what the writer has already provisioned.
 		let hasFts = true
 		let hasAttrFts = true
+		// A reader can open a store whose writer predates the AI span index; it
+		// keeps the unindexed source. `INDEXED BY` errors when the index is absent.
+		const hasAiIndex = opts.readonly
+			? yield* sqlClient
+					.unsafe<{ name: string }>(
+						`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_spans_ai_time'`,
+					)
+					.pipe(
+						Effect.map((rows) => rows.length > 0),
+						Effect.catch(() => Effect.succeed(false)),
+					)
+			: true
+		const aiSpanIndexed = hasAiIndex
+			? "spans AS s INDEXED BY idx_spans_ai_time"
+			: "spans AS s"
 		if (opts.readonly) {
 			hasFts = yield* sqlClient
 				.unsafe<{ name: string }>(
@@ -2711,6 +2737,14 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			return parts[0] ?? operationName
 		}
 
+		/**
+		 * AI-call queries seek `idx_spans_ai_time` instead of reading every span
+		 * in the lookback window. A trace-scoped lookup keeps `idx_spans_trace_time`,
+		 * which the partial index cannot serve.
+		 */
+		const aiSpanSourceFor = (traceScoped: boolean) =>
+			traceScoped ? "spans AS s" : aiSpanIndexed
+
 		/** Builds WHERE clauses for AI call search against the spans table (aliased as s) */
 		const buildAiWhereClauses = (
 			input: AiCallSearch | AiCallStatsSearch,
@@ -2851,7 +2885,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					}>(
 						`
 					SELECT s.trace_id, s.span_id, s.service_name, s.operation_name, s.start_time_ms, s.duration_ms, s.status
-					FROM spans AS s
+					FROM ${aiSpanSourceFor(input.traceId != null)}
 					WHERE ${clauses.join(" AND ")}
 					ORDER BY s.start_time_ms DESC
 					LIMIT ?
@@ -3093,7 +3127,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						}>(
 							`
 						SELECT s.status AS grp, COUNT(*) AS count, AVG(s.duration_ms) AS avg_dur
-						FROM spans AS s
+						FROM ${aiSpanSourceFor(input.traceId != null)}
 						WHERE ${clauses.join(" AND ")}
 						GROUP BY s.status
 						ORDER BY count DESC
@@ -3143,7 +3177,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						s.span_id,
 						s.duration_ms,
 						s.status
-					FROM spans AS s
+					FROM ${aiSpanSourceFor(input.traceId != null)}
 					LEFT JOIN span_attributes AS ga
 						ON ga.trace_id = s.trace_id AND ga.span_id = s.span_id AND ga.key = ?
 					WHERE ${clauses.join(" AND ")}
