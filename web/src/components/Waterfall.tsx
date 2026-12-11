@@ -56,11 +56,6 @@ export function Waterfall({
 	const [view, setView] = useState<TimelineView>({ start: 0, end: 1 })
 	const isZoomed = view.start > 0.0005 || view.end < 0.9995
 
-	// Reset view when the trace changes
-	useEffect(() => {
-		setView({ start: 0, end: 1 })
-	}, [spans])
-
 	useEffect(() => {
 		const el = scrollRef.current
 		if (!el) return
@@ -113,11 +108,6 @@ export function Waterfall({
 
 	// Collapsed span ids: their descendants are hidden
 	const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
-
-	// Reset collapse state when the trace changes
-	useEffect(() => {
-		setCollapsed(new Set())
-	}, [spans])
 
 	const toggleCollapse = useCallback((spanId: string) => {
 		setCollapsed((prev) => {
@@ -239,7 +229,7 @@ export function Waterfall({
 			}
 			// Plain vertical scroll falls through to scroll the row list
 		},
-		[view, panBy, zoomAt],
+		[view, panBy, zoomAt, labelWidth],
 	)
 
 	// Drag to pan on empty timeline area (middle-click or click in gaps)
@@ -435,11 +425,14 @@ export function Waterfall({
 								className="shrink-0 flex items-center gap-1.5 overflow-hidden border-r border-white/5 pr-2 relative"
 								style={{ width: labelWidth, paddingLeft: labelIndent }}
 							>
-								{Array.from({ length: span.depth }, (_, i) => (
+								{Array.from(
+									{ length: span.depth },
+									(_, i) => 8 + i * INDENT + 5,
+								).map((left) => (
 									<div
-										key={`${span.spanId}-depth-${i}`}
+										key={`${span.spanId}-depth-${left}`}
 										className="absolute top-0 bottom-0 border-l border-white/5 pointer-events-none"
-										style={{ left: 8 + i * INDENT + 5 }}
+										style={{ left }}
 									/>
 								))}
 								{span.depth > 0 && (
