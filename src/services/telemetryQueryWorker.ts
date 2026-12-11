@@ -1,56 +1,50 @@
 import { BunRuntime } from "@effect/platform-bun"
-import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
-import { Effect, Layer } from "effect"
-import * as RpcServer from "effect/rpc/RpcServer"
-import { QueryError, QueryRpcs } from "./queryRpc.js"
-import { logInvalidRequest } from "./rpcDiagnostics.ts"
+import { Effect, Schema } from "effect"
+import { type QueryReply, QueryRequest } from "./queryRpc.js"
 import {
 	TelemetryStoreQueryWorkerLive,
+	type TelemetryStoreReader,
 	TelemetryStoreReadonly,
 } from "./TelemetryStore.js"
 
-const toQueryError = (error: unknown) =>
-	new QueryError({ message: String(error) })
+const send = (reply: QueryReply) => postMessage(reply)
 
-const QueryHandlers = QueryRpcs.toLayer(
+Effect.scoped(
 	Effect.gen(function* () {
 		const store = yield* TelemetryStoreReadonly
-		const handle = <A>(effect: Effect.Effect<A, Error>) =>
-			effect.pipe(Effect.mapError(toQueryError))
-		return {
-			listServices: () => handle(store.listServices),
-			listRecentTraces: ({ serviceName, options }) =>
-				handle(store.listRecentTraces(serviceName, options)),
-			listTraceSummaries: ({ serviceName, options }) =>
-				handle(store.listTraceSummaries(serviceName, options)),
-			searchTraces: (input) => handle(store.searchTraces(input)),
-			searchTraceSummaries: (input) =>
-				handle(store.searchTraceSummaries(input)),
-			traceStats: (input) => handle(store.traceStats(input)),
-			getTrace: (traceId) => handle(store.getTrace(traceId)),
-			getSpan: (spanId) => handle(store.getSpan(spanId)),
-			listTraceSpans: (traceId) => handle(store.listTraceSpans(traceId)),
-			searchSpans: (input) => handle(store.searchSpans(input)),
-			searchLogs: (input) => handle(store.searchLogs(input)),
-			logStats: (input) => handle(store.logStats(input)),
-			listFacets: (input) => handle(store.listFacets(input)),
-			listRecentLogs: (serviceName) =>
-				handle(store.listRecentLogs(serviceName)),
-			listTraceLogs: (traceId) => handle(store.listTraceLogs(traceId)),
-			searchAiCalls: (input) => handle(store.searchAiCalls(input)),
-			getAiCall: (spanId) => handle(store.getAiCall(spanId)),
-			aiCallStats: (input) => handle(store.aiCallStats(input)),
+		let busy = false
+		const receive = ({ data }: MessageEvent<unknown>) => {
+			const request = Schema.decodeUnknownSync(QueryRequest)(data)
+			if (!Object.hasOwn(store, request.method) || busy) {
+				send({
+					_tag: "error",
+					id: request.id,
+					message: "Invalid or concurrent query request",
+				})
+				return
+			}
+			busy = true
+			const member = store[request.method as keyof TelemetryStoreReader]
+			const result =
+				typeof member === "function"
+					? Reflect.apply(member, store, request.args)
+					: member
+			void Effect.runPromise(result as Effect.Effect<unknown, Error>).then(
+				(value) => {
+					busy = false
+					send({ _tag: "result", id: request.id, value })
+				},
+				(error) => {
+					busy = false
+					send({ _tag: "error", id: request.id, message: String(error) })
+				},
+			)
 		}
+		addEventListener("message", receive)
+		yield* Effect.addFinalizer(() =>
+			Effect.sync(() => removeEventListener("message", receive)),
+		)
+		send({ _tag: "ready" })
+		return yield* Effect.never
 	}),
-)
-
-const WorkerLive = RpcServer.layer(QueryRpcs, {
-	onInvalidRequest: logInvalidRequest,
-}).pipe(
-	Layer.provide(QueryHandlers),
-	Layer.provide(TelemetryStoreQueryWorkerLive),
-	Layer.provide(RpcServer.layerProtocolWorkerRunner),
-	Layer.provide(BunWorkerRunner.layer),
-)
-
-Layer.launch(WorkerLive).pipe(BunRuntime.runMain)
+).pipe(Effect.provide(TelemetryStoreQueryWorkerLive), BunRuntime.runMain)

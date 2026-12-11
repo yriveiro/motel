@@ -4,13 +4,30 @@ import { queryRuntime } from "../runtime.ts"
 import { TelemetryStoreReadonly } from "../services/TelemetryStore.ts"
 import { makeCachedLoader } from "./cachedLoader.ts"
 
+const pendingLoads = new Map<string, Promise<unknown>>()
+const query = <A>(
+	key: readonly unknown[],
+	effect: Effect.Effect<A, Error, TelemetryStoreReadonly>,
+): Promise<A> => {
+	const hash = JSON.stringify(key)
+	const existing = pendingLoads.get(hash)
+	if (existing) return existing as Promise<A>
+	const request = queryRuntime
+		.runPromise(effect)
+		.finally(() => pendingLoads.delete(hash))
+	pendingLoads.set(hash, request)
+	return request
+}
+
 export const loadTraceServices = () =>
-	queryRuntime.runPromise(
+	query(
+		["services"],
 		Effect.flatMap(TelemetryStoreReadonly, (service) => service.listServices),
 	)
 
 export const loadRecentTraceSummaries = (serviceName: string) =>
-	queryRuntime.runPromise(
+	query(
+		["summaries", serviceName],
 		Effect.flatMap(TelemetryStoreReadonly, (service) =>
 			service.listTraceSummaries(serviceName),
 		),
@@ -35,7 +52,8 @@ export const loadFilteredTraceSummaries = (
 		readonly aiText?: string | null
 	},
 ) =>
-	queryRuntime.runPromise(
+	query(
+		["summaries", serviceName, options],
 		Effect.flatMap(TelemetryStoreReadonly, (service) =>
 			service.searchTraceSummaries({
 				serviceName,
@@ -136,21 +154,24 @@ export const invalidateFacetCaches = () => {
 }
 
 export const loadTraceDetail = (traceId: string) =>
-	queryRuntime.runPromise(
+	query(
+		["trace", traceId],
 		Effect.flatMap(TelemetryStoreReadonly, (service) =>
 			service.getTrace(traceId),
 		),
 	)
 
 export const loadTraceLogs = (traceId: string) =>
-	queryRuntime.runPromise(
+	query(
+		["trace-logs", traceId],
 		Effect.flatMap(TelemetryStoreReadonly, (service) =>
 			service.listTraceLogs(traceId),
 		),
 	)
 
 export const loadServiceLogs = (serviceName: string) =>
-	queryRuntime.runPromise(
+	query(
+		["service-logs", serviceName],
 		Effect.flatMap(TelemetryStoreReadonly, (service) =>
 			service.listRecentLogs(serviceName),
 		),

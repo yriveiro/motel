@@ -46,6 +46,16 @@ export class NotFoundError extends Schema.TaggedError<NotFoundError>()(
 const NotFoundErrorResponse = NotFoundError.pipe(HttpApiSchema.status(404))
 
 const ErrorResponse = Schema.Struct({ error: Schema.String })
+const QueryFailures = [
+	Schema.Struct({
+		error: Schema.String,
+		code: Schema.Literals(["QUERY_OVERLOADED", "QUERY_UNAVAILABLE"]),
+	}).pipe(HttpApiSchema.status(503)),
+	Schema.Struct({
+		error: Schema.String,
+		code: Schema.Literal("QUERY_DEADLINE"),
+	}).pipe(HttpApiSchema.status(504)),
+] as const
 const Meta = Schema.Struct({
 	limit: Schema.Number,
 	lookback: Schema.String,
@@ -333,6 +343,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 
 				HttpApiEndpoint.get("services", "/api/services", {
 					success: ServiceList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "List active services")
 					.annotate(
@@ -348,6 +359,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						cursor: CursorParam,
 					},
 					success: TraceSummaryList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "List recent traces")
 					.annotate(
@@ -387,6 +399,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						cursor: CursorParam,
 					},
 					success: TraceSummaryList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "Search traces with filters")
 					.annotate(
@@ -416,7 +429,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						limit: TraceLimitParam,
 					},
 					success: StatList,
-					error: ErrorResponse,
+					error: [ErrorResponse, ...QueryFailures],
 				})
 					.annotate(OpenApi.Summary, "Aggregate trace statistics")
 					.annotate(
@@ -433,7 +446,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						),
 					},
 					success: TraceResponse,
-					error: NotFoundErrorResponse,
+					error: [NotFoundErrorResponse, ...QueryFailures],
 				})
 					.annotate(OpenApi.Summary, "Get a single trace")
 					.annotate(
@@ -455,6 +468,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						cursor: CursorParam,
 					},
 					success: LogList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "Get logs for a trace")
 					.annotate(
@@ -471,6 +485,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						),
 					},
 					success: SpanList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "List spans for a trace")
 					.annotate(
@@ -487,7 +502,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						),
 					},
 					success: SpanResponse,
-					error: NotFoundErrorResponse,
+					error: [NotFoundErrorResponse, ...QueryFailures],
 				})
 					.annotate(OpenApi.Summary, "Get a single span")
 					.annotate(
@@ -509,6 +524,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						cursor: CursorParam,
 					},
 					success: LogList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "Get logs for a span")
 					.annotate(
@@ -531,6 +547,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						limit: SpanLimitParam,
 					},
 					success: PaginatedSpanList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "Search spans directly")
 					.annotate(
@@ -564,6 +581,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						cursor: CursorParam,
 					},
 					success: LogList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "Search logs")
 					.annotate(
@@ -588,6 +606,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						cursor: CursorParam,
 					},
 					success: LogList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "Alias for log search")
 					.annotate(
@@ -612,7 +631,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						limit: LogLimitParam,
 					},
 					success: StatList,
-					error: ErrorResponse,
+					error: [ErrorResponse, ...QueryFailures],
 				})
 					.annotate(OpenApi.Summary, "Aggregate log statistics")
 					.annotate(
@@ -670,7 +689,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						limit: TraceLimitParam,
 					},
 					success: FacetList,
-					error: ErrorResponse,
+					error: [ErrorResponse, ...QueryFailures],
 				})
 					.annotate(OpenApi.Summary, "Get facet value counts")
 					.annotate(
@@ -722,6 +741,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						limit: TraceLimitParam,
 					},
 					success: AiCallList,
+					error: QueryFailures,
 				})
 					.annotate(OpenApi.Summary, "Search AI calls")
 					.annotate(
@@ -736,7 +756,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						),
 					},
 					success: AiCallDetailResponse,
-					error: NotFoundErrorResponse,
+					error: [NotFoundErrorResponse, ...QueryFailures],
 				})
 					.annotate(OpenApi.Summary, "Get AI call detail")
 					.annotate(
@@ -779,7 +799,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						limit: TraceLimitParam,
 					},
 					success: StatList,
-					error: ErrorResponse,
+					error: [ErrorResponse, ...QueryFailures],
 				})
 					.annotate(OpenApi.Summary, "Aggregate AI call statistics")
 					.annotate(

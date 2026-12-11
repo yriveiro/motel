@@ -48,6 +48,11 @@ import {
 import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
 import { getIngestReadiness } from "./services/ingestReadiness.js"
 import { IngestError } from "./services/ingestRpc.js"
+import {
+	QueryDeadlineExceeded,
+	QueryOverloaded,
+	QueryUnavailable,
+} from "./services/queryRpc.js"
 import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
 import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
 
@@ -95,6 +100,29 @@ const errorMessage = (error: unknown): string =>
 const withRead = <A>(
 	f: (store: TelemetryStoreReadonly["Service"]) => Effect.Effect<A, Error>,
 ) => Effect.flatMap(TelemetryStoreReadonly, f)
+type QueryFailurePayload = {
+	readonly error: string
+	readonly code: "QUERY_OVERLOADED" | "QUERY_UNAVAILABLE" | "QUERY_DEADLINE"
+}
+const queryErrorResponse = (error: unknown): QueryFailurePayload | null => {
+	const message = error instanceof Error ? error.message : String(error)
+	if (error instanceof QueryOverloaded)
+		return { error: message, code: "QUERY_OVERLOADED" }
+	if (error instanceof QueryDeadlineExceeded)
+		return { error: message, code: "QUERY_DEADLINE" }
+	if (error instanceof QueryUnavailable)
+		return { error: message, code: "QUERY_UNAVAILABLE" }
+	return null
+}
+const withQueryFailures = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, QueryFailurePayload, R> =>
+	effect.pipe(
+		Effect.catch((error) => {
+			const failure = queryErrorResponse(error)
+			return failure ? Effect.fail(failure) : Effect.die(error)
+		}),
+	)
 const INSERTED_SPANS_HEADER = "x-motel-inserted-spans"
 const INSERTED_LOGS_HEADER = "x-motel-inserted-logs"
 
@@ -339,7 +367,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 				Effect.map(
 					withRead((store) => store.listServices),
 					(data) => ({ data }),
-				).pipe(Effect.orDie),
+				).pipe(withQueryFailures),
 			)
 			.handle("traces", ({ query }) =>
 				Effect.gen(function* () {
@@ -350,7 +378,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							lookbackMinutes,
 							...traceCursorArgs(query.cursor ?? null),
 						}),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					return paginateSummaries(data, {
 						limit: query.limit,
 						lookbackMinutes,
@@ -373,7 +401,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							lookbackMinutes,
 							...traceCursorArgs(query.cursor ?? null),
 						}),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					return paginateSummaries(data, {
 						limit: query.limit,
 						lookbackMinutes,
@@ -395,7 +423,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							limit: query.limit,
 							lookbackMinutes: Duration.toMinutes(query.lookback),
 						}),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					return { data }
 				}),
 			)
@@ -414,7 +442,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							limit: query.limit + 1,
 							lookbackMinutes,
 						}),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					const truncated = data.length > query.limit
 					const page = truncated ? data.slice(0, query.limit) : data
 					return {
@@ -440,14 +468,14 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							...filters,
 						},
 						{ traceId: params.traceId },
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 				}),
 			)
 			.handle("traceSpans", ({ params }) =>
 				Effect.map(
 					withRead((store) => store.listTraceSpans(params.traceId)),
 					(data) => ({ data }),
-				).pipe(Effect.orDie),
+				).pipe(withQueryFailures),
 			)
 			.handle("spanLogs", ({ params, query }) =>
 				Effect.gen(function* () {
@@ -460,14 +488,14 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							...filters,
 						},
 						{ spanId: params.spanId },
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 				}),
 			)
 			.handle("span", ({ params }) =>
 				Effect.gen(function* () {
 					const data = yield* withRead((store) =>
 						store.getSpan(params.spanId),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					if (!data) {
 						return yield* new NotFoundError({ error: "Span not found" })
 					}
@@ -478,7 +506,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 				Effect.gen(function* () {
 					const data = yield* withRead((store) =>
 						store.getTrace(params.traceId),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					if (!data) {
 						return yield* new NotFoundError({ error: "Trace not found" })
 					}
@@ -502,7 +530,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							spanId: query.spanId ?? null,
 							body: query.body ?? null,
 						},
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 				}),
 			)
 			.handle("searchLogs", ({ query }) =>
@@ -522,7 +550,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							spanId: query.spanId ?? null,
 							body: query.body ?? null,
 						},
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 				}),
 			)
 			.handle("logStats", ({ query }) =>
@@ -540,7 +568,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							limit: query.limit,
 							lookbackMinutes: Duration.toMinutes(query.lookback),
 						}),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					return { data }
 				}),
 			)
@@ -601,7 +629,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							lookbackMinutes: Duration.toMinutes(query.lookback),
 							limit: query.limit,
 						}),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					return { data }
 				}),
 			)
@@ -623,7 +651,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							lookbackMinutes,
 							limit: query.limit,
 						}),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					return {
 						data,
 						meta: listMeta({
@@ -640,7 +668,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 				Effect.gen(function* () {
 					const data = yield* withRead((store) =>
 						store.getAiCall(params.spanId),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					if (!data) {
 						return yield* new NotFoundError({ error: "AI call not found" })
 					}
@@ -665,7 +693,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							lookbackMinutes: Duration.toMinutes(query.lookback),
 							limit: query.limit,
 						}),
-					).pipe(Effect.orDie)
+					).pipe(withQueryFailures)
 					return { data }
 				}),
 			),
@@ -776,14 +804,15 @@ export const ServerLive = HttpRouter.serve(
 		]),
 	),
 	// The telemetry worker owns ingest, migrations, and bounded maintenance.
-	// The HTTP thread only opens an existing database read-only (or bootstraps
-	// a brand-new empty one), keeping health independent of writer work.
+	// Readonly subprocesses keep native SQLite calls off the HTTP event loop and
+	// can be terminated on deadline without retiring the ingestion worker.
 	Layer.provideMerge(AsyncIngestLive),
 	Layer.provideMerge(TelemetryQueryLive),
 	Layer.provideMerge(
 		BunHttpServer.layer({
 			port: config.otel.port,
 			hostname: config.otel.host,
+			idleTimeout: Math.ceil(config.otel.queryDeadlineMs / 1000) + 5,
 			reusePort: true,
 			routes: {
 				"/api/health": () => Response.json(healthPayload()),
