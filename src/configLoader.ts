@@ -64,6 +64,10 @@ const otelConfig = Config.all({
 	maxBodySizeMb: positiveInt("MOTEL_OTEL_MAX_BODY_MB", 128),
 	retentionTraceBatch: positiveInt("MOTEL_OTEL_RETENTION_TRACE_BATCH", 100),
 	retentionLogBatch: positiveInt("MOTEL_OTEL_RETENTION_LOG_BATCH", 5_000),
+	evictionLowWaterPercent: positiveInt(
+		"MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT",
+		90,
+	),
 	retentionIntervalSeconds: positiveInt(
 		"MOTEL_OTEL_RETENTION_INTERVAL_SECONDS",
 		10,
@@ -136,6 +140,7 @@ export const loadConfig = (environment: NodeJS.ProcessEnv = process.env) => {
 			maxBodySizeMb: raw.maxBodySizeMb,
 			retentionTraceBatch: raw.retentionTraceBatch,
 			retentionLogBatch: raw.retentionLogBatch,
+			evictionLowWaterPercent: raw.evictionLowWaterPercent,
 			retentionIntervalSeconds: raw.retentionIntervalSeconds,
 		},
 		explicitServiceName,
