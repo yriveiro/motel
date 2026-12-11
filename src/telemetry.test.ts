@@ -2555,4 +2555,178 @@ describe("motel telemetry store", () => {
 		expect(attempts).toBeGreaterThanOrEqual(600)
 		expect(attempts).toBeLessThanOrEqual(603)
 	})
+
+	it("counts log services exactly like a plain logs count, including after eviction deletes rows", async () => {
+		const now = BigInt(Date.now()) * 1_000_000n
+		const result = await storeRuntime.runPromise(
+			Effect.gen(function* () {
+				const store = yield* TelemetryStore
+				yield* store.ingestLogs({
+					resourceLogs: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "facet-logs" },
+									},
+								],
+							},
+							scopeLogs: [
+								{
+									logRecords: [
+										{
+											traceId: "facet-visible",
+											timeUnixNano: String(now),
+											body: { stringValue: "kept-one" },
+										},
+										{
+											traceId: "facet-visible",
+											timeUnixNano: String(now),
+											body: { stringValue: "kept-two" },
+										},
+										{
+											traceId: "facet-visible",
+											timeUnixNano: String(now),
+											body: { stringValue: "evicting-log" },
+										},
+									],
+								},
+							],
+						},
+					],
+				})
+				yield* store.ingestLogs({
+					resourceLogs: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "facet-gone" },
+									},
+								],
+							},
+							scopeLogs: [
+								{
+									logRecords: [
+										{
+											traceId: "facet-evicting-trace",
+											timeUnixNano: String(now),
+											body: { stringValue: "gone-log" },
+										},
+									],
+								},
+							],
+						},
+					],
+				})
+				const probe = new Database(dbPath)
+				try {
+					probe
+						.query(
+							"DELETE FROM logs WHERE body IN ('evicting-log', 'gone-log')",
+						)
+						.run()
+					const facet = yield* store.listFacets({
+						type: "logs",
+						field: "service",
+						limit: 1000,
+					})
+					const cutoff = Date.now() - 1440 * 60 * 1000
+					const expected = probe
+						.query<{ value: string; count: number }, [number]>(`
+						SELECT service_name AS value, COUNT(*) AS count
+						FROM logs
+						WHERE timestamp_ms >= ?
+						GROUP BY service_name
+						ORDER BY count DESC, value ASC
+					`)
+						.all(cutoff)
+					return { facet, expected }
+				} finally {
+					probe.close()
+				}
+			}).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(result.facet).toEqual(result.expected)
+		expect(result.facet).toContainEqual({ value: "facet-logs", count: 2 })
+		expect(result.facet.map((row) => row.value)).not.toContain("facet-gone")
+	})
+
+	it("plans the log service facet through idx_logs_service_time", () => {
+		const probe = new Database(dbPath, { readonly: true })
+		try {
+			const plan = probe
+				.query<{ detail: string }, [number, number]>(`
+				EXPLAIN QUERY PLAN SELECT service_name AS value, COUNT(*) AS count
+				FROM logs INDEXED BY idx_logs_service_time
+				WHERE timestamp_ms >= ?
+				GROUP BY service_name
+				ORDER BY count DESC, value ASC
+				LIMIT ?
+			`)
+				.all(0, 100)
+			expect(
+				plan.some((row) => row.detail.includes("idx_logs_service_time")),
+			).toBe(true)
+		} finally {
+			probe.close()
+		}
+	})
+
+	it("ranks attribute keys over the newest 500 traces in the window", async () => {
+		const nowNanos = BigInt(Date.now()) * 1_000_000n
+		const span = (index: number, key: string) => ({
+			traceId: `facet-sample-${index}`,
+			spanId: `facet-sample-span-${index}`,
+			name: "facet.sample",
+			startTimeUnixNano: String(nowNanos - BigInt(549 - index) * 1_000_000n),
+			endTimeUnixNano: String(
+				nowNanos - BigInt(549 - index) * 1_000_000n + 1_000n,
+			),
+			attributes: [{ key, value: { stringValue: `value-${index}` } }],
+		})
+		const keys = await storeRuntime.runPromise(
+			Effect.gen(function* () {
+				const store = yield* TelemetryStore
+				yield* store.ingestTraces({
+					resourceSpans: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "facet-sample" },
+									},
+								],
+							},
+							scopeSpans: [
+								{
+									spans: [
+										...Array.from({ length: 49 }, (_, index) =>
+											span(index, "sample.oldest_only"),
+										),
+										...Array.from({ length: 500 }, (_, index) =>
+											span(index + 49, "sample.recent"),
+										),
+									],
+								},
+							],
+						},
+					],
+				})
+				return yield* store.listFacets({
+					type: "traces",
+					field: "attribute_keys",
+					serviceName: "facet-sample",
+					limit: 100,
+				})
+			}).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(keys).toContainEqual({ value: "sample.recent", count: 500 })
+		expect(keys.map((key) => key.value)).not.toContain("sample.oldest_only")
+	})
 })
