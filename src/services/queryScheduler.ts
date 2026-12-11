@@ -1,16 +1,25 @@
 import { fileURLToPath } from "node:url"
-import { Schema } from "effect"
+import { Effect, Exit, Layer, Scope } from "effect"
+import { RpcSerialization } from "effect/rpc"
+import type * as Rpc from "effect/rpc/Rpc"
+import * as RpcClient from "effect/rpc/RpcClient"
+import { RpcClientError } from "effect/rpc/RpcClientError"
+import type * as RpcGroup from "effect/rpc/RpcGroup"
+import { WorkerError } from "effect/workers/WorkerError"
 import {
 	QueryDeadlineExceeded,
-	QueryError,
 	QueryOverloaded,
-	QueryReply,
-	type QueryRequest,
 	QueryUnavailable,
 } from "./queryRpc.js"
+import { makeQueryStdioProtocol, type StdioProc } from "./queryStdioProtocol.ts"
+import type { StoreBackend } from "./TelemetryStore.ts"
 
-type Pending = {
-	readonly request: QueryRequest
+type Client<Group> = RpcClient.FromGroup<Group, RpcClientError | WorkerError>
+
+type Pending<Group> = {
+	readonly op: (
+		client: Client<Group>,
+	) => Effect.Effect<unknown, StoreBackend | RpcClientError | WorkerError>
 	readonly resolve: (value: unknown) => void
 	readonly reject: (error: Error) => void
 	readonly signal: AbortSignal
@@ -18,118 +27,125 @@ type Pending = {
 	onAbort?: () => void
 	cancelled?: Error
 	abandoned?: boolean
-	generation?: QueryProcess
+	generation?: Generation<Group>
 }
 
-class QueryProcess {
-	readonly child: ReturnType<typeof Bun.spawn>
-	readonly ready: Promise<void>
+const isTransportFailure = (
+	error: unknown,
+): error is RpcClientError | WorkerError =>
+	error instanceof RpcClientError || error instanceof WorkerError
+
+class Generation<Group> {
+	readonly ready: Promise<Client<Group>>
 	closed = false
 	private stopping?: Promise<void>
-	private call?: {
-		id: number
-		resolve: (value: unknown) => void
-		reject: (error: Error) => void
-	}
+	private readonly proc: ReturnType<typeof Bun.spawn>
+	private scope?: Scope.Closeable
 
-	constructor(workerUrl: URL, environment: NodeJS.ProcessEnv) {
-		const ready = Promise.withResolvers<void>()
-		this.ready = ready.promise
-		void this.ready.catch(() => {})
-		this.child = Bun.spawn([process.execPath, fileURLToPath(workerUrl)], {
-			stdin: "ignore",
-			stdout: "ignore",
+	constructor(
+		group: Group,
+		workerEntry: URL,
+		environment: Record<string, string> | undefined,
+		private readonly readyCheck: (client: Client<Group>) => Promise<unknown>,
+	) {
+		const proc = Bun.spawn([process.execPath, fileURLToPath(workerEntry)], {
+			stdin: "pipe",
+			stdout: "pipe",
 			stderr: "inherit",
-			env: environment,
-			serialization: "advanced",
-			ipc: (data: unknown) => {
-				let reply: QueryReply
-				try {
-					reply = Schema.decodeUnknownSync(QueryReply)(data)
-				} catch {
-					ready.reject(
-						new QueryUnavailable({
-							message: "Invalid reply from query process",
-						}),
-					)
-					void this.stop()
-					return
-				}
-				if (this.closed) return
-				if (reply._tag === "ready") {
-					ready.resolve()
-					return
-				}
-				if (this.call?.id !== reply.id) return
-				const call = this.call
-				this.call = undefined
-				if (reply._tag === "result") call.resolve(reply.value)
-				else call.reject(new QueryError({ message: reply.message }))
-			},
-			onExit: () => {
-				this.closed = true
-				const error = new QueryUnavailable({
-					message: "Readonly query process exited",
-				})
-				ready.reject(error)
-				this.call?.reject(error)
-				this.call = undefined
-			},
+			env: { ...process.env, ...environment },
 		})
+		this.proc = proc
+		const ready = (async (): Promise<Client<Group>> => {
+			try {
+				const scope = await Effect.runPromise(Scope.make())
+				this.scope = scope
+				const context = await Effect.runPromise(
+					Layer.buildWithScope(
+						makeQueryStdioProtocol(proc as unknown as StdioProc),
+						scope,
+					),
+				)
+				const client = (await Effect.runPromise(
+					RpcClient.make(group as RpcGroup.RpcGroup<Rpc.Any>).pipe(
+						Effect.provide(context),
+						Effect.provide(RpcSerialization.layerNdjson),
+						Effect.provideService(Scope.Scope, scope),
+					),
+				)) as unknown as Client<Group>
+				await this.raceExit(this.readyCheck(client))
+				return client
+			} catch (error) {
+				this.closed = true
+				void this.stop().catch(() => {})
+				throw error instanceof QueryUnavailable
+					? error
+					: new QueryUnavailable({ message: String(error) })
+			}
+		})()
+		this.ready = ready
+		void this.ready.catch(() => {})
 	}
 
-	request(request: QueryRequest) {
-		return new Promise<unknown>((resolve, reject) => {
-			if (this.closed) {
-				reject(
-					new QueryUnavailable({ message: "Readonly query process is closed" }),
-				)
-				return
-			}
-			this.call = { id: request.id, resolve, reject }
-			try {
-				this.child.send(request)
-			} catch (error) {
-				this.call = undefined
-				reject(new QueryUnavailable({ message: String(error) }))
-			}
-		})
+	private raceExit<A>(promise: Promise<A>): Promise<A> {
+		return Promise.race([
+			promise,
+			this.proc.exited.then(() => {
+				throw new QueryUnavailable({ message: "Query process exited" })
+			}),
+		])
+	}
+
+	call<A>(
+		effect: Effect.Effect<A, StoreBackend | RpcClientError | WorkerError>,
+	): Promise<A> {
+		return this.raceExit(Effect.runPromise(effect))
 	}
 
 	stop(): Promise<void> {
 		if (!this.stopping) {
 			this.stopping = (async () => {
 				this.closed = true
-				this.child.kill("SIGKILL")
-				await this.child.exited
+				try {
+					this.proc.kill("SIGKILL")
+				} catch {}
+				try {
+					await this.proc.exited
+				} catch {}
+				if (this.scope) {
+					void Effect.runPromise(Scope.close(this.scope, Exit.void)).catch(
+						() => {},
+					)
+				}
 			})()
 		}
 		return this.stopping
 	}
 }
 
-export class QueryScheduler {
-	private readonly queued: Pending[] = []
-	private readonly outstanding = new Set<Pending>()
-	private active?: Pending
-	private generation?: QueryProcess
-	private nextId = 0
+export class QueryScheduler<Group> {
+	private readonly queued: Pending<Group>[] = []
+	private readonly outstanding = new Set<Pending<Group>>()
+	private active?: Pending<Group>
+	private generation?: Generation<Group>
 	private closed = false
 
 	constructor(
 		private readonly options: {
-			workerUrl: URL
+			group: Group
+			workerEntry: URL
+			environment?: Record<string, string>
 			capacity: number
 			deadlineMs: number
-			environment?: NodeJS.ProcessEnv
+			readyCheck: (client: Client<Group>) => Promise<unknown>
 		},
 	) {}
 
-	query(
-		method: string,
-		args: readonly unknown[],
+	execute<A>(
+		op: (
+			client: Client<Group>,
+		) => Effect.Effect<A, StoreBackend | RpcClientError | WorkerError>,
 		signal: AbortSignal,
-	): Promise<unknown> {
+	): Promise<A> {
 		if (this.closed)
 			return Promise.reject(
 				new QueryUnavailable({ message: "Query scheduler is closed" }),
@@ -144,10 +160,10 @@ export class QueryScheduler {
 					message: "Readonly query capacity is exhausted; retry later",
 				}),
 			)
-		return new Promise((resolve, reject) => {
-			const entry: Pending = {
-				request: { id: ++this.nextId, method, args },
-				resolve,
+		return new Promise<A>((resolve, reject) => {
+			const entry: Pending<Group> = {
+				op: op as Pending<Group>["op"],
+				resolve: resolve as (value: unknown) => void,
 				reject,
 				signal,
 			}
@@ -173,13 +189,13 @@ export class QueryScheduler {
 		})
 	}
 
-	private finish(entry: Pending) {
+	private finish(entry: Pending<Group>) {
 		clearTimeout(entry.timer)
 		if (entry.onAbort) entry.signal.removeEventListener("abort", entry.onAbort)
 		this.outstanding.delete(entry)
 	}
 
-	private cancel(entry: Pending, error: Error) {
+	private cancel(entry: Pending<Group>, error: Error) {
 		if (!this.outstanding.has(entry) || entry.cancelled) return
 		if (
 			this.active === entry &&
@@ -207,24 +223,38 @@ export class QueryScheduler {
 		const entry = this.queued.shift()
 		if (!entry) return
 		this.active = entry
-		void this.execute(entry)
+		void this.run(entry)
 	}
 
-	private async execute(entry: Pending) {
+	private async run(entry: Pending<Group>) {
 		try {
 			const generation =
 				this.generation && !this.generation.closed
 					? this.generation
-					: new QueryProcess(
-							this.options.workerUrl,
-							this.options.environment ?? { ...process.env },
+					: new Generation(
+							this.options.group,
+							this.options.workerEntry,
+							this.options.environment,
+							this.options.readyCheck,
 						)
 			this.generation = generation
 			entry.generation = generation
-			await generation.ready
+			const client = await generation.ready
 			if (entry.cancelled) throw entry.cancelled
 			if (entry.abandoned) return
-			const value = await generation.request(entry.request)
+			let value: unknown
+			try {
+				value = await generation.call(entry.op(client))
+			} catch (error) {
+				if (isTransportFailure(error) || error instanceof QueryUnavailable) {
+					if (this.generation === generation) this.generation = undefined
+					await generation.stop()
+					throw error instanceof QueryUnavailable
+						? error
+						: new QueryUnavailable({ message: String(error) })
+				}
+				throw error
+			}
 			if (entry.cancelled) throw entry.cancelled
 			entry.resolve(value)
 		} catch (error) {
