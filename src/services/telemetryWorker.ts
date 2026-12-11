@@ -16,7 +16,7 @@
 
 import { BunRuntime } from "@effect/platform-bun"
 import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
-import { Effect, Layer } from "effect"
+import { Cause, Effect, Layer } from "effect"
 import * as RpcServer from "effect/rpc/RpcServer"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
 import { IngestError, IngestRpcs } from "./ingestRpc.ts"
@@ -29,6 +29,32 @@ import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
 // framework also auto-spans each incoming request with method +
 // payload-size attributes, giving us visibility into how ingest is
 // splitting its time across the queue / wire / SQL stages.
+const summarizeTracePayload = (payload: OtlpTraceExportRequest) => {
+	const resourceSpans = Array.isArray(payload?.resourceSpans)
+		? payload.resourceSpans
+		: []
+	let spanCount = 0
+	for (const resource of resourceSpans) {
+		for (const scope of resource.scopeSpans ?? []) {
+			spanCount += scope.spans?.length ?? 0
+		}
+	}
+	return { resourceSpans: resourceSpans.length, spanCount }
+}
+
+const summarizeLogPayload = (payload: OtlpLogExportRequest) => {
+	const resourceLogs = Array.isArray(payload?.resourceLogs)
+		? payload.resourceLogs
+		: []
+	let logCount = 0
+	for (const resource of resourceLogs) {
+		for (const scope of resource.scopeLogs ?? []) {
+			logCount += scope.logRecords?.length ?? 0
+		}
+	}
+	return { resourceLogs: resourceLogs.length, logCount }
+}
+
 const toIngestError = (cause: unknown) =>
 	new IngestError({
 		message: String(cause),
@@ -42,13 +68,41 @@ const IngestHandlers = IngestRpcs.toLayer(
 		const store = yield* TelemetryStore
 		return {
 			ingestTraces: ({ payload }) =>
-				store
-					.ingestTraces(payload as OtlpTraceExportRequest)
-					.pipe(Effect.mapError(toIngestError)),
+				Effect.gen(function* () {
+					const tracePayload = payload as OtlpTraceExportRequest
+					yield* Effect.logInfo("motel.worker.ingest-traces-entry").pipe(
+						Effect.annotateLogs(summarizeTracePayload(tracePayload)),
+					)
+					return yield* store.ingestTraces(tracePayload).pipe(
+						Effect.tapCause((cause) =>
+							Effect.logError("motel.worker.ingest-traces-failed").pipe(
+								Effect.annotateLogs({
+									cause: Cause.pretty(cause),
+									...summarizeTracePayload(tracePayload),
+								}),
+							),
+						),
+						Effect.mapError(toIngestError),
+					)
+				}),
 			ingestLogs: ({ payload }) =>
-				store
-					.ingestLogs(payload as OtlpLogExportRequest)
-					.pipe(Effect.mapError(toIngestError)),
+				Effect.gen(function* () {
+					const logPayload = payload as OtlpLogExportRequest
+					yield* Effect.logInfo("motel.worker.ingest-logs-entry").pipe(
+						Effect.annotateLogs(summarizeLogPayload(logPayload)),
+					)
+					return yield* store.ingestLogs(logPayload).pipe(
+						Effect.tapCause((cause) =>
+							Effect.logError("motel.worker.ingest-logs-failed").pipe(
+								Effect.annotateLogs({
+									cause: Cause.pretty(cause),
+									...summarizeLogPayload(logPayload),
+								}),
+							),
+						),
+						Effect.mapError(toIngestError),
+					)
+				}),
 			ping: () => store.checkWritable.pipe(Effect.mapError(toIngestError)),
 		}
 	}),
