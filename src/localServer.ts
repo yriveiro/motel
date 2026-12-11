@@ -138,7 +138,7 @@ const logIngest = (
 // paginated response.
 type LogPageQuery = {
 	readonly limit: number
-	readonly lookbackMinutes: number
+	readonly lookbackMinutes: number | undefined
 	readonly cursor: Parameters<typeof logCursorArgs>[0]
 	readonly attributeFilters: Readonly<Record<string, string>>
 	readonly attributeContainsFilters: Readonly<Record<string, string>>
@@ -476,7 +476,10 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							store,
 							{
 								limit: query.limit,
-								lookbackMinutes: Duration.toMinutes(query.lookback),
+								lookbackMinutes:
+									query.lookback == null
+										? undefined
+										: Duration.toMinutes(query.lookback),
 								cursor: query.cursor ?? null,
 								...filters,
 							},
@@ -496,7 +499,10 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							store,
 							{
 								limit: query.limit,
-								lookbackMinutes: Duration.toMinutes(query.lookback),
+								lookbackMinutes:
+									query.lookback == null
+										? undefined
+										: Duration.toMinutes(query.lookback),
 								cursor: query.cursor ?? null,
 								...filters,
 							},

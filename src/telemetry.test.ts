@@ -1163,6 +1163,47 @@ describe("motel telemetry store", () => {
 		expect(result[0]?.traceId).toBe("trace-1")
 	})
 
+	it("derives severity text from severityNumber when severityText is absent", async () => {
+		const nanos = (ms: number) => String(BigInt(ms) * 1_000_000n)
+		await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.ingestLogs({
+					resourceLogs: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "severity-number-test" },
+									},
+								],
+							},
+							scopeLogs: [
+								{
+									logRecords: [
+										{
+											timeUnixNano: nanos(Date.now()),
+											severityNumber: 17,
+											body: { stringValue: "number-only error" },
+										},
+									],
+								},
+							],
+						},
+					],
+				}),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		const result = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchLogs({ serviceName: "severity-number-test" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(result).toHaveLength(1)
+		expect(result[0]?.severityText).toBe("ERROR")
+	})
+
 	it("filters logs by severity", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
