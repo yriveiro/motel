@@ -276,6 +276,7 @@ const TraceContent = memo(
 						<div className="flex flex-col flex-1 min-w-0 min-h-0">
 							<div className="flex-1 min-h-0">
 								<Waterfall
+									key={trace.startedAt.getTime()}
 									spans={trace.spans}
 									traceStartMs={trace.startedAt.getTime()}
 									traceDurationMs={trace.durationMs}

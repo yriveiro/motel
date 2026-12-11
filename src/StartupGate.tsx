@@ -145,6 +145,7 @@ const RecoveryScreen = ({
 					<PlainLine text={message} fg={colors.text} />
 				</box>
 				{detailLines.map((line, index) => (
+					// biome-ignore lint/suspicious/noArrayIndexKey: diagnostic lines repeat and have no identity beyond their position
 					<PlainLine key={`${index}:${line}`} text={line} fg={colors.muted} />
 				))}
 				<box paddingTop={1} flexDirection="column">

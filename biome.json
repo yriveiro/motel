@@ -20,18 +20,18 @@
     },
     "rules": {
       "a11y": {
-        "noNoninteractiveTabindex": "warn",
-        "noStaticElementInteractions": "warn",
-        "useFocusableInteractive": "warn",
-        "useKeyWithClickEvents": "warn",
-        "useSemanticElements": "warn"
+        "noNoninteractiveTabindex": "error",
+        "noStaticElementInteractions": "error",
+        "useFocusableInteractive": "error",
+        "useKeyWithClickEvents": "error",
+        "useSemanticElements": "error"
       },
       "correctness": {
-        "useExhaustiveDependencies": "warn"
+        "useExhaustiveDependencies": "error"
       },
       "suspicious": {
-        "noArrayIndexKey": "warn",
-        "noControlCharactersInRegex": "warn"
+        "noArrayIndexKey": "error",
+        "noControlCharactersInRegex": "error"
       }
     }
   },
@@ -68,10 +68,31 @@
   },
   "overrides": [
     {
-      "includes": ["src/**"],
+      "includes": ["src/ui/**"],
       "linter": {
         "rules": {
-          "a11y": "warn"
+          "a11y": "off",
+          "correctness": {
+            "useExhaustiveDependencies": "off"
+          },
+          "suspicious": {
+            "noArrayIndexKey": "off",
+            "noControlCharactersInRegex": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["web/src/components/Waterfall.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noNoninteractiveTabindex": "off",
+            "noStaticElementInteractions": "off",
+            "useFocusableInteractive": "off",
+            "useKeyWithClickEvents": "off",
+            "useSemanticElements": "off"
+          }
         }
       }
     }

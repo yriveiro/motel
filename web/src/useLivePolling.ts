@@ -72,6 +72,7 @@ export function useLivePolling({
 	// resetting) the main effect.
 	const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 	const scheduleRef = useRef<(() => void) | undefined>(undefined)
+	const rearmKey = useRef("")
 
 	useEffect(() => {
 		const stop = () => {
@@ -125,7 +126,10 @@ export function useLivePolling({
 	// resource flips back to pending/running, restart the schedule. The timer
 	// guard prevents double-scheduling while a tick is already pending.
 	useEffect(() => {
-		if (timerRef.current === undefined) scheduleRef.current?.()
+		const next = `${fingerprint}:${running}:${pending}`
+		const changed = rearmKey.current !== next
+		rearmKey.current = next
+		if (changed && timerRef.current === undefined) scheduleRef.current?.()
 	}, [fingerprint, running, pending])
 
 	return active
