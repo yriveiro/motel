@@ -2,144 +2,133 @@
 
 import "./registryEnvBootstrap.js"
 
-import { Effect } from "effect"
+import { BunRuntime, BunServices } from "@effect/platform-bun"
+import { Console, Effect, Layer } from "effect"
+import { CliError, CliOutput, Command, Flag } from "effect/cli"
+import packageJson from "../package.json" with { type: "json" }
+import { queryCommands } from "./cli.js"
 import { applyManagedDaemonEnv } from "./daemon.js"
-import { MOTEL_VERSION } from "./registry.js"
 import {
-	parseServiceCommand,
 	runServiceCommand,
-	serviceUsage,
+	type ServiceCommandResult,
 } from "./serviceCommand.js"
 import { createMotelLifecycle } from "./serviceLifecycle.js"
 
-const [command, ...args] = process.argv.slice(2)
+const json = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
 
-const run = async <A>(effect: Effect.Effect<A, Error>): Promise<A> => {
-	try {
-		return await Effect.runPromise(effect)
-	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error))
-		process.exit(1)
-	}
-}
+const userError = (error: unknown) =>
+	new CliError.UserError({
+		cause: error instanceof Error ? error : new Error(String(error)),
+		userMessage: error instanceof Error ? error.message : String(error),
+	})
 
-switch (command) {
-	case undefined:
-	case "tui":
-	case "ui": {
-		await run(applyManagedDaemonEnv)
-		await import("./index.js")
-		break
-	}
+const tui = Command.make("tui", {}, () =>
+	Effect.gen(function* () {
+		yield* applyManagedDaemonEnv
+		yield* Effect.promise(() => import("./index.js"))
+	}),
+).pipe(Command.withDescription("Launch the telemetry TUI"))
 
-	case "daemon":
-	case "start": {
-		const status = await run(createMotelLifecycle().start)
-		console.log(JSON.stringify(status, null, 2))
-		break
-	}
+const lifecycle = createMotelLifecycle()
 
-	case "status": {
-		const status = await run(createMotelLifecycle().status)
-		console.log(JSON.stringify(status, null, 2))
-		break
-	}
+const daemon = Command.make("daemon", {}, () =>
+	lifecycle.start.pipe(Effect.mapError(userError), Effect.andThen(json)),
+).pipe(
+	Command.withAlias("start"),
+	Command.withDescription("Ensure the managed telemetry daemon is running"),
+)
 
-	case "stop": {
-		const status = await run(createMotelLifecycle().stop)
-		console.log(JSON.stringify(status, null, 2))
-		break
-	}
+const status = Command.make("status", {}, () =>
+	lifecycle.status.pipe(Effect.mapError(userError), Effect.andThen(json)),
+).pipe(Command.withDescription("Print managed daemon status"))
 
-	case "restart": {
-		// Restart the daemon or the installed service, then relaunch the TUI
-		// against the new process.
-		await run(createMotelLifecycle().restart)
-		await run(applyManagedDaemonEnv)
-		await import("./index.js")
-		break
-	}
+const stop = Command.make("stop", {}, () =>
+	lifecycle.stop.pipe(Effect.mapError(userError), Effect.andThen(json)),
+).pipe(Command.withDescription("Stop the managed telemetry daemon"))
 
-	case "service": {
-		const command = parseServiceCommand(args)
-		if (command.kind === "help") {
-			console.log(serviceUsage)
-			break
-		}
-		if (command.kind === "invalid") {
-			console.error(command.message)
-			console.error(serviceUsage)
-			process.exitCode = 1
-			break
-		}
-		const result = await run(runServiceCommand(command))
-		console.log(
-			JSON.stringify(
-				result.kind === "uninstall" ? result.result : result.status,
-				null,
-				2,
-			),
-		)
-		break
-	}
+const restart = Command.make("restart", {}, () =>
+	lifecycle.restart.pipe(Effect.mapError(userError), Effect.andThen(json)),
+).pipe(Command.withDescription("Restart only the managed telemetry daemon"))
 
-	case "server": {
-		await run(applyManagedDaemonEnv)
-		await import("./server.js")
-		break
-	}
+const printServiceResult = (result: ServiceCommandResult) =>
+	json(result.kind === "uninstall" ? result.result : result.status)
 
-	case "mcp": {
-		await import("./mcp.js")
-		break
-	}
+const serviceInstall = Command.make(
+	"install",
+	{ replace: Flag.Boolean("replace").pipe(Flag.withDefault(false)) },
+	({ replace }) =>
+		runServiceCommand({ kind: "install", replace }).pipe(
+			Effect.mapError(userError),
+			Effect.andThen(printServiceResult),
+		),
+).pipe(Command.withDescription("Install the per-user Motel LaunchAgent"))
 
-	case "version":
-	case "--version":
-	case "-v": {
-		console.log(MOTEL_VERSION)
-		break
-	}
+const serviceStatus = Command.make("status", {}, () =>
+	runServiceCommand({ kind: "status" }).pipe(
+		Effect.mapError(userError),
+		Effect.andThen(printServiceResult),
+	),
+).pipe(Command.withDescription("Print per-user LaunchAgent and daemon status"))
 
-	case "help":
-	case "--help":
-	case "-h": {
-		console.log(`Usage:
-	motel
-	motel tui
-	motel daemon
-	motel status
-	motel stop
-	motel restart
-	motel server
-	motel --version
-	motel mcp
-	motel service install [--replace]
-	motel service status
-	motel service uninstall
-	motel services
-	motel traces [service] [limit]
-	motel trace <trace-id>
-	motel span <span-id>
-	motel trace-spans <trace-id>
-	motel search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]
-	motel search-traces [service] [operation] [attr.key=value ...]
-	motel trace-stats <groupBy> <agg> [service] [attr.key=value ...]
-	motel logs [service]
-	motel search-logs [service] [body] [attr.key=value ...]
-	motel log-stats <groupBy> [service] [attr.key=value ...]
-	motel trace-logs <trace-id>
-	motel span-logs <span-id>
-	motel facets <traces|logs> <field>
-	motel instructions
-	motel endpoints`)
-		break
-	}
+const serviceUninstall = Command.make("uninstall", {}, () =>
+	runServiceCommand({ kind: "uninstall" }).pipe(
+		Effect.mapError(userError),
+		Effect.andThen(printServiceResult),
+	),
+).pipe(
+	Command.withDescription(
+		"Unload and remove the per-user Motel LaunchAgent definition",
+	),
+)
 
-	default: {
-		await run(applyManagedDaemonEnv)
-		process.argv = [process.argv[0]!, process.argv[1]!, command, ...args]
-		await import("./cli.js")
-		break
-	}
-}
+const service = Command.make("service", {}, () =>
+	Console.log(`Usage:
+  motel service install [--replace]
+  motel service status
+  motel service uninstall`),
+).pipe(
+	Command.withDescription("Manage the per-user Motel LaunchAgent"),
+	Command.withSubcommands([serviceInstall, serviceStatus, serviceUninstall]),
+)
+
+const server = Command.make("server", {}, () =>
+	Effect.gen(function* () {
+		yield* applyManagedDaemonEnv
+		yield* Effect.promise(() => import("./server.js"))
+	}),
+).pipe(Command.withDescription("Run the telemetry server in the foreground"))
+
+const mcp = Command.make("mcp", {}, () =>
+	Effect.promise(() => import("./mcp.js")),
+).pipe(Command.withDescription("Run the Motel MCP server over stdio"))
+
+const motel = Command.make("motel", {}, () =>
+	Effect.gen(function* () {
+		yield* applyManagedDaemonEnv
+		yield* Effect.promise(() => import("./index.js"))
+	}),
+).pipe(
+	Command.withDescription("Local OpenTelemetry ingest and inspection"),
+	Command.withSubcommands([
+		tui,
+		daemon,
+		status,
+		stop,
+		restart,
+		service,
+		server,
+		mcp,
+		...queryCommands,
+	]),
+)
+
+const defaultFormatter = CliOutput.defaultFormatter()
+const output = CliOutput.layer({
+	...defaultFormatter,
+	formatVersion: (_, version) => version,
+})
+
+Command.run(motel, { version: packageJson.version }).pipe(
+	Effect.provide(Layer.mergeAll(BunServices.layer, output)),
+	BunRuntime.runMain,
+)
