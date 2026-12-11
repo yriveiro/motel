@@ -833,7 +833,9 @@ const RegistryLayer = Layer.effectDiscard(
  * primary protection, but this covers a raw `bun src/server.ts` restart).
  */
 export const ServerLive = HttpRouter.serve(
-	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer),
+	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer).pipe(
+		Layer.provide(HttpRouter.cors({})),
+	),
 	{
 		// Decompress gzip and deflate request bodies before the OTLP readers
 		// run. Other codings get a 415, and the decompressed output uses the
