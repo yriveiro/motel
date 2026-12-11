@@ -758,6 +758,8 @@ export interface TelemetryStoreCapabilities {
 	readonly mmapSize: boolean
 	readonly vacuum: "incremental" | "none"
 	readonly walCheckpoint: boolean
+	readonly startupPragmas: boolean
+	readonly sizeProbe: boolean
 }
 
 export const bunTelemetryStoreCapabilities: TelemetryStoreCapabilities = {
@@ -765,6 +767,8 @@ export const bunTelemetryStoreCapabilities: TelemetryStoreCapabilities = {
 	mmapSize: true,
 	vacuum: "incremental",
 	walCheckpoint: true,
+	startupPragmas: true,
+	sizeProbe: true,
 }
 
 export const neutralTelemetryStoreCapabilities: TelemetryStoreCapabilities = {
@@ -772,6 +776,8 @@ export const neutralTelemetryStoreCapabilities: TelemetryStoreCapabilities = {
 	mmapSize: false,
 	vacuum: "none",
 	walCheckpoint: false,
+	startupPragmas: false,
+	sizeProbe: false,
 }
 
 const parseAiOperation = (
@@ -1283,6 +1289,7 @@ const applyStartupPragmas = (
 	readonly: boolean,
 ) =>
 	Effect.gen(function* () {
+		if (!capabilities.startupPragmas) return
 		if (readonly) {
 			// Readonly connections skip schema init entirely — the schema
 			// already exists (a writer created it) and any `CREATE TABLE IF
@@ -1704,6 +1711,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 		const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(
 			function* () {
+				if (!capabilities.sizeProbe) return
 				const pageCount =
 					(yield* queryRows<{ page_count: number }>(`PRAGMA page_count`))[0]
 						?.page_count ?? 0
@@ -1776,6 +1784,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			)
 
 		const liveBytes = Effect.gen(function* () {
+			if (!capabilities.sizeProbe) return 0
 			const pageCount =
 				(yield* queryRows<{ page_count: number }>(`PRAGMA page_count`))[0]
 					?.page_count ?? 0

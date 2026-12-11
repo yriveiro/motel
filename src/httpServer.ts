@@ -34,7 +34,7 @@ import {
 	attributeContainsFiltersFromEntries,
 	attributeFiltersFromEntries,
 } from "./queryFilters.js"
-import { AsyncIngest } from "./services/AsyncIngest.js"
+import { AsyncIngest } from "./services/AsyncIngestTag.js"
 import type { IngestState } from "./services/ingestReadiness.js"
 import { IngestError } from "./services/ingestRpc.js"
 import {
