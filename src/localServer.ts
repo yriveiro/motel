@@ -433,6 +433,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								operation: query.operation ?? null,
 								parentOperation: query.parentOperation ?? null,
 								status: query.status ?? null,
+								minDurationMs: query.minDurationMs ?? null,
+								sort: query.sort ?? null,
 								...filters,
 								limit: query.limit + 1,
 								lookbackMinutes,

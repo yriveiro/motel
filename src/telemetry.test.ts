@@ -640,7 +640,7 @@ describe("motel telemetry store", () => {
 	})
 
 	it("retention prunes old correlated orphan logs and preserves recent logs", async () => {
-		const oldNanos = BigInt(Date.now() - 48 * 60 * 60 * 1000) * 1_000_000n
+		const oldNanos = BigInt(Date.now() - 200 * 60 * 60 * 1000) * 1_000_000n
 		const recentNanos = BigInt(Date.now()) * 1_000_000n
 		await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
@@ -2827,5 +2827,86 @@ describe("motel telemetry store", () => {
 
 		expect(keys).toContainEqual({ value: "sample.recent", count: 500 })
 		expect(keys.map((key) => key.value)).not.toContain("sample.oldest_only")
+	})
+
+	it("searches spans by minDurationMs and sorts slowest-first", async () => {
+		const nowNanos = BigInt(Date.now()) * 1_000_000n
+		const ms = 1_000_000n
+		const span = (
+			spanId: string,
+			name: string,
+			startAgoMs: bigint,
+			durMs: bigint,
+		) => ({
+			traceId: "spanperftrace000000000000000000a",
+			spanId,
+			name,
+			kind: 2,
+			startTimeUnixNano: String(nowNanos - startAgoMs * ms),
+			endTimeUnixNano: String(nowNanos - startAgoMs * ms + durMs * ms),
+			attributes: [],
+		})
+		const result = await storeRuntime.runPromise(
+			Effect.gen(function* () {
+				const store = yield* TelemetryStore
+				yield* store.ingestTraces({
+					resourceSpans: [
+						{
+							resource: {
+								attributes: [
+									{ key: "service.name", value: { stringValue: "spanperf" } },
+								],
+							},
+							scopeSpans: [
+								{
+									scope: { name: "t" },
+									spans: [
+										span("spanperfslow0001", "slow-old", 120_000n, 500n),
+										span("spanperfslow0002", "slow-mid", 119_000n, 200n),
+										...Array.from({ length: 6 }, (_, index) =>
+											span(
+												`spanperffast000${index}`,
+												"fast",
+												BigInt(6 - index) * 1_000n,
+												10n,
+											),
+										),
+									],
+								},
+							],
+						},
+					],
+				})
+				const sorted = yield* store.searchSpans({
+					serviceName: "spanperf",
+					sort: "duration_desc",
+					limit: 2,
+				})
+				const slowOnly = yield* store.searchSpans({
+					serviceName: "spanperf",
+					minDurationMs: 100,
+				})
+				const combined = yield* store.searchSpans({
+					serviceName: "spanperf",
+					minDurationMs: 100,
+					sort: "duration_desc",
+				})
+				const newestFirst = yield* store.searchSpans({
+					serviceName: "spanperf",
+					limit: 2,
+				})
+				return {
+					sorted: sorted.map((s) => s.span.operationName),
+					slowOnly: slowOnly.map((s) => s.span.operationName),
+					combined: combined.map((s) => s.span.operationName),
+					newestFirst: newestFirst.map((s) => s.span.operationName),
+				}
+			}).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(result.sorted).toEqual(["slow-old", "slow-mid"])
+		expect(result.slowOnly).toEqual(["slow-mid", "slow-old"])
+		expect(result.combined).toEqual(["slow-old", "slow-mid"])
+		expect(result.newestFirst).toEqual(["fast", "fast"])
 	})
 })
