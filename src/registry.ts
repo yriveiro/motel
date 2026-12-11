@@ -1,29 +1,15 @@
 import { dlopen, FFIType, ptr } from "bun:ffi"
 import * as fs from "node:fs"
-import * as os from "node:os"
 import * as path from "node:path"
 import { Schema } from "effect"
 import packageJson from "../package.json" with { type: "json" }
 import { RegistryEntry } from "./processPayloads.js"
+import { motelStateDir } from "./statePaths.js"
 
-export { RegistryEntry }
+export { motelStateDir, RegistryEntry }
 
 export const MOTEL_VERSION = packageJson.version
 export const MOTEL_SERVICE_ID = "motel-local-server"
-
-const stateHome = (environment: NodeJS.ProcessEnv = process.env) =>
-	environment.XDG_STATE_HOME?.trim() ||
-	path.join(environment.HOME?.trim() || os.homedir(), ".local", "state")
-
-/**
- * The shared, machine-global motel state directory. Holds the SQLite
- * database, daemon log, daemon lock, and the per-pid instance registry.
- * One motel daemon serves every project on this machine — there is no
- * per-cwd state.
- */
-export const motelStateDir = (environment: NodeJS.ProcessEnv = process.env) =>
-	environment.MOTEL_RUNTIME_DIR?.trim() ||
-	path.join(stateHome(environment), "motel")
 
 export const registryDir = (runtimeDir = motelStateDir()) =>
 	path.join(runtimeDir, "instances")

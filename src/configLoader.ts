@@ -1,6 +1,6 @@
 import * as path from "node:path"
 import { Config, ConfigProvider, Effect } from "effect"
-import { motelStateDir } from "./registry.js"
+import { motelStateDir } from "./statePaths.js"
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:27686"
 const DEFAULT_SERVICE_NAME = "motel-otel-tui"
