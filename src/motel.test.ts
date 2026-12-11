@@ -63,12 +63,32 @@ afterAll(() => {
 })
 
 describe("motel executable contract", () => {
-	test("renders root help on stdout", async () => {
-		const result = await motel("--help")
+	test("renders native root and leaf help", async () => {
+		const root = await motel("--help")
+		expect(root.code).toBe(0)
+		expect(root.stdout).toContain("motel <subcommand>")
+		expect(root.stdout).not.toContain("bun run cli")
+		expect(root.stderr).toBe("")
+
+		const leaf = await motel("trace-stats", "--help")
+		expect(leaf.code).toBe(0)
+		expect(leaf.stdout).toContain("motel trace-stats")
+		expect(leaf.stderr).toBe("")
+	})
+
+	test("exposes the service lifecycle under the command tree", async () => {
+		const result = await motel("service", "install", "--help")
 		expect(result.code).toBe(0)
-		expect(result.stdout).toContain("Usage:")
-		expect(result.stdout).toContain("motel --version")
+		expect(result.stdout).toContain("motel service install")
+		expect(result.stdout).toContain("--replace")
 		expect(result.stderr).toBe("")
+	})
+
+	test("defaults service install to no replace flag", async () => {
+		const result = await motel("service", "install")
+		expect(result.code).toBe(1)
+		expect(result.stderr).not.toContain("Missing required flag")
+		expect(result.stderr).toContain("isolated runtime")
 	})
 
 	test("keeps both version aliases on the package version", async () => {
@@ -83,8 +103,16 @@ describe("motel executable contract", () => {
 	test("rejects an unknown subcommand with usage and an error", async () => {
 		const result = await motel("not-a-command")
 		expect(result.code).toBe(1)
-		expect(result.stdout).toContain("Usage:")
-		expect(result.stderr).toContain("Unknown command: not-a-command")
+		expect(result.stdout).toContain("motel <subcommand>")
+		expect(result.stderr).toContain('Unknown subcommand "not-a-command"')
+	})
+
+	test("rejects a malformed attribute-filter operand at parse time", async () => {
+		const result = await motel("search-traces", "attr.bad")
+		expect(result.code).toBe(1)
+		expect(result.stderr).toContain(
+			"attribute filters must use attr.<key>=<value>",
+		)
 	})
 
 	test("prints JSON endpoint output without CLI banners", async () => {

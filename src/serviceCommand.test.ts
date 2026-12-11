@@ -3,11 +3,7 @@ import { Effect } from "effect"
 import type { DaemonStatus } from "./daemon.js"
 import type { LaunchAgentManager, LaunchAgentStatus } from "./launchAgent.js"
 import { MOTEL_SERVICE_ID } from "./registry.js"
-import {
-	parseServiceCommand,
-	runServiceCommand,
-	serviceUsage,
-} from "./serviceCommand.js"
+import { runServiceCommand } from "./serviceCommand.js"
 
 const daemonStatus = (): DaemonStatus => ({
 	running: true,
@@ -78,63 +74,6 @@ const fakeService = (
 		}),
 	}
 }
-
-describe("parseServiceCommand", () => {
-	test("routes empty and help forms to usage", () => {
-		expect(parseServiceCommand([])).toEqual({ kind: "help" })
-		expect(parseServiceCommand(["help"])).toEqual({ kind: "help" })
-		expect(parseServiceCommand(["--help"])).toEqual({ kind: "help" })
-		expect(parseServiceCommand(["install", "--help"])).toEqual({
-			kind: "help",
-		})
-		expect(parseServiceCommand(["-h"])).toEqual({ kind: "help" })
-		expect(parseServiceCommand(["status", "--help"])).toEqual({
-			kind: "help",
-		})
-		expect(parseServiceCommand(["bogus", "--help"])).toEqual({
-			kind: "help",
-		})
-	})
-
-	test("parses install with and without replace", () => {
-		expect(parseServiceCommand(["install"])).toEqual({
-			kind: "install",
-			replace: false,
-		})
-		expect(parseServiceCommand(["install", "--replace"])).toEqual({
-			kind: "install",
-			replace: true,
-		})
-	})
-
-	test("parses status and uninstall", () => {
-		expect(parseServiceCommand(["status"])).toEqual({ kind: "status" })
-		expect(parseServiceCommand(["uninstall"])).toEqual({ kind: "uninstall" })
-	})
-
-	test("rejects unknown commands and extra arguments", () => {
-		expect(parseServiceCommand(["install", "--bad"])).toEqual({
-			kind: "invalid",
-			message: "Unknown option: --bad",
-		})
-		expect(parseServiceCommand(["install", "foo"])).toEqual({
-			kind: "invalid",
-			message: "Unexpected argument: foo",
-		})
-		expect(parseServiceCommand(["status", "extra"])).toEqual({
-			kind: "invalid",
-			message: "motel service status takes no arguments.",
-		})
-		expect(parseServiceCommand(["unknown"])).toEqual({
-			kind: "invalid",
-			message: "Unknown service command: unknown",
-		})
-	})
-
-	test("usage names the replace flag", () => {
-		expect(serviceUsage).toContain("--replace")
-	})
-})
 
 describe("runServiceCommand", () => {
 	test("installs with and without replace", async () => {
