@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
 	QueryDeadlineExceeded,
+	QueryError,
 	QueryOverloaded,
 	QueryUnavailable,
 } from "./queryRpc.ts"
@@ -45,6 +46,7 @@ process.on("message", request => {
   db.query("WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n").get()
  }
  if (request.method === "medium") { const end = Date.now() + 200; while (Date.now() < end) {} }
+ if (request.method === "boom") { process.send({_tag:"error", id:request.id, message:"boom-failure"}); return }
  process.send({_tag:"result", id:request.id, value:request.method === "pid" ? process.pid : db.query("SELECT count(*) AS n FROM t").get()})
 })
 process.send({_tag:"ready"})
@@ -246,3 +248,132 @@ test("query processes receive the explicit runtime environment", async () => {
 		rmSync(root, { recursive: true, force: true })
 	}
 })
+
+test("closed and pre-aborted admission reject without dispatch", async () => {
+	const f = fixture(2, 2000)
+	try {
+		const pre = new AbortController()
+		pre.abort()
+		await expect(
+			f.scheduler.query("pre-aborted", [], pre.signal),
+		).rejects.toBeInstanceOf(QueryUnavailable)
+		expect(f.events()).not.toContain("pre-aborted")
+		await f.scheduler.close()
+		await expect(
+			f.scheduler.query("after-close", [], new AbortController().signal),
+		).rejects.toBeInstanceOf(QueryUnavailable)
+		expect(f.events()).not.toContain("after-close")
+		await f.scheduler.close()
+	} finally {
+		await f.close()
+	}
+}, 5000)
+
+test("close while active rejects outstanding work and stops the generation", async () => {
+	const f = fixture(3, 5000)
+	try {
+		const slow = f.scheduler
+			.query("slow", [], new AbortController().signal)
+			.catch((error) => error)
+		await f.held()
+		const queued = f.scheduler
+			.query("queued-at-close", [], new AbortController().signal)
+			.catch((error) => error)
+		f.db.exec("INSERT INTO t VALUES(2)")
+		expect(checkpointPassive(f.db).deferred).toBe(true)
+		await f.scheduler.close()
+		expect(await slow).toBeInstanceOf(QueryUnavailable)
+		expect(await queued).toBeInstanceOf(QueryUnavailable)
+		expect(f.events()).not.toContain("queued-at-close")
+		expect(checkpointPassive(f.db).deferred).toBe(false)
+	} finally {
+		await f.close()
+	}
+}, 5000)
+
+test("an abandoned active query keeps its capacity slot until its deadline kills the generation", async () => {
+	const f = fixture(1, 800)
+	try {
+		const caller = new AbortController()
+		const slow = f.scheduler
+			.query("slow", [], caller.signal)
+			.catch((error) => error)
+		await f.held()
+		caller.abort()
+		expect(await slow).toBeInstanceOf(QueryUnavailable)
+		await expect(
+			f.scheduler.query("short", [], new AbortController().signal),
+		).rejects.toBeInstanceOf(QueryOverloaded)
+		await sleep(1100)
+		expect(
+			await f.scheduler.query("short", [], new AbortController().signal),
+		).toEqual({ n: 1 })
+	} finally {
+		await f.close()
+	}
+}, 5000)
+
+test("queued queries dispatch in FIFO order", async () => {
+	const f = fixture(3, 2000)
+	try {
+		const first = f.scheduler.query("medium", [], new AbortController().signal)
+		const second = f.scheduler.query(
+			"first-queued",
+			[],
+			new AbortController().signal,
+		)
+		const third = f.scheduler.query(
+			"second-queued",
+			[],
+			new AbortController().signal,
+		)
+		await Promise.all([first, second, third])
+		const events = f.events()
+		const order = ["medium", "first-queued", "second-queued"].map((m) =>
+			events.indexOf(m),
+		)
+		expect(order.every((i) => i >= 0)).toBe(true)
+		expect(order).toEqual([...order].sort((a, b) => a - b))
+	} finally {
+		await f.close()
+	}
+}, 5000)
+
+test("worker error replies reject as QueryError and keep the generation warm", async () => {
+	const f = fixture(2, 2000)
+	try {
+		const pid = await f.scheduler.query("pid", [], new AbortController().signal)
+		const boom = await f.scheduler
+			.query("boom", [], new AbortController().signal)
+			.catch((error) => error)
+		expect(boom).toBeInstanceOf(QueryError)
+		expect((boom as Error).message).toContain("boom-failure")
+		expect(
+			await f.scheduler.query("pid", [], new AbortController().signal),
+		).toBe(pid)
+	} finally {
+		await f.close()
+	}
+}, 5000)
+
+test("a worker that exits before ready rejects as unavailable and does not wedge the scheduler", async () => {
+	const root = mkdtempSync(join(tmpdir(), "motel-query-crash-"))
+	const worker = join(root, "crash worker.ts")
+	writeFileSync(worker, "process.exit(1)\n")
+	const scheduler = new QueryScheduler({
+		workerUrl: pathToFileURL(worker),
+		capacity: 2,
+		deadlineMs: 2000,
+	})
+	try {
+		await expect(
+			scheduler.query("first", [], new AbortController().signal),
+		).rejects.toBeInstanceOf(QueryUnavailable)
+		await expect(
+			scheduler.query("second", [], new AbortController().signal),
+		).rejects.toBeInstanceOf(QueryUnavailable)
+	} finally {
+		await scheduler.close()
+		rmSync(root, { recursive: true, force: true })
+	}
+}, 5000)
