@@ -9,7 +9,6 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as HttpStaticServer from "effect/http/HttpStaticServer"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { config } from "./config.js"
-import type { LogItem, TraceItem } from "./domain.js"
 import { MotelHttpApi, NotFoundError } from "./httpApi.js"
 import {
 	listMeta,
@@ -18,7 +17,6 @@ import {
 	paginateSummaries,
 	traceCursorArgs,
 } from "./httpListPolicy.js"
-import { escapeMarkup } from "./markup.js"
 import {
 	INTERNAL,
 	INVALID_ARGUMENT,
@@ -50,9 +48,13 @@ import {
 import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
 import { getIngestReadiness } from "./services/ingestReadiness.js"
 import { IngestError } from "./services/ingestRpc.js"
+import {
+	QueryDeadlineExceeded,
+	QueryOverloaded,
+	QueryUnavailable,
+} from "./services/queryRpc.js"
 import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
 import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
-import { lifecycleLabel } from "./ui/format.js"
 
 // Set by the RegistryLayer acquisition once the Bun socket has bound.
 // Both /api/health and the registry entry read from here so they agree
@@ -93,6 +95,29 @@ const healthPayload = () => ({
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error)
 
+type QueryFailurePayload = {
+	readonly error: string
+	readonly code: "QUERY_OVERLOADED" | "QUERY_UNAVAILABLE" | "QUERY_DEADLINE"
+}
+const queryErrorResponse = (error: unknown): QueryFailurePayload | null => {
+	const message = error instanceof Error ? error.message : String(error)
+	if (error instanceof QueryOverloaded)
+		return { error: message, code: "QUERY_OVERLOADED" }
+	if (error instanceof QueryDeadlineExceeded)
+		return { error: message, code: "QUERY_DEADLINE" }
+	if (error instanceof QueryUnavailable)
+		return { error: message, code: "QUERY_UNAVAILABLE" }
+	return null
+}
+const withQueryFailures = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, QueryFailurePayload, R> =>
+	effect.pipe(
+		Effect.catch((error) => {
+			const failure = queryErrorResponse(error)
+			return failure ? Effect.fail(failure) : Effect.die(error)
+		}),
+	)
 const INSERTED_SPANS_HEADER = "x-motel-inserted-spans"
 const INSERTED_LOGS_HEADER = "x-motel-inserted-logs"
 
@@ -142,73 +167,6 @@ const loadLogsPage = (
 		(logs) => paginateLogs(logs, query),
 	)
 
-const renderTracePage = (trace: TraceItem, logs: readonly LogItem[]) => {
-	const logCountsBySpan = new Map<string, number>()
-	for (const log of logs) {
-		if (!log.spanId) continue
-		logCountsBySpan.set(log.spanId, (logCountsBySpan.get(log.spanId) ?? 0) + 1)
-	}
-
-	const spansHtml = trace.spans
-		.map((span) => {
-			const indent = Math.min(span.depth * 20, 120)
-			const count = logCountsBySpan.get(span.spanId) ?? 0
-			return `<tr>
-<td style="padding-left:${indent}px">${escapeMarkup(span.operationName)}</td>
-<td>${escapeMarkup(span.serviceName)}</td>
-<td>${lifecycleLabel(span)}</td>
-<td>${escapeMarkup(span.status)}</td>
-<td>${span.durationMs.toFixed(2)}ms</td>
-<td>${count}</td>
-</tr>`
-		})
-		.join("\n")
-
-	const logsHtml = logs
-		.slice(0, 80)
-		.map(
-			(log) => `<tr>
-<td>${escapeMarkup(log.timestamp.toISOString())}</td>
-<td>${escapeMarkup(log.severityText)}</td>
-<td>${escapeMarkup(log.scopeName ?? log.serviceName)}</td>
-<td><pre>${escapeMarkup(log.body)}</pre></td>
-</tr>`,
-		)
-		.join("\n")
-
-	return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${escapeMarkup(trace.rootOperationName)}</title>
-<style>
-body { background:#0b0b0b; color:#ede7da; font-family: ui-monospace, SFMono-Regular, monospace; margin:24px; }
-h1,h2 { color:#f4a51c; }
-.muted { color:#9f9788; }
-table { width:100%; border-collapse: collapse; margin-top:16px; }
-th, td { border-bottom:1px solid #2a2520; padding:8px; text-align:left; vertical-align:top; }
-pre { white-space:pre-wrap; margin:0; color:#ede7da; }
-</style>
-</head>
-<body>
-<h1>${escapeMarkup(trace.rootOperationName)}</h1>
-<p class="muted">${escapeMarkup(trace.serviceName)} · ${lifecycleLabel(trace)} · ${trace.durationMs.toFixed(2)}ms · ${trace.spanCount} spans · ${logs.length} logs</p>
-<p class="muted">${escapeMarkup(trace.traceId)}</p>
-<h2>Spans</h2>
-<table>
-<thead><tr><th>Operation</th><th>Service</th><th>State</th><th>Status</th><th>Duration</th><th>Logs</th></tr></thead>
-<tbody>${spansHtml}</tbody>
-</table>
-<h2>Logs</h2>
-<table>
-<thead><tr><th>Time</th><th>Level</th><th>Scope</th><th>Body</th></tr></thead>
-<tbody>${logsHtml}</tbody>
-</table>
-</body>
-</html>`
-}
-
 // Fail-fast guard on the ingest worker round-trip. The worker queue is
 // FIFO: when the worker falls behind (SQLite degradation, runaway DB
 // growth), every OTLP POST otherwise waits in line while the exporter
@@ -245,7 +203,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 			handlers
 				.handle("root", () =>
 					Effect.succeed(
-						"motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\nGET /trace/<trace-id>\n",
+						"motel local telemetry server\n\nPOST /v1/traces\nPOST /v1/logs\nGET /api/services\nGET /api/traces\nGET /api/traces/search\nGET /api/traces/stats\nGET /api/traces/<trace-id>\nGET /api/traces/<trace-id>/spans\nGET /api/traces/<trace-id>/logs\nGET /api/spans/search\nGET /api/spans/<span-id>\nGET /api/spans/<span-id>/logs\nGET /api/logs\nGET /api/logs/search\nGET /api/logs/stats\nGET /api/ai/calls\nGET /api/ai/calls/<span-id>\nGET /api/ai/stats\nGET /api/facets?type=logs&field=severity\nGET /api/docs\nGET /api/docs/<name>\nGET /openapi.json\nGET /docs\n",
 					),
 				)
 				.handle("health", () =>
@@ -403,7 +361,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 				)
 				.handle("services", () =>
 					Effect.map(store.listServices, (data) => ({ data })).pipe(
-						Effect.orDie,
+						withQueryFailures,
 					),
 				)
 				.handle("traces", ({ query }) =>
@@ -415,7 +373,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								lookbackMinutes,
 								...traceCursorArgs(query.cursor ?? null),
 							})
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						return paginateSummaries(data, {
 							limit: query.limit,
 							lookbackMinutes,
@@ -438,7 +396,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								lookbackMinutes,
 								...traceCursorArgs(query.cursor ?? null),
 							})
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						return paginateSummaries(data, {
 							limit: query.limit,
 							lookbackMinutes,
@@ -460,7 +418,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								limit: query.limit,
 								lookbackMinutes: Duration.toMinutes(query.lookback),
 							})
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						return { data }
 					}),
 				)
@@ -479,7 +437,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								limit: query.limit + 1,
 								lookbackMinutes,
 							})
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						const truncated = data.length > query.limit
 						const page = truncated ? data.slice(0, query.limit) : data
 						return {
@@ -506,13 +464,13 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								...filters,
 							},
 							{ traceId: params.traceId },
-						).pipe(Effect.orDie)
+						).pipe(withQueryFailures)
 					}),
 				)
 				.handle("traceSpans", ({ params }) =>
 					Effect.map(store.listTraceSpans(params.traceId), (data) => ({
 						data,
-					})).pipe(Effect.orDie),
+					})).pipe(withQueryFailures),
 				)
 				.handle("spanLogs", ({ params, query }) =>
 					Effect.gen(function* () {
@@ -526,12 +484,14 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								...filters,
 							},
 							{ spanId: params.spanId },
-						).pipe(Effect.orDie)
+						).pipe(withQueryFailures)
 					}),
 				)
 				.handle("span", ({ params }) =>
 					Effect.gen(function* () {
-						const data = yield* store.getSpan(params.spanId).pipe(Effect.orDie)
+						const data = yield* store
+							.getSpan(params.spanId)
+							.pipe(withQueryFailures)
 						if (!data) {
 							return yield* new NotFoundError({ error: "Span not found" })
 						}
@@ -542,7 +502,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const data = yield* store
 							.getTrace(params.traceId)
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						if (!data) {
 							return yield* new NotFoundError({ error: "Trace not found" })
 						}
@@ -567,7 +527,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								spanId: query.spanId ?? null,
 								body: query.body ?? null,
 							},
-						).pipe(Effect.orDie)
+						).pipe(withQueryFailures)
 					}),
 				)
 				.handle("searchLogs", ({ query }) =>
@@ -588,7 +548,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								spanId: query.spanId ?? null,
 								body: query.body ?? null,
 							},
-						).pipe(Effect.orDie)
+						).pipe(withQueryFailures)
 					}),
 				)
 				.handle("logStats", ({ query }) =>
@@ -606,7 +566,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								limit: query.limit,
 								lookbackMinutes: Duration.toMinutes(query.lookback),
 							})
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						return { data }
 					}),
 				)
@@ -667,7 +627,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								lookbackMinutes: Duration.toMinutes(query.lookback),
 								limit: query.limit,
 							})
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						return { data }
 					}),
 				)
@@ -689,7 +649,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								lookbackMinutes,
 								limit: query.limit,
 							})
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						return {
 							data,
 							meta: listMeta({
@@ -706,7 +666,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const data = yield* store
 							.getAiCall(params.spanId)
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						if (!data) {
 							return yield* new NotFoundError({ error: "AI call not found" })
 						}
@@ -731,22 +691,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								lookbackMinutes: Duration.toMinutes(query.lookback),
 								limit: query.limit,
 							})
-							.pipe(Effect.orDie)
+							.pipe(withQueryFailures)
 						return { data }
-					}),
-				)
-				.handle("tracePage", ({ params }) =>
-					Effect.gen(function* () {
-						const trace = yield* store
-							.getTrace(params.traceId)
-							.pipe(Effect.orDie)
-						if (!trace) {
-							return yield* new NotFoundError({ error: "Trace not found" })
-						}
-						const logs = yield* store
-							.listTraceLogs(params.traceId)
-							.pipe(Effect.orDie)
-						return renderTracePage(trace, logs)
 					}),
 				)
 		)
@@ -831,7 +777,9 @@ const RegistryLayer = Layer.effectDiscard(
  * primary protection, but this covers a raw `bun src/server.ts` restart).
  */
 export const ServerLive = HttpRouter.serve(
-	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer),
+	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer).pipe(
+		Layer.provide(HttpRouter.cors({})),
+	),
 	{
 		// Decompress gzip and deflate request bodies before the OTLP readers
 		// run. Other codings get a 415, and the decompressed output uses the
@@ -856,14 +804,15 @@ export const ServerLive = HttpRouter.serve(
 		]),
 	),
 	// The telemetry worker owns ingest, migrations, and bounded maintenance.
-	// The HTTP thread only opens an existing database read-only (or bootstraps
-	// a brand-new empty one), keeping health independent of writer work.
+	// Readonly subprocesses keep native SQLite calls off the HTTP event loop and
+	// can be terminated on deadline without retiring the ingestion worker.
 	Layer.provideMerge(AsyncIngestLive),
 	Layer.provideMerge(TelemetryQueryLive),
 	Layer.provideMerge(
 		BunHttpServer.layer({
 			port: config.otel.port,
 			hostname: config.otel.host,
+			idleTimeout: Math.ceil(config.otel.queryDeadlineMs / 1000) + 5,
 			reusePort: true,
 			routes: {
 				"/api/health": () => Response.json(healthPayload()),

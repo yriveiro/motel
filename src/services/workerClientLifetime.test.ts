@@ -4,7 +4,6 @@ import { Deferred, Effect, Exit, Layer, ManagedRuntime, Queue } from "effect"
 import * as RealRpcClient from "effect/rpc/RpcClient"
 import { WorkerError, WorkerUnknownError } from "effect/workers/WorkerError"
 import { IngestError } from "./ingestRpc.js"
-import { QueryError } from "./queryRpc.js"
 
 type Gate = {
 	readonly label: string
@@ -47,7 +46,6 @@ const fakeClient = (generation: number) => ({
 		prewarmed === null
 			? Effect.void
 			: Effect.asVoid(Deferred.succeed(prewarmed, undefined)),
-	listServices: () => respond([] as ReadonlyArray<never>),
 })
 
 mock.module("effect/rpc/RpcClient", () => ({
@@ -68,8 +66,6 @@ afterAll(() => {
 })
 
 const { AsyncIngest, AsyncIngestLive } = await import("./AsyncIngest.js")
-const { TelemetryQueryLive } = await import("./TelemetryQuery.js")
-const { TelemetryStoreReadonly } = await import("./TelemetryStore.js")
 
 const ingestTraces = Effect.flatMap(AsyncIngest, (ingest) =>
 	ingest.ingestTraces({ payload: {} }),
@@ -78,11 +74,6 @@ const ingestLabeled = (label: string) =>
 	Effect.flatMap(AsyncIngest, (ingest) =>
 		ingest.ingestTraces({ payload: { label } }),
 	)
-const listServices = Effect.flatMap(
-	TelemetryStoreReadonly,
-	(store) => store.listServices,
-)
-
 describe("worker client lifetime", () => {
 	it("keeps the ingest client after a typed ingest error", async () => {
 		clientBuilds = 0
@@ -173,35 +164,6 @@ describe("worker client lifetime", () => {
 		} finally {
 			gated = false
 			prewarmed = null
-			failure = null
-			await runtime.dispose()
-		}
-	})
-
-	it("keeps the query client after a typed query error", async () => {
-		clientBuilds = 0
-		failure = new QueryError({ message: "bad query" })
-		const runtime = ManagedRuntime.make(TelemetryQueryLive)
-		try {
-			await runtime.runPromise(Effect.flip(listServices))
-			await runtime.runPromise(Effect.flip(listServices))
-			expect(clientBuilds).toBe(1)
-		} finally {
-			failure = null
-			await runtime.dispose()
-		}
-	})
-
-	it("recycles the query client after a worker failure", async () => {
-		clientBuilds = 0
-		const runtime = ManagedRuntime.make(TelemetryQueryLive)
-		try {
-			failure = workerError()
-			await runtime.runPromise(Effect.flip(listServices))
-			failure = null
-			expect(await runtime.runPromise(listServices)).toEqual([])
-			expect(clientBuilds).toBe(2)
-		} finally {
 			failure = null
 			await runtime.dispose()
 		}

@@ -274,6 +274,7 @@ const parseSummaryRow = (row: TraceSummaryRow): TraceSummaryItem => ({
 // simply don't appear in the picker, which is the desired behaviour: you'd
 // never want to filter traces by exact-match on a 1MB prompt blob anyway.
 const FACET_VALUE_MAX_LEN = 512
+const ATTRIBUTE_KEY_SAMPLE_TRACES = 500
 
 const TRACE_SUMMARY_SELECT_SQL = `
 	SELECT
@@ -554,6 +555,32 @@ const toFtsMatchQuery = (value: string) => {
 	if (tokens.length === 0) return null
 	return tokens.map((token) => `${token}*`).join(" AND ")
 }
+
+export const listServicesSql = () => `
+	WITH RECURSIVE
+		span_services(name) AS (
+			SELECT (SELECT MIN(service_name) FROM spans)
+			UNION ALL
+			SELECT (SELECT MIN(service_name) FROM spans WHERE service_name > span_services.name) FROM span_services WHERE name IS NOT NULL
+		),
+		log_services(name) AS (
+			SELECT (SELECT MIN(service_name) FROM logs)
+			UNION ALL
+			SELECT (SELECT MIN(service_name) FROM logs WHERE service_name > log_services.name) FROM log_services WHERE name IS NOT NULL
+		)
+	SELECT name AS service_name FROM span_services
+	WHERE name IS NOT NULL AND EXISTS (
+		SELECT 1 FROM spans s INDEXED BY idx_spans_service_time
+		WHERE s.service_name = span_services.name AND s.start_time_ms >= ?
+	)
+	UNION
+	SELECT name AS service_name FROM log_services
+	WHERE name IS NOT NULL AND EXISTS (
+		SELECT 1 FROM logs l INDEXED BY idx_logs_service_time
+		WHERE l.service_name = log_services.name AND l.timestamp_ms >= ?
+	)
+	ORDER BY service_name ASC
+`
 
 const buildExactAttributeMatchSubquery = (
 	tableName: "span_attributes" | "log_attributes",
@@ -1108,6 +1135,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				"CREATE INDEX IF NOT EXISTS idx_spans_trace_time ON spans(trace_id, start_time_ms ASC)",
 				"CREATE INDEX IF NOT EXISTS idx_spans_span_id ON spans(span_id)",
 				"CREATE INDEX IF NOT EXISTS idx_spans_status_time ON spans(status, start_time_ms DESC)",
+				"CREATE INDEX IF NOT EXISTS idx_spans_roots ON spans(trace_id, start_time_ms) WHERE parent_span_id IS NULL",
 				`CREATE TABLE IF NOT EXISTS logs (
 					id INTEGER PRIMARY KEY AUTOINCREMENT,
 					trace_id TEXT,
@@ -2248,12 +2276,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				// Discover recent activity from span rows, not trace starts: a
 				// long-running trace can emit a current child after its root ages
 				// outside the lookback window.
-				const rows = yield* sqlClient<{ service_name: string }>`
-					SELECT service_name FROM spans WHERE start_time_ms >= ${cutoff}
-					UNION
-					SELECT service_name FROM logs WHERE timestamp_ms >= ${cutoff}
-					ORDER BY service_name ASC
-				`
+				const rows = yield* queryRows<{ service_name: string }>(
+					listServicesSql(),
+					[cutoff, cutoff],
+				)
 				const services = rows.map((row) => row.service_name)
 				yield* Effect.annotateCurrentSpan(
 					"trace.service_count",
@@ -2633,9 +2659,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						parent_span_id: string | null
 						operation_name: string
 						start_time_ms: number
+						parent_operation_name: string | null
 					}>(
 						`
-					SELECT s.trace_id, s.span_id, s.parent_span_id, s.operation_name, s.start_time_ms
+					SELECT s.trace_id, s.span_id, s.parent_span_id, s.operation_name, s.start_time_ms,
+						(SELECT p.operation_name FROM spans p WHERE p.trace_id = s.trace_id AND p.span_id = s.parent_span_id) AS parent_operation_name
 					${fromSql}
 					WHERE ${clauses.join(" AND ")}
 					ORDER BY s.start_time_ms DESC
@@ -2644,105 +2672,98 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						[...joinParams, ...params, candidateLimit],
 					)
 
-					const traceIds = [
-						...new Set(candidateRows.map((row) => row.trace_id)),
-					]
-					if (traceIds.length === 0) return [] as readonly SpanItem[]
+					const parentOperationNeedle =
+						input.parentOperation?.toLowerCase() ?? null
+					const filteredLite = candidateRows
+						.filter(
+							(row) =>
+								!parentOperationNeedle ||
+								row.parent_operation_name
+									?.toLowerCase()
+									.includes(parentOperationNeedle),
+						)
+						.slice(0, limit)
+					if (filteredLite.length === 0) return [] as readonly SpanItem[]
 
 					const keyOf = (traceId: string, spanId: string) =>
 						`${traceId}:${spanId}`
-					const spanContextById = new Map<
-						string,
-						{
-							readonly parentSpanId: string | null
-							readonly operationName: string
-						}
-					>()
-
-					// Bulk-prefetch parent metadata for every span in every trace
-					// touched by the candidate set. One indexed scan per trace_id
-					// is much cheaper than a per-span lookup loop while computing
-					// depth, and we get the trace-root lookup in the same pass.
-					const allSpanRows = yield* queryRows<{
+					const ancestors = yield* queryRows<{
 						trace_id: string
 						span_id: string
 						parent_span_id: string | null
 						operation_name: string
-						start_time_ms: number
 					}>(
 						`
-					SELECT trace_id, span_id, parent_span_id, operation_name, start_time_ms
-					FROM spans
-					WHERE trace_id IN ${jsonValues}
+					WITH RECURSIVE ancestors(trace_id, span_id, parent_span_id, operation_name) AS (
+						SELECT trace_id, span_id, parent_span_id, operation_name FROM spans
+						WHERE (trace_id, span_id) IN ${jsonPairs}
+						UNION
+						SELECT s.trace_id, s.span_id, s.parent_span_id, s.operation_name
+						FROM spans s JOIN ancestors a ON s.trace_id = a.trace_id AND s.span_id = a.parent_span_id
+					) SELECT * FROM ancestors
 				`,
-						[JSON.stringify(traceIds)],
+						[
+							JSON.stringify(
+								filteredLite.map((row) => [row.trace_id, row.span_id]),
+							),
+						],
 					)
-
-					const rootOperationByTraceId = new Map<
-						string,
-						{ operationName: string; startTimeMs: number }
-					>()
-					for (const row of allSpanRows) {
-						spanContextById.set(keyOf(row.trace_id, row.span_id), {
-							parentSpanId: row.parent_span_id,
-							operationName: row.operation_name,
-						})
-						if (row.parent_span_id === null) {
-							const existing = rootOperationByTraceId.get(row.trace_id)
-							if (!existing || row.start_time_ms < existing.startTimeMs) {
-								rootOperationByTraceId.set(row.trace_id, {
-									operationName: row.operation_name,
-									startTimeMs: row.start_time_ms,
-								})
-							}
-						}
-					}
-
+					const spanContextById = new Map(
+						ancestors.map((row) => [
+							keyOf(row.trace_id, row.span_id),
+							{
+								parentSpanId: row.parent_span_id,
+								operationName: row.operation_name,
+							},
+						]),
+					)
 					const getSpanContext = (traceId: string, spanId: string) =>
 						spanContextById.get(keyOf(traceId, spanId)) ?? null
+					const rootOperationByTraceId = new Map<
+						string,
+						{ operationName: string }
+					>()
+					for (const traceId of new Set(
+						filteredLite.map((row) => row.trace_id),
+					)) {
+						const roots = yield* queryRows<{ operation_name: string }>(
+							`SELECT operation_name FROM spans WHERE trace_id = ? AND parent_span_id IS NULL ORDER BY start_time_ms LIMIT 1`,
+							[traceId],
+						)
+						const root = roots[0]
+						if (root) {
+							rootOperationByTraceId.set(traceId, {
+								operationName: root.operation_name,
+							})
+						}
+					}
 
 					const depthById = new Map<string, number>()
-					const getDepth = (
-						traceId: string,
-						spanId: string,
-						visiting = new Set<string>(),
-					): number => {
-						const key = keyOf(traceId, spanId)
-						const cached = depthById.get(key)
-						if (cached !== undefined) return cached
-						if (visiting.has(key)) return 0
-						visiting.add(key)
-						const context = getSpanContext(traceId, spanId)
-						const depth = context?.parentSpanId
-							? getDepth(traceId, context.parentSpanId, visiting) + 1
-							: 0
-						depthById.set(key, depth)
-						return depth
-					}
-
-					// Apply parentOperation post-filter on the lite candidate set
-					// (cheap — string compare against cached parent op) and then
-					// slice down to the final result size before parsing any JSON.
-					const parentOperationNeedle =
-						input.parentOperation?.toLowerCase() ?? null
-					const filteredLite: Array<(typeof candidateRows)[number]> = []
-					for (const row of candidateRows) {
-						if (parentOperationNeedle) {
-							const parent = row.parent_span_id
-								? getSpanContext(row.trace_id, row.parent_span_id)
-								: null
-							if (
-								!parent?.operationName
-									.toLowerCase()
-									.includes(parentOperationNeedle)
-							)
-								continue
+					const getDepth = (traceId: string, spanId: string): number => {
+						const path: string[] = []
+						const visiting = new Set<string>()
+						let current: string | null = spanId
+						let depth = 0
+						while (current) {
+							const key = keyOf(traceId, current)
+							const cached = depthById.get(key)
+							if (cached !== undefined) {
+								depth = cached
+								break
+							}
+							if (visiting.has(key)) break
+							const context = getSpanContext(traceId, current)
+							if (!context?.parentSpanId) {
+								depthById.set(key, 0)
+								break
+							}
+							visiting.add(key)
+							path.push(key)
+							current = context.parentSpanId
 						}
-						filteredLite.push(row)
-						if (filteredLite.length >= limit) break
+						for (const key of path.reverse()) depthById.set(key, ++depth)
+						return depthById.get(keyOf(traceId, spanId)) ?? 0
 					}
-
-					if (filteredLite.length === 0) return [] as readonly SpanItem[]
 
 					// Hydrate only the kept rows: one batched fetch of the full
 					// SpanRow (with resource_json / attributes_json / events_json)
@@ -3194,7 +3215,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						}>(
 							`
 							SELECT service_name AS value, COUNT(*) AS count
-							FROM logs
+							FROM logs INDEXED BY idx_logs_service_time
 							WHERE timestamp_ms >= ?
 							GROUP BY service_name
 							ORDER BY count DESC, value ASC
@@ -3324,10 +3345,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						const params: Array<string | number> = []
 						let traceFilter: string
 						if (input.serviceName) {
-							traceFilter = `(SELECT trace_id FROM trace_summaries WHERE started_at_ms >= ? AND service_name = ?)`
+							traceFilter = `(SELECT trace_id FROM trace_summaries WHERE started_at_ms >= ? AND service_name = ? ORDER BY started_at_ms DESC, trace_id DESC LIMIT ${ATTRIBUTE_KEY_SAMPLE_TRACES})`
 							params.push(cutoff, input.serviceName)
 						} else {
-							traceFilter = `(SELECT trace_id FROM trace_summaries WHERE started_at_ms >= ?)`
+							traceFilter = `(SELECT trace_id FROM trace_summaries WHERE started_at_ms >= ? ORDER BY started_at_ms DESC, trace_id DESC LIMIT ${ATTRIBUTE_KEY_SAMPLE_TRACES})`
 							params.push(cutoff)
 						}
 						params.push(FACET_VALUE_MAX_LEN, limit)
