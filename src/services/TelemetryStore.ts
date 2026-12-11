@@ -51,6 +51,7 @@ import {
 	stringifyValue,
 } from "../otlp.js"
 import { START_TIMEOUT_MS } from "../timeouts.js"
+import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.js"
 import { planSizeBatch, type TraceAge } from "./retentionBatch.js"
 
 interface SpanRow {
@@ -1227,6 +1228,32 @@ const initializeSearchIndexes = (
 		})
 	})
 
+const makeObserveMaintenance =
+	(publish: (event: WriterEvent) => void) =>
+	<A, E, R>(operation: string, effect: Effect.Effect<A, E, R>) =>
+		Effect.suspend(() => {
+			const startedAt = Date.now()
+			publish({
+				_tag: "maintenance",
+				value: { operation, startedAt, durationMs: null, outcome: "running" },
+			})
+			return effect.pipe(
+				Effect.onExit((exit) =>
+					Effect.sync(() =>
+						publish({
+							_tag: "maintenance",
+							value: {
+								operation,
+								startedAt,
+								durationMs: Date.now() - startedAt,
+								outcome: exit._tag === "Success" ? "completed" : "failed",
+							},
+						}),
+					),
+				),
+			)
+		})
+
 const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 	Effect.gen(function* () {
 		const fileSystem = yield* FileSystem.FileSystem
@@ -1612,6 +1639,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				}
 			})
 
+		const observeMaintenance = makeObserveMaintenance(yield* WriterDiagnostics)
+
 		const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(
 			function* () {
 				const pageCount =
@@ -1886,9 +1915,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// fixed interval. Idle passes keep the configured cadence.
 			const maintenanceLoop = Effect.gen(function* () {
 				while (true) {
-					const didWork = yield* Effect.andThen(
-						reconcileTraceSummaries,
-						cleanupExpired(),
+					const didWork = yield* observeMaintenance(
+						"retention",
+						Effect.andThen(reconcileTraceSummaries, cleanupExpired()),
 					).pipe(
 						Effect.catchCause((cause) =>
 							Effect.andThen(
@@ -1917,7 +1946,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// changing the cost of the heavier delete sweep.
 			yield* Effect.forkScoped(
 				Effect.repeat(
-					reclaimSpace().pipe(
+					observeMaintenance("reclaim", reclaimSpace()).pipe(
 						Effect.catchCause((cause) =>
 							Effect.logWarning(
 								`motel: reclaim pass failed: ${Cause.pretty(cause)}`,
@@ -1935,7 +1964,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// frequent enough that the attribute picker stays snappy.
 			const refreshPlannerStats = execute(`PRAGMA optimize`).pipe(Effect.ignore)
 			yield* Effect.forkScoped(
-				Effect.repeat(refreshPlannerStats, Schedule.fixed("15 minutes")),
+				Effect.repeat(
+					observeMaintenance("planner", refreshPlannerStats),
+					Schedule.fixed("15 minutes"),
+				),
 			)
 		}
 

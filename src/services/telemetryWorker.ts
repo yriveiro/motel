@@ -19,6 +19,7 @@ import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
 import { Cause, Effect, Layer } from "effect"
 import * as RpcServer from "effect/rpc/RpcServer"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
+import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.js"
 import { IngestError, IngestRpcs } from "./ingestRpc.ts"
 import { logInvalidRequest } from "./rpcDiagnostics.ts"
 import { TelemetryStore, TelemetryStoreWorkerLive } from "./TelemetryStore.ts"
@@ -63,9 +64,14 @@ const toIngestError = (cause: unknown) =>
 			: {}),
 	})
 
+const channelName = process.env.MOTEL_INGEST_DIAGNOSTICS_CHANNEL
+const channel = channelName ? new BroadcastChannel(channelName) : undefined
+const publish = (event: WriterEvent) => channel?.postMessage(event)
+
 const IngestHandlers = IngestRpcs.toLayer(
 	Effect.gen(function* () {
 		const store = yield* TelemetryStore
+		publish({ _tag: "ready" })
 		return {
 			ingestTraces: ({ payload }) =>
 				Effect.gen(function* () {
@@ -79,6 +85,15 @@ const IngestHandlers = IngestRpcs.toLayer(
 								Effect.annotateLogs({
 									cause: Cause.pretty(cause),
 									...summarizeTracePayload(tracePayload),
+								}),
+							),
+						),
+						Effect.tap((result) =>
+							Effect.sync(() =>
+								publish({
+									_tag: "commit",
+									records: result.insertedSpans,
+									at: Date.now(),
 								}),
 							),
 						),
@@ -97,6 +112,15 @@ const IngestHandlers = IngestRpcs.toLayer(
 								Effect.annotateLogs({
 									cause: Cause.pretty(cause),
 									...summarizeLogPayload(logPayload),
+								}),
+							),
+						),
+						Effect.tap((result) =>
+							Effect.sync(() =>
+								publish({
+									_tag: "commit",
+									records: result.insertedLogs,
+									at: Date.now(),
 								}),
 							),
 						),
@@ -120,4 +144,8 @@ const WorkerLive = RpcServer.layer(IngestRpcs, {
 // BunRuntime.runMain installs signal handlers so the scope closes
 // cleanly on termination; the BunHttpServer layer pattern from the
 // main server carries over here.
-Layer.launch(WorkerLive).pipe(BunRuntime.runMain)
+Layer.launch(WorkerLive).pipe(
+	Effect.provideService(WriterDiagnostics, publish),
+	Effect.ensuring(Effect.sync(() => channel?.close())),
+	BunRuntime.runMain,
+)

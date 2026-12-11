@@ -209,6 +209,15 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 				.handle("health", () =>
 					HttpMiddleware.withLoggerDisabled(Effect.succeed(healthPayload())),
 				)
+				.handle("readiness", () =>
+					HttpMiddleware.withLoggerDisabled(
+						Effect.flatMap(ingest.readiness, (snapshot) =>
+							snapshot.state === "ready"
+								? Effect.succeed(snapshot)
+								: Effect.fail(snapshot),
+						),
+					),
+				)
 				// OTLP ingest is routed to the worker thread via AsyncIngest
 				// so the main event loop stays free during heavy SQLite writes.
 				// Read queries use a separate query worker so synchronous SQLite
@@ -237,7 +246,10 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							}
 							const ingested = yield* Effect.match(
 								withIngestShedTimeout(
-									ingest.ingestTraces({ payload: decoded.payload }),
+									ingest.ingestTraces({
+										payload: decoded.payload,
+										bytes: decoded.bytes,
+									}),
 									"ingestTraces",
 								),
 								{
@@ -310,7 +322,10 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							}
 							const ingested = yield* Effect.match(
 								withIngestShedTimeout(
-									ingest.ingestLogs({ payload: decoded.payload }),
+									ingest.ingestLogs({
+										payload: decoded.payload,
+										bytes: decoded.bytes,
+									}),
 									"ingestLogs",
 								),
 								{
@@ -801,6 +816,7 @@ export const ServerLive = HttpRouter.serve(
 	Layer.provide(
 		HttpMiddleware.layerTracerDisabledForUrls([
 			"/api/health",
+			"/api/readiness",
 			"/v1/traces",
 			"/v1/logs",
 		]),

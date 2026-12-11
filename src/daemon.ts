@@ -13,7 +13,10 @@ import {
 	type RegistryEntry,
 	removeRegistryEntry,
 } from "./registry.js"
-import type { IngestReadiness } from "./services/ingestReadiness.js"
+import {
+	IngestReadiness,
+	type IngestState,
+} from "./services/ingestReadiness.js"
 import { START_TIMEOUT_MS } from "./timeouts.js"
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")
@@ -47,8 +50,6 @@ type DaemonConfig = {
 	readonly baseUrl: string
 }
 
-type LockHandle = Awaited<ReturnType<typeof fsp.open>>
-
 class StillPresent extends Error {
 	readonly _tag = "StillPresent"
 }
@@ -76,7 +77,8 @@ export type DaemonStatus = {
 	readonly logPath: string
 	readonly lockPath: string
 	readonly registryPid: number | null
-	readonly ingest: IngestReadiness | null
+	readonly ingest: IngestState | null
+	readonly readiness?: IngestReadiness
 }
 
 export type DaemonManager = {
@@ -266,6 +268,7 @@ export const createDaemonManager = (
 	options: DaemonOptions = {},
 ): DaemonManager => {
 	const config = resolveConfig(options)
+	const lockRecoveryPath = `${config.lockPath}.recovery`
 	const startTimeoutMs = options.startTimeoutMs ?? START_TIMEOUT_MS
 	const lockTimeoutMs = options.lockTimeoutMs ?? LOCK_TIMEOUT_MS
 	const statusTimeoutMs = options.statusTimeoutMs ?? HEALTH_FAST_TIMEOUT_MS
@@ -278,17 +281,29 @@ export const createDaemonManager = (
 			config.databasePath,
 		)
 
+	const fetchJson = async (
+		pathname: string,
+		timeoutMs: number,
+		accept: (status: number) => boolean,
+	): Promise<unknown> => {
+		const response = await fetch(`${config.baseUrl}${pathname}`, {
+			signal: AbortSignal.timeout(timeoutMs),
+		})
+		if (!accept(response.status)) return undefined
+		return await response.json()
+	}
+
 	const fetchHealth = async (
 		timeoutMs: number = HEALTH_FAST_TIMEOUT_MS,
 	): Promise<HealthPayload | null> => {
 		try {
-			const response = await fetch(`${config.baseUrl}/api/health`, {
-				signal: AbortSignal.timeout(timeoutMs),
-			})
-			if (!response.ok) return null
-			const health = Schema.decodeUnknownSync(HealthPayload)(
-				await response.json(),
+			const body = await fetchJson(
+				"/api/health",
+				timeoutMs,
+				(status) => status >= 200 && status < 300,
 			)
+			if (body === undefined) return null
+			const health = Schema.decodeUnknownSync(HealthPayload)(body)
 			return health.ok ? health : null
 		} catch {
 			return null
@@ -299,6 +314,24 @@ export const createDaemonManager = (
 		timeoutMs: number = HEALTH_FAST_TIMEOUT_MS,
 	): Effect.Effect<HealthPayload | null> =>
 		Effect.promise(() => fetchHealth(timeoutMs))
+
+	const fetchReadiness = async (
+		timeoutMs: number,
+		enabled: boolean,
+	): Promise<IngestReadiness | undefined> => {
+		if (!enabled) return undefined
+		try {
+			const body = await fetchJson(
+				"/api/readiness",
+				timeoutMs,
+				(status) => status === 200 || status === 503,
+			)
+			if (body === undefined) return undefined
+			return Schema.decodeUnknownSync(IngestReadiness)(body)
+		} catch {
+			return undefined
+		}
+	}
 
 	const waitForIngestReady = (
 		timeoutMs: number = INGEST_READY_TIMEOUT_MS,
@@ -339,88 +372,107 @@ export const createDaemonManager = (
 		}
 	}
 
-	const removeStaleLock = async () => {
-		const current = await readLock()
-		if (!current) {
+	const tryRecoverStaleLock = async (): Promise<boolean> => {
+		try {
+			await fsp.mkdir(lockRecoveryPath)
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "EEXIST") return false
+			throw error
+		}
+		try {
+			const current = await readLock()
+			if (!current) {
+				await fsp.rm(config.lockPath, { force: true })
+				return true
+			}
+			if (
+				current.processIdentity
+					? processIdentity(current.pid) === current.processIdentity
+					: isAlive(current.pid)
+			)
+				return false
 			await fsp.rm(config.lockPath, { force: true })
 			return true
+		} finally {
+			await fsp
+				.rm(lockRecoveryPath, { recursive: true, force: true })
+				.catch(() => undefined)
 		}
-		if (
-			current.processIdentity
-				? processIdentity(current.pid) === current.processIdentity
-				: isAlive(current.pid)
-		)
-			return false
-		await fsp.rm(config.lockPath, { force: true })
-		return true
 	}
 
-	const releaseLock = (handle: LockHandle): Effect.Effect<void> =>
-		Effect.promise(() => handle.close().catch(() => undefined)).pipe(
-			Effect.andThen(() =>
-				Effect.promise(() =>
-					fsp.rm(config.lockPath, { force: true }).catch(() => undefined),
-				),
-			),
+	const releaseLock = (): Effect.Effect<void> =>
+		Effect.promise(() =>
+			fsp.rm(config.lockPath, { force: true }).catch(() => undefined),
 		)
 
-	const acquireStartupLock: Effect.Effect<LockHandle, DaemonError> = Effect.gen(
+	const acquireStartupLock: Effect.Effect<void, DaemonError> = Effect.gen(
 		function* () {
 			const deadline = (yield* Clock.currentTimeMillis) + lockTimeoutMs
 			yield* Effect.tryPromise({
 				try: () => fsp.mkdir(config.runtimeDir, { recursive: true }),
 				catch: toDaemonError,
 			})
-			let acquired: LockHandle | undefined
+			const contents = JSON.stringify({
+				pid: process.pid,
+				createdAt: new Date().toISOString(),
+				processIdentity: processIdentity(process.pid) ?? undefined,
+			} satisfies LockPayload)
+			const tmpPath = `${config.lockPath}.tmp-${process.pid}-${crypto.randomUUID()}`
+			let acquired = false
 			let expired = false
-			yield* Effect.whileLoop({
-				while: () => acquired === undefined && !expired,
-				body: () =>
-					Effect.gen(function* () {
-						if ((yield* Clock.currentTimeMillis) >= deadline) {
-							expired = true
-							return
-						}
-						const opened = yield* Effect.tryPromise({
-							try: () => fsp.open(config.lockPath, "wx"),
-							catch: (error) => error as NodeJS.ErrnoException,
-						}).pipe(Effect.result)
-						if (opened._tag === "Success") {
-							acquired = opened.success
-							return
-						}
-						if (opened.failure.code !== "EEXIST") {
-							return yield* Effect.fail(toDaemonError(opened.failure))
-						}
-						if (
-							yield* Effect.tryPromise({
-								try: () => removeStaleLock(),
-								catch: toDaemonError,
-							})
-						)
-							return
-						yield* Effect.sleep(POLL_INTERVAL_MS)
-					}),
-				step: () => {},
-			})
-			if (acquired === undefined) {
+			yield* Effect.gen(function* () {
+				yield* Effect.tryPromise({
+					try: () =>
+						fsp.writeFile(tmpPath, contents, {
+							encoding: "utf8",
+							flag: "wx",
+						}),
+					catch: toDaemonError,
+				})
+				yield* Effect.whileLoop({
+					while: () => !acquired && !expired,
+					body: () =>
+						Effect.gen(function* () {
+							if ((yield* Clock.currentTimeMillis) >= deadline) {
+								expired = true
+								return
+							}
+							const linked = yield* Effect.tryPromise({
+								try: () => fsp.link(tmpPath, config.lockPath),
+								catch: (error) => error as NodeJS.ErrnoException,
+							}).pipe(Effect.result)
+							if (linked._tag === "Success") {
+								acquired = true
+								return
+							}
+							if (linked.failure.code !== "EEXIST") {
+								return yield* Effect.fail(toDaemonError(linked.failure))
+							}
+							if (
+								yield* Effect.tryPromise({
+									try: () => tryRecoverStaleLock(),
+									catch: toDaemonError,
+								})
+							)
+								return
+							yield* Effect.sleep(POLL_INTERVAL_MS)
+						}),
+					step: () => {},
+				})
+			}).pipe(
+				Effect.ensuring(
+					Effect.promise(() =>
+						fsp.rm(tmpPath, { force: true }).catch(() => undefined),
+					),
+				),
+			)
+			if (!acquired) {
 				return yield* Effect.fail(
 					new DaemonError(
 						`Timed out waiting for daemon startup lock at ${config.lockPath}`,
 					),
 				)
 			}
-			const handle = acquired
-			const contents = JSON.stringify({
-				pid: process.pid,
-				createdAt: new Date().toISOString(),
-				processIdentity: processIdentity(process.pid) ?? undefined,
-			} satisfies LockPayload)
-			yield* Effect.tryPromise({
-				try: () => handle.writeFile(contents, "utf8"),
-				catch: toDaemonError,
-			}).pipe(Effect.onError(() => releaseLock(handle)))
-			return handle
 		},
 	)
 
@@ -579,6 +631,9 @@ export const createDaemonManager = (
 				registry?.pid === health.pid &&
 				registry.instanceId === health.instanceId &&
 				isManagedDaemonProcess(registry)
+			const readiness = yield* Effect.promise(() =>
+				fetchReadiness(timeoutMs, mismatch === null),
+			)
 			return {
 				running: mismatch === null,
 				managed,
@@ -599,6 +654,7 @@ export const createDaemonManager = (
 				lockPath: config.lockPath,
 				registryPid: registry?.pid ?? null,
 				ingest: health.ingest ?? "ready",
+				readiness,
 			}
 		})
 
@@ -654,9 +710,9 @@ export const createDaemonManager = (
 			const existing = yield* getStatus(HEALTH_PATIENT_TIMEOUT_MS)
 			const existingEntry = yield* Effect.sync(readRegistryEntry)
 			if (existing.managed && existing.running) {
-				if (existing.pid === process.pid || (yield* waitForIngestReady()))
-					return existing
-				if (existingEntry) yield* stopPid(existingEntry)
+				if (existing.pid !== process.pid)
+					yield* waitForIngestReady().pipe(Effect.ignore)
+				return existing
 			}
 			if (
 				!existing.running &&
@@ -675,10 +731,9 @@ export const createDaemonManager = (
 					})
 					const rechecked = yield* getStatus(HEALTH_PATIENT_TIMEOUT_MS)
 					if (rechecked.managed && rechecked.running) {
-						if (rechecked.pid === process.pid || (yield* waitForIngestReady()))
-							return rechecked
-						const recheckedEntry = yield* Effect.sync(readRegistryEntry)
-						if (recheckedEntry) yield* stopPid(recheckedEntry)
+						if (rechecked.pid !== process.pid)
+							yield* waitForIngestReady().pipe(Effect.ignore)
+						return rechecked
 					}
 					if (rechecked.service !== null && rechecked.reason) {
 						return yield* Effect.fail(new DaemonError(rechecked.reason))
