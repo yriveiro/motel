@@ -39,22 +39,6 @@ export function PageHeader({
 	)
 }
 
-/** Collapsible section with a label — used in detail panels. */
-export function Section({
-	title,
-	children,
-}: {
-	title: string
-	children: ReactNode
-}) {
-	return (
-		<div className="px-4 py-3 border-b border-white/5">
-			<p className="text-sm text-zinc-500 font-medium mb-2">{title}</p>
-			{children}
-		</div>
-	)
-}
-
 // ---------------------------------------------------------------------------
 // State placeholders
 // ---------------------------------------------------------------------------

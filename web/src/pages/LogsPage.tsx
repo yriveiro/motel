@@ -1,8 +1,9 @@
 import { useAtomSuspense } from "@effect/atom-react"
 import { AsyncResult } from "effect/reactivity"
 import { Suspense, useState } from "react"
-import { Link, useSearchParams } from "react-router-dom"
+import { useSearchParams } from "react-router-dom"
 import { defaultLookback, MotelClient, queryRetention } from "../api"
+import { LogTable } from "../components/LogTable"
 import {
 	EmptyState,
 	ErrorState,
@@ -11,9 +12,7 @@ import {
 	PageContainer,
 	RefreshButton,
 	SearchInput,
-	SeverityBadge,
 } from "../components/shared"
-import { formatTimestamp, serviceColor } from "../format"
 
 const SEVERITIES = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"] as const
 
@@ -84,7 +83,7 @@ export function LogsPage() {
 			<div className="flex-1 overflow-auto">
 				<div className="mx-auto max-w-7xl">
 					<Suspense fallback={<LoadingState message="Loading logs..." />}>
-						<LogTable atom={logsAtom} />
+						<LogsResult atom={logsAtom} />
 					</Suspense>
 				</div>
 			</div>
@@ -92,66 +91,13 @@ export function LogsPage() {
 	)
 }
 
-function LogTable({ atom }: { atom: LogsAtom }) {
+function LogsResult({ atom }: { atom: LogsAtom }) {
 	const result = useAtomSuspense(atom, { includeFailure: true })
 
 	return AsyncResult.builder(result)
 		.onSuccess(({ data: logs }) => {
 			if (!logs.length) return <EmptyState title="No logs found" />
-
-			return (
-				<table className="w-full">
-					<thead>
-						<tr className="text-left text-sm text-zinc-500 sticky top-0 bg-zinc-950">
-							<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">
-								Time
-							</th>
-							<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">
-								Level
-							</th>
-							<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-28">
-								Service
-							</th>
-							<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">
-								Body
-							</th>
-						</tr>
-					</thead>
-					<tbody>
-						{logs.map((log) => (
-							<tr
-								key={log.id}
-								className="border-t border-white/5 hover:bg-white/[0.03]"
-							>
-								<td className="py-2 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top whitespace-nowrap">
-									{formatTimestamp(log.timestamp)}
-								</td>
-								<td className="py-2 px-4 align-top">
-									<SeverityBadge severity={log.severityText} />
-								</td>
-								<td
-									className="py-2 px-4 text-sm align-top whitespace-nowrap"
-									style={{ color: serviceColor(log.serviceName) }}
-								>
-									{log.serviceName}
-								</td>
-								<td className="py-2 pl-4 pr-6 text-sm text-zinc-300 whitespace-pre-wrap break-words align-top">
-									{log.traceId ? (
-										<Link
-											to={`/trace/${log.traceId}`}
-											className="text-inherit no-underline hover:text-accent"
-										>
-											{log.body}
-										</Link>
-									) : (
-										log.body
-									)}
-								</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			)
+			return <LogTable logs={logs} className="h-full" />
 		})
 		.onFailure(() => <ErrorState message="Failed to load logs" />)
 		.exhaustive()

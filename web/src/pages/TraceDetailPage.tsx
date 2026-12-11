@@ -1,10 +1,11 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
 import type { LogItem, TraceItem } from "@motel/domain"
 import { AsyncResult } from "effect/reactivity"
-import { memo, useMemo, useState } from "react"
-import { Link, useParams } from "react-router-dom"
+import { memo, useEffect, useMemo, useState } from "react"
+import { Link, useParams, useSearchParams } from "react-router-dom"
 
 import { defaultLookback, MotelClient, queryRetention } from "../api"
+import { LogTable } from "../components/LogTable"
 import { SpanDetailPanel } from "../components/SpanDetail"
 import {
 	EmptyState,
@@ -12,7 +13,6 @@ import {
 	LoadingState,
 	PageContainer,
 	RefreshButton,
-	SeverityBadge,
 	TabButton,
 } from "../components/shared"
 import { Waterfall } from "../components/Waterfall"
@@ -130,10 +130,60 @@ interface TraceContentProps {
 // tab are internal state, so they still re-render normally.
 const TraceContent = memo(
 	function TraceContent({ trace, logs, isLive, traceAtom }: TraceContentProps) {
-		const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null)
-		const [activeTab, setActiveTab] = useState<"waterfall" | "logs">(
-			"waterfall",
+		const [searchParams, setSearchParams] = useSearchParams()
+		const spanParam = searchParams.get("span")
+		const logParam = searchParams.get("log")
+		const tabParam = searchParams.get("tab")
+
+		const [selectedSpanId, setSelectedSpanId] = useState<string | null>(
+			spanParam,
 		)
+		const [activeTab, setActiveTab] = useState<"waterfall" | "logs">(
+			tabParam === "logs" || logParam ? "logs" : "waterfall",
+		)
+
+		useEffect(() => {
+			setSelectedSpanId(spanParam)
+		}, [spanParam])
+		useEffect(() => {
+			setActiveTab(tabParam === "logs" || logParam ? "logs" : "waterfall")
+		}, [tabParam, logParam])
+
+		const selectSpan = (spanId: string | null) => {
+			setSelectedSpanId(spanId)
+			const next = new URLSearchParams(searchParams)
+			if (spanId) next.set("span", spanId)
+			else next.delete("span")
+			next.delete("log")
+			if (activeTab === "logs") next.set("tab", "logs")
+			else next.delete("tab")
+			setSearchParams(next, { replace: true })
+		}
+
+		const selectTab = (tab: "waterfall" | "logs") => {
+			setActiveTab(tab)
+			const next = new URLSearchParams(searchParams)
+			if (tab === "logs") next.set("tab", "logs")
+			else next.delete("tab")
+			if (tab === "waterfall") next.delete("log")
+			setSearchParams(next, { replace: true })
+		}
+
+		const openLogDetail = (log: LogItem) => {
+			if (log.spanId) setSelectedSpanId(log.spanId)
+			setActiveTab("logs")
+			const next = new URLSearchParams(searchParams)
+			next.set("tab", "logs")
+			next.set("log", log.id)
+			if (log.spanId) next.set("span", log.spanId)
+			setSearchParams(next, { replace: true })
+		}
+
+		const closeLogDetail = () => {
+			const next = new URLSearchParams(searchParams)
+			next.delete("log")
+			setSearchParams(next, { replace: true })
+		}
 
 		const selectedSpan = selectedSpanId
 			? (trace.spans.find((span) => span.spanId === selectedSpanId) ?? null)
@@ -208,40 +258,52 @@ const TraceContent = memo(
 				<PageContainer className="flex gap-1 py-2 border-b border-white/5">
 					<TabButton
 						active={activeTab === "waterfall"}
-						onClick={() => setActiveTab("waterfall")}
+						onClick={() => selectTab("waterfall")}
 					>
 						Waterfall
 					</TabButton>
 					<TabButton
 						active={activeTab === "logs"}
-						onClick={() => setActiveTab("logs")}
+						onClick={() => selectTab("logs")}
 					>
 						Logs ({logs.length})
 					</TabButton>
 				</PageContainer>
 
-				{/* Body — full page width for the waterfall */}
-				<div className="flex flex-1 overflow-hidden w-full">
+				{/* Body — waterfall with the span inspector below it */}
+				<div className="flex flex-1 overflow-hidden w-full min-h-0">
 					{activeTab === "waterfall" ? (
-						<>
-							<Waterfall
-								spans={trace.spans}
-								traceStartMs={trace.startedAt.getTime()}
-								traceDurationMs={trace.durationMs}
-								selectedSpanId={selectedSpanId}
-								onSelectSpan={setSelectedSpanId}
-								logs={logs}
-							/>
+						<div className="flex flex-col flex-1 min-w-0 min-h-0">
+							<div className="flex-1 min-h-0">
+								<Waterfall
+									spans={trace.spans}
+									traceStartMs={trace.startedAt.getTime()}
+									traceDurationMs={trace.durationMs}
+									selectedSpanId={selectedSpanId}
+									onSelectSpan={selectSpan}
+									logs={logs}
+								/>
+							</div>
 							{selectedSpan && (
 								<SpanDetailPanel
 									span={selectedSpan}
 									logs={selectedSpanLogs}
-									onClose={() => setSelectedSpanId(null)}
+									onOpenLog={(logId) => {
+										const log = logs.find((item) => item.id === logId)
+										if (log) openLogDetail(log)
+									}}
+									onClose={() => selectSpan(null)}
 								/>
 							)}
-						</>
+						</div>
 					) : (
-						<TraceLogsView logs={logs} onSelectSpan={setSelectedSpanId} />
+						<TraceLogsView
+							logs={logs}
+							selectedLogId={logParam}
+							onSelectSpan={selectSpan}
+							onOpenLog={openLogDetail}
+							onCloseLog={closeLogDetail}
+						/>
 					)}
 				</div>
 			</div>
@@ -255,10 +317,16 @@ const TraceContent = memo(
 
 function TraceLogsView({
 	logs,
+	selectedLogId,
 	onSelectSpan,
+	onOpenLog,
+	onCloseLog,
 }: {
 	logs: ReadonlyArray<LogItem>
+	selectedLogId: string | null
 	onSelectSpan: (id: string | null) => void
+	onOpenLog: (log: LogItem) => void
+	onCloseLog: () => void
 }) {
 	if (logs.length === 0) {
 		return (
@@ -269,41 +337,18 @@ function TraceLogsView({
 	}
 
 	return (
-		<div className="flex-1 overflow-auto">
-			<table className="w-full">
-				<thead>
-					<tr className="text-left text-sm text-zinc-500 sticky top-0 bg-zinc-950">
-						<th className="whitespace-nowrap pb-2 pt-3 pl-6 pr-4 font-medium w-[7rem]">
-							Time
-						</th>
-						<th className="whitespace-nowrap pb-2 pt-3 px-4 font-medium w-16">
-							Level
-						</th>
-						<th className="whitespace-nowrap pb-2 pt-3 pl-4 pr-6 font-medium">
-							Body
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					{logs.map((log) => (
-						<tr
-							key={log.id}
-							className={`border-t border-white/5 ${log.spanId ? "cursor-pointer hover:bg-white/[0.03]" : ""}`}
-							onClick={() => log.spanId && onSelectSpan(log.spanId)}
-						>
-							<td className="py-1.5 pl-6 pr-4 text-sm tabular-nums text-zinc-500 align-top">
-								{formatTimestamp(log.timestamp)}
-							</td>
-							<td className="py-1.5 px-4 align-top">
-								<SeverityBadge severity={log.severityText} />
-							</td>
-							<td className="py-1.5 pl-4 pr-6 text-sm whitespace-pre-wrap break-words text-zinc-300">
-								{log.body}
-							</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+		<LogTable
+			logs={logs}
+			traceScoped
+			onSelectSpan={onSelectSpan}
+			className="flex-1"
+			initialExpandedId={logs[0]?.id ?? null}
+			expandedId={selectedLogId}
+			onExpandedIdChange={(id) => {
+				const log = id ? logs.find((item) => item.id === id) : null
+				if (log) onOpenLog(log)
+				else onCloseLog()
+			}}
+		/>
 	)
 }

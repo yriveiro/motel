@@ -1,7 +1,7 @@
 import type { TraceSpanItem } from "@motel/domain"
 import { Fragment } from "react"
 import { formatDuration, formatTimestamp, serviceColor } from "../format"
-import { Section, ServiceBadge, SeverityBadge, StatusBadge } from "./shared"
+import { ServiceBadge, SeverityBadge, StatusBadge } from "./shared"
 
 interface Props {
 	span: TraceSpanItem
@@ -12,153 +12,170 @@ interface Props {
 		body: string
 	}>
 	onClose: () => void
+	onOpenLog?: (logId: string) => void
 }
 
-export function SpanDetailPanel({ span, logs, onClose }: Props) {
+export function SpanDetailPanel({ span, logs, onClose, onOpenLog }: Props) {
 	const tags = Object.entries(span.tags)
 
 	return (
-		<div className="w-[440px] min-w-80 border-l border-white/5 overflow-auto bg-zinc-900/50 shrink-0">
+		<div className="max-h-[46vh] min-h-64 shrink-0 overflow-auto border-t border-white/5 bg-zinc-900/70 shadow-[0_-24px_80px_rgba(0,0,0,0.35)]">
 			{/* Header */}
-			<div className="px-4 py-3 border-b border-white/5 flex items-center justify-between gap-3">
+			<div className="sticky top-0 z-10 flex items-center gap-3 border-b border-white/5 bg-zinc-900/95 px-4 py-2.5 backdrop-blur">
 				<p
-					className="text-sm font-semibold text-zinc-100 truncate"
+					className="min-w-0 truncate text-sm font-semibold text-zinc-100"
 					title={span.operationName}
 				>
 					{span.operationName}
 				</p>
+				<div className="flex flex-wrap items-center gap-2">
+					<ServiceBadge
+						name={span.serviceName}
+						color={serviceColor(span.serviceName)}
+					/>
+					<StatusBadge status={span.status} isRunning={span.isRunning} />
+					<span className="text-sm tabular-nums text-zinc-400">
+						{formatDuration(span.durationMs)}
+					</span>
+					{span.kind && (
+						<span className="text-sm text-zinc-500">{span.kind}</span>
+					)}
+					<span className="text-sm tabular-nums text-zinc-500">
+						{logs.length} logs · {span.events.length} events
+					</span>
+				</div>
 				<button
 					type="button"
-					className="bg-transparent border-none text-zinc-500 cursor-pointer text-sm px-2 py-1 rounded hover:text-zinc-300 hover:bg-white/5 shrink-0"
+					className="ml-auto shrink-0 rounded border-none bg-transparent px-2 py-1 text-sm text-zinc-500 hover:bg-white/5 hover:text-zinc-300"
 					onClick={onClose}
 				>
 					&times;
 				</button>
 			</div>
 
-			{/* Overview */}
-			<Section title="Overview">
-				<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-					<dt className="text-zinc-500 font-medium">Service</dt>
-					<dd>
-						<ServiceBadge
-							name={span.serviceName}
-							color={serviceColor(span.serviceName)}
-						/>
-					</dd>
-
-					<dt className="text-zinc-500 font-medium">Status</dt>
-					<dd>
-						<StatusBadge status={span.status} isRunning={span.isRunning} />
-					</dd>
-
-					<dt className="text-zinc-500 font-medium">Duration</dt>
-					<dd className="tabular-nums text-zinc-300">
-						{formatDuration(span.durationMs)}
-					</dd>
-
-					<dt className="text-zinc-500 font-medium">Started</dt>
-					<dd className="tabular-nums text-zinc-300">
-						{formatTimestamp(span.startTime)}
-					</dd>
-
-					{span.kind && (
-						<>
-							<dt className="text-zinc-500 font-medium">Kind</dt>
-							<dd className="text-zinc-300">{span.kind}</dd>
-						</>
-					)}
-					{span.scopeName && (
-						<>
-							<dt className="text-zinc-500 font-medium">Scope</dt>
-							<dd className="text-zinc-300">{span.scopeName}</dd>
-						</>
-					)}
-
-					<dt className="text-zinc-500 font-medium">Span ID</dt>
-					<dd className="text-zinc-400 text-sm tabular-nums break-all">
-						{span.spanId}
-					</dd>
-
-					{span.parentSpanId && (
-						<>
-							<dt className="text-zinc-500 font-medium">Parent</dt>
-							<dd className="text-zinc-400 text-sm tabular-nums break-all">
-								{span.parentSpanId}
-							</dd>
-						</>
-					)}
-				</dl>
-			</Section>
-
-			{span.warnings.length > 0 && (
-				<Section title="Warnings">
-					{span.warnings.map((w) => (
-						<p key={w} className="text-amber-400 text-sm mb-1">
-							{w}
-						</p>
-					))}
-				</Section>
-			)}
-
-			{tags.length > 0 && (
-				<Section title={`Attributes (${tags.length})`}>
-					<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-						{tags.map(([k, v]) => (
-							<Fragment key={k}>
-								<dt className="text-zinc-500 truncate max-w-32">{k}</dt>
-								<dd className="text-zinc-300 break-all">{v}</dd>
-							</Fragment>
-						))}
+			<div className="grid grid-cols-1 lg:grid-cols-3 divide-y divide-white/5 lg:divide-x lg:divide-y-0">
+				{/* Overview */}
+				<div className="min-w-0 p-4">
+					<p className="mb-3 text-sm text-zinc-500">Overview</p>
+					<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+						<dt className="font-medium text-zinc-500">Started</dt>
+						<dd className="tabular-nums text-zinc-300">
+							{formatTimestamp(span.startTime)}
+						</dd>
+						{span.scopeName && (
+							<>
+								<dt className="font-medium text-zinc-500">Scope</dt>
+								<dd className="break-all text-zinc-300">{span.scopeName}</dd>
+							</>
+						)}
+						<dt className="font-medium text-zinc-500">Span ID</dt>
+						<dd className="break-all text-sm tabular-nums text-zinc-400">
+							{span.spanId}
+						</dd>
+						{span.parentSpanId && (
+							<>
+								<dt className="font-medium text-zinc-500">Parent</dt>
+								<dd className="break-all text-sm tabular-nums text-zinc-400">
+									{span.parentSpanId}
+								</dd>
+							</>
+						)}
 					</dl>
-				</Section>
-			)}
-
-			{span.events.length > 0 && (
-				<Section title={`Events (${span.events.length})`}>
-					{span.events.map((evt) => (
-						<div
-							key={`${evt.timestamp.getTime()}-${evt.name}`}
-							className="py-2 border-b border-white/5 last:border-0"
-						>
-							<p className="text-sm font-medium text-zinc-200">{evt.name}</p>
-							<p className="text-sm text-zinc-500 tabular-nums">
-								{formatTimestamp(evt.timestamp)}
-							</p>
-							{Object.entries(evt.attributes).length > 0 && (
-								<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm mt-1.5">
-									{Object.entries(evt.attributes).map(([k, v]) => (
-										<Fragment key={k}>
-											<dt className="text-zinc-500">{k}</dt>
-											<dd className="text-zinc-300 break-all">{v}</dd>
-										</Fragment>
-									))}
-								</dl>
-							)}
-						</div>
-					))}
-				</Section>
-			)}
-
-			{logs.length > 0 && (
-				<Section title={`Logs (${logs.length})`}>
-					<div className="space-y-2">
-						{logs.map((log) => (
-							<div key={log.id}>
-								<div className="flex items-center gap-2">
-									<span className="text-sm tabular-nums text-zinc-500">
-										{formatTimestamp(log.timestamp)}
-									</span>
-									<SeverityBadge severity={log.severityText} />
-								</div>
-								<p className="text-sm whitespace-pre-wrap break-words text-zinc-300 mt-0.5">
-									{log.body}
+					{span.warnings.length > 0 && (
+						<div className="mt-3">
+							<p className="mb-1.5 text-sm text-zinc-500">Warnings</p>
+							{span.warnings.map((warning) => (
+								<p key={warning} className="mb-1 text-sm text-amber-400">
+									{warning}
 								</p>
-							</div>
-						))}
-					</div>
-				</Section>
-			)}
+							))}
+						</div>
+					)}
+				</div>
+
+				{/* Attributes */}
+				<div className="min-w-0 p-4">
+					<p className="mb-3 text-sm text-zinc-500">
+						Attributes ({tags.length})
+					</p>
+					{tags.length > 0 ? (
+						<dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1 text-sm">
+							{tags.map(([key, value]) => (
+								<Fragment key={key}>
+									<dt className="max-w-56 truncate text-zinc-500" title={key}>
+										{key}
+									</dt>
+									<dd className="break-all text-zinc-300">{value}</dd>
+								</Fragment>
+							))}
+						</dl>
+					) : (
+						<p className="text-sm text-zinc-600">No attributes</p>
+					)}
+				</div>
+
+				{/* Events + logs */}
+				<div className="min-w-0 p-4">
+					<p className="mb-3 text-sm text-zinc-500">
+						Events ({span.events.length})
+					</p>
+					{span.events.length > 0 && (
+						<div className="space-y-2">
+							{span.events.map((event) => (
+								<div
+									key={`${event.timestamp.getTime()}-${event.name}`}
+									className="border-b border-white/5 pb-2 last:border-0"
+								>
+									<p className="text-sm font-medium text-zinc-200">
+										{event.name}
+									</p>
+									<p className="text-sm tabular-nums text-zinc-500">
+										{formatTimestamp(event.timestamp)}
+									</p>
+									{Object.entries(event.attributes).length > 0 && (
+										<dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+											{Object.entries(event.attributes).map(([key, value]) => (
+												<Fragment key={key}>
+													<dt className="text-zinc-500">{key}</dt>
+													<dd className="break-all text-zinc-300">{value}</dd>
+												</Fragment>
+											))}
+										</dl>
+									)}
+								</div>
+							))}
+						</div>
+					)}
+
+					<p className="mb-2 mt-4 text-sm text-zinc-500">
+						Logs ({logs.length})
+					</p>
+					{logs.length > 0 ? (
+						<div className="space-y-1">
+							{logs.map((log) => (
+								<button
+									key={log.id}
+									type="button"
+									className="block w-full rounded border-none bg-transparent px-1 py-1 text-left hover:bg-white/5"
+									onClick={() => onOpenLog?.(log.id)}
+								>
+									<span className="flex items-center gap-2">
+										<span className="text-sm tabular-nums text-zinc-500">
+											{formatTimestamp(log.timestamp)}
+										</span>
+										<SeverityBadge severity={log.severityText} />
+									</span>
+									<span className="mt-0.5 block whitespace-pre-wrap break-words text-sm text-zinc-300">
+										{log.body}
+									</span>
+								</button>
+							))}
+						</div>
+					) : (
+						<p className="text-sm text-zinc-600">No correlated logs</p>
+					)}
+				</div>
+			</div>
 		</div>
 	)
 }
