@@ -22,6 +22,34 @@ const spanPayload = (
 		`{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"search-test"}}]},"scopeSpans":[{"scope":{"name":"test"},"spans":[{"traceId":"${traceId}","spanId":"${spanId}","name":"${name}","kind":1,"startTimeUnixNano":"${toNanos(Date.now() - 10)}","endTimeUnixNano":"${toNanos(Date.now())}"}]}]}]}`,
 	) as OtlpTraceExportRequest
 
+const bulkSpanPayload = (
+	spans: ReadonlyArray<{ traceId: string; spanId: string; name: string }>,
+): OtlpTraceExportRequest =>
+	JSON.parse(
+		JSON.stringify({
+			resourceSpans: [
+				{
+					resource: {
+						attributes: [
+							{ key: "service.name", value: { stringValue: "search-test" } },
+						],
+					},
+					scopeSpans: [
+						{
+							scope: { name: "test" },
+							spans: spans.map((span) => ({
+								...span,
+								kind: 1,
+								startTimeUnixNano: toNanos(Date.now() - 10),
+								endTimeUnixNano: toNanos(Date.now()),
+							})),
+						},
+					],
+				},
+			],
+		}),
+	) as OtlpTraceExportRequest
+
 const logPayload = (body: string): OtlpLogExportRequest =>
 	JSON.parse(
 		`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"search-test"}}]},"scopeLogs":[{"scope":{"name":"test"},"logRecords":[{"timeUnixNano":"${toNanos(Date.now())}","severityText":"INFO","body":{"stringValue":"${body}"}}]}]}]}`,
@@ -233,6 +261,197 @@ describe("search indexes", () => {
 		integrityCheck(path)
 	})
 
+	it("applies a 510-span operation re-export as one unit and rolls it all back on failure", async () => {
+		const path = freshDbPath()
+		const run = openStore(path, { readonly: false, runRetention: false })
+		const bulk = Array.from({ length: 510 }, (_, index) => ({
+			traceId: `bulk-${index}`,
+			spanId: "root",
+			name: `oldop${index}`,
+		}))
+		await run((store) => store.ingestTraces(bulkSpanPayload(bulk)))
+		expect(matchCount(path, "span_operation_fts", "oldop509")).toBe(1)
+
+		withDb(path, (db) =>
+			db.exec(
+				`CREATE TRIGGER reject_operation_sync BEFORE UPDATE OF operation_name ON spans WHEN NEW.trace_id = 'bulk-509' BEGIN SELECT RAISE(ABORT, 'index failure'); END`,
+			),
+		)
+		const relabeled = bulk.map((span, index) => ({
+			...span,
+			name: `newop${index}`,
+		}))
+		await expect(
+			run((store) => store.ingestTraces(bulkSpanPayload(relabeled))),
+		).rejects.toThrow()
+
+		expect(
+			withDb(
+				path,
+				(db) =>
+					(
+						db
+							.query(
+								`SELECT COUNT(*) AS count FROM spans WHERE operation_name LIKE 'newop%'`,
+							)
+							.get() as { count: number }
+					).count,
+			),
+		).toBe(0)
+		expect(
+			withDb(
+				path,
+				(db) =>
+					(
+						db
+							.query(
+								`SELECT operation_name FROM spans WHERE trace_id = 'bulk-509' AND span_id = 'root'`,
+							)
+							.get() as { operation_name: string }
+					).operation_name,
+			),
+		).toBe("oldop509")
+		expect(matchCount(path, "span_operation_fts", "newop509")).toBe(0)
+		expect(matchCount(path, "span_operation_fts", "oldop509")).toBe(1)
+		integrityCheck(path)
+
+		withDb(path, (db) => db.exec("DROP TRIGGER reject_operation_sync"))
+		await run((store) => store.ingestTraces(bulkSpanPayload(relabeled)))
+		expect(matchCount(path, "span_operation_fts", "newop509")).toBe(1)
+		expect(matchCount(path, "span_operation_fts", "oldop509")).toBe(0)
+		integrityCheck(path)
+	})
+
+	it("keeps one operation row when a re-export lands before the index is ready", async () => {
+		const path = freshDbPath()
+		const run = openStore(path, { readonly: false, runRetention: false })
+		await run((store) =>
+			store.ingestTraces(spanPayload("t1", "s1", "checkout.old")),
+		)
+		withDb(path, (db) =>
+			db
+				.query(
+					`DELETE FROM motel_maintenance WHERE key = 'span_operation_fts_v1'`,
+				)
+				.run(),
+		)
+
+		await run((store) =>
+			store.ingestTraces(spanPayload("t1", "s1", "payment.new")),
+		)
+
+		expect(
+			withDb(
+				path,
+				(db) =>
+					(
+						db
+							.query(
+								`SELECT operation_name FROM spans WHERE trace_id = 't1' AND span_id = 's1'`,
+							)
+							.get() as { operation_name: string }
+					).operation_name,
+			),
+		).toBe("payment.new")
+		expect(matchCount(path, "span_operation_fts", "payment")).toBe(1)
+		expect(matchCount(path, "span_operation_fts", "checkout")).toBe(0)
+		expect(
+			withDb(
+				path,
+				(db) =>
+					(
+						db
+							.query(
+								`SELECT COUNT(*) AS count FROM sqlite_master WHERE name = 'span_search_rows'`,
+							)
+							.get() as { count: number }
+					).count,
+			),
+		).toBe(0)
+		integrityCheck(path)
+	})
+
+	it("rebuilds a legacy operation index once from its source and stays idle afterwards", async () => {
+		const path = freshDbPath()
+		const seed = openStore(path, { readonly: false, runRetention: false })
+		await seed((store) =>
+			store.ingestTraces(spanPayload("t1", "s1", "inventory.allocate")),
+		)
+		for (const runtime of runtimes) await runtime.dispose()
+		runtimes = []
+		withDb(path, (db) => db.exec(LEGACY_DDL))
+		withDb(path, (db) =>
+			db
+				.query(
+					`DELETE FROM motel_maintenance WHERE key = 'span_operation_fts_v1'`,
+				)
+				.run(),
+		)
+
+		const owner = openStore(path, { readonly: false, runRetention: true })
+		await owner((store) => store.listServices)
+		expect(tableSql(path, "span_operation_fts")).toContain("content='spans'")
+		expect(
+			withDb(
+				path,
+				(db) =>
+					(
+						db
+							.query(
+								`SELECT value FROM motel_maintenance WHERE key = 'span_operation_fts_v1'`,
+							)
+							.get() as { value: string }
+					).value,
+			),
+		).toBe("complete")
+		expect(
+			(
+				await owner((store) => store.searchSpans({ operation: "inventory" }))
+			).map((item) => item.span.spanId),
+		).toEqual(["s1"])
+		integrityCheck(path)
+
+		await owner((store) =>
+			store.ingestTraces(spanPayload("t2", "s2", "orders.create")),
+		)
+		await owner((store) => store.runRetentionNow)
+		const indexRows = withDb(
+			path,
+			(db) =>
+				(
+					db
+						.query(`SELECT COUNT(*) AS count FROM span_operation_fts`)
+						.get() as {
+						count: number
+					}
+				).count,
+		)
+		const spanRows = withDb(
+			path,
+			(db) =>
+				(
+					db.query(`SELECT COUNT(*) AS count FROM spans`).get() as {
+						count: number
+					}
+				).count,
+		)
+		expect(indexRows).toBe(spanRows)
+		expect(
+			withDb(
+				path,
+				(db) =>
+					(
+						db
+							.query(
+								`SELECT value FROM motel_maintenance WHERE key = 'span_operation_fts_v1'`,
+							)
+							.get() as { value: string }
+					).value,
+			),
+		).toBe("complete")
+		integrityCheck(path)
+	})
+
 	it("drains size eviction oldest-first across passes until live bytes fit, then stops", async () => {
 		const path = freshDbPath()
 		const runtime = ManagedRuntime.make(
@@ -341,5 +560,30 @@ describe("search indexes", () => {
 		const settled = traceCount()
 		await run((store) => store.runRetentionNow)
 		expect(traceCount()).toBe(settled)
+
+		expect(
+			withDb(
+				path,
+				(db) =>
+					(
+						db
+							.query(
+								`SELECT COUNT(*) AS count FROM sqlite_master WHERE name = 'span_search_rows'`,
+							)
+							.get() as { count: number }
+					).count,
+			),
+		).toBe(0)
+		const remainingSpans = withDb(
+			path,
+			(db) =>
+				(
+					db.query(`SELECT COUNT(*) AS count FROM spans`).get() as {
+						count: number
+					}
+				).count,
+		)
+		expect(matchCount(path, "span_operation_fts", "op")).toBe(remainingSpans)
+		integrityCheck(path)
 	})
 })
