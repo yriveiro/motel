@@ -114,6 +114,11 @@ describe("config endpoint resolution", () => {
 		})
 		expect(overridden.config.otel.host).toBe("0.0.0.0")
 		expect(overridden.config.otel.port).toBe(28006)
+		expect(overridden.config.otel.baseUrl).toBe("http://0.0.0.0:28006")
+		expect(overridden.config.otel.queryUrl).toBe("http://0.0.0.0:28006")
+		expect(overridden.config.otel.exporterUrl).toBe(
+			"http://0.0.0.0:28006/v1/traces",
+		)
 
 		const invalid = readConfig({
 			MOTEL_OTEL_BASE_URL: "http://localhost:28003",
@@ -122,6 +127,18 @@ describe("config endpoint resolution", () => {
 		})
 		expect(invalid.config.otel.host).toBe("localhost")
 		expect(invalid.config.otel.port).toBe(28003)
+	})
+
+	test("port and host alone rebuild the base URL", () => {
+		const portOnly = readConfig({ MOTEL_OTEL_PORT: "27999" })
+		expect(portOnly.config.otel.baseUrl).toBe("http://127.0.0.1:27999")
+		expect(portOnly.config.otel.port).toBe(27999)
+		expect(portOnly.config.otel.queryUrl).toBe("http://127.0.0.1:27999")
+
+		const hostOnly = readConfig({ MOTEL_OTEL_HOST: "0.0.0.0" })
+		expect(hostOnly.config.otel.baseUrl).toBe("http://0.0.0.0:27686")
+		expect(hostOnly.config.otel.host).toBe("0.0.0.0")
+		expect(hostOnly.config.otel.port).toBe(27686)
 	})
 
 	test("explicit exporter and log URLs win over the derived ones", () => {
