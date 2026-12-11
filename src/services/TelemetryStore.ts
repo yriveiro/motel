@@ -689,6 +689,197 @@ export interface TelemetryStoreOptions {
 	readonly databasePath?: string
 }
 
+const parseAiOperation = (
+	operationName: string,
+	genAiOperation?: string | null,
+): string => {
+	if (operationName.startsWith("ai.")) {
+		const parts = operationName.replace(/^ai\./, "").split(".")
+		return parts[0] ?? operationName
+	}
+	return genAiOperation ?? operationName
+}
+
+/**
+ * AI-call queries seek `idx_spans_ai_time` instead of reading every span
+ * in the lookback window. That partial index only holds spans whose
+ * operation name is `ai.*`, so a GenAI span recognized by an attribute
+ * needs its own index-driven branch: `span_attributes(key, value, ...)`
+ * finds the marker rows, then the spans primary key fetches each span.
+ * `UNION` returns a span carrying both markers once. A trace-scoped
+ * lookup keeps `idx_spans_trace_time`, which the partial index cannot
+ * serve, and a database predating the index keeps the unindexed scan.
+ * The cutoff binds to the two source branches before the WHERE cutoff.
+ */
+const aiSpanSourceFor = (
+	hasAiIndex: boolean,
+	traceScoped: boolean,
+	cutoff: number,
+	params: Array<string | number>,
+) => {
+	if (traceScoped || !hasAiIndex) return "spans AS s"
+	params.push(cutoff, cutoff)
+	return `(
+		SELECT rowid FROM spans AS ai INDEXED BY idx_spans_ai_time
+		WHERE ai.operation_name LIKE 'ai.%' AND ai.start_time_ms >= ?
+		UNION
+		SELECT sg.rowid FROM span_attributes AS sa
+		JOIN spans AS sg ON sg.trace_id = sa.trace_id AND sg.span_id = sa.span_id
+		WHERE sa.key = '${AI_ATTR_MAP.genAiOperation}' AND sg.start_time_ms >= ?
+	) AS c JOIN spans AS s ON s.rowid = c.rowid`
+}
+
+/**
+ * A span is an AI call when its operation name is `ai.*` (Vercel AI
+ * SDK) or when it carries `gen_ai.operation.name` (the cross-vendor
+ * semantic convention). An AI SDK span that also carries a GenAI marker
+ * counts once, and an `execute_tool` child stays listed under an AI SDK
+ * parent because it is the tool half of that call.
+ */
+const aiCallPredicate = `(
+	(s.operation_name LIKE 'ai.%' AND s.operation_name NOT LIKE 'ai.%.do%')
+	OR EXISTS (
+		SELECT 1 FROM span_attributes AS genop
+		WHERE genop.trace_id = s.trace_id AND genop.span_id = s.span_id
+		AND genop.key = '${AI_ATTR_MAP.genAiOperation}'
+		AND (
+			genop.value = 'execute_tool'
+			OR NOT EXISTS (
+				SELECT 1 FROM span_attributes AS legacyop
+				WHERE legacyop.trace_id = s.trace_id AND legacyop.span_id = s.span_id
+				AND legacyop.key = '${AI_ATTR_MAP.operationId}'
+			)
+		)
+	)
+)`
+
+interface AiFilterFragment {
+	readonly clauses: readonly string[]
+	readonly params: ReadonlyArray<string | number>
+}
+
+const aiOperationFilter = (operation: string): AiFilterFragment => ({
+	clauses: [
+		`(
+			s.operation_name LIKE ?
+			OR (
+				s.operation_name NOT LIKE 'ai.%'
+				AND EXISTS (
+					SELECT 1 FROM span_attributes AS opfilter
+					WHERE opfilter.trace_id = s.trace_id AND opfilter.span_id = s.span_id
+					AND opfilter.key = ? AND opfilter.value = ?
+				)
+			)
+		)`,
+	],
+	params: [`ai.${operation}%`, AI_ATTR_MAP.genAiOperation, operation],
+})
+
+const aiAttributeFilters = (
+	input: AiCallSearch | AiCallStatsSearch,
+	hasAttrFts: boolean,
+): AiFilterFragment => {
+	const clauses: string[] = []
+	const params: Array<string | number> = []
+
+	if (input.sessionId) {
+		clauses.push(`EXISTS (
+			SELECT 1 FROM span_attributes AS sessionattr
+			WHERE sessionattr.trace_id = s.trace_id AND sessionattr.span_id = s.span_id
+			AND sessionattr.key IN (?, ?) AND sessionattr.value = ?
+		)`)
+		params.push(
+			AI_ATTR_MAP.sessionId,
+			AI_ATTR_MAP.genAiConversationId,
+			input.sessionId,
+		)
+	}
+
+	const attrFilters: Array<[string, string]> = []
+	if (input.functionId)
+		attrFilters.push([AI_ATTR_MAP.functionId, input.functionId])
+	if (input.provider) attrFilters.push([AI_ATTR_MAP.provider, input.provider])
+	if (input.model) attrFilters.push([AI_ATTR_MAP.model, input.model])
+
+	for (const [key, value] of attrFilters) {
+		clauses.push(
+			"EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key = ? AND value = ?)",
+		)
+		params.push(key, value)
+	}
+
+	// Text search across prompt/response/tool attribute values via
+	// FTS5. Prefers the external-content span_attr_fts index when
+	// available, falls back to case-insensitive LIKE so old DBs
+	// without FTS still work. FTS turns ~500ms full scans of 3 MB
+	// prompt JSON into <50ms MATCH lookups.
+	const text = "text" in input ? input.text : null
+	if (text) {
+		const ftsQuery = toFtsMatchQuery(text)
+		if (hasAttrFts && ftsQuery) {
+			clauses.push(`EXISTS (
+				SELECT 1 FROM span_attr_fts fts
+				JOIN span_attributes sa ON sa.rowid = fts.rowid
+				WHERE sa.trace_id = s.trace_id
+				AND sa.span_id = s.span_id
+				AND fts.value MATCH ?
+			)`)
+			params.push(ftsQuery)
+		} else {
+			clauses.push(
+				`EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key IN ${jsonValues} AND value LIKE ? COLLATE NOCASE)`,
+			)
+			params.push(JSON.stringify(AI_TEXT_SEARCH_KEYS), `%${text}%`)
+		}
+	}
+
+	return { clauses, params }
+}
+
+const buildAiWhereClauses = (
+	input: AiCallSearch | AiCallStatsSearch,
+	cutoff: number,
+	options: { readonly hasAiIndex: boolean; readonly hasAttrFts: boolean },
+) => {
+	const params: Array<string | number> = []
+	const source = aiSpanSourceFor(
+		options.hasAiIndex,
+		input.traceId != null,
+		cutoff,
+		params,
+	)
+	const clauses: string[] = [aiCallPredicate, "s.start_time_ms >= ?"]
+	params.push(cutoff)
+
+	if (input.service) {
+		clauses.push("s.service_name = ?")
+		params.push(input.service)
+	}
+	if (input.traceId) {
+		clauses.push("s.trace_id = ?")
+		params.push(input.traceId)
+	}
+	if (input.status) {
+		clauses.push("s.status = ?")
+		params.push(input.status)
+	}
+	if (input.minDurationMs != null) {
+		clauses.push("s.duration_ms >= ?")
+		params.push(input.minDurationMs)
+	}
+	if (input.operation) {
+		const filter = aiOperationFilter(input.operation)
+		clauses.push(...filter.clauses)
+		params.push(...filter.params)
+	}
+
+	const attrs = aiAttributeFilters(input, options.hasAttrFts)
+	clauses.push(...attrs.clauses)
+	params.push(...attrs.params)
+
+	return { source, clauses, params }
+}
+
 const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 	Effect.gen(function* () {
 		const fileSystem = yield* FileSystem.FileSystem
@@ -840,9 +1031,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						Effect.catch(() => Effect.succeed(false)),
 					)
 			: true
-		const aiSpanIndexed = hasAiIndex
-			? "spans AS s INDEXED BY idx_spans_ai_time"
-			: "spans AS s"
 		if (opts.readonly) {
 			hasFts = yield* sqlClient
 				.unsafe<{ name: string }>(
@@ -2875,97 +3063,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		// AI Call queries
 		// ---------------------------------------------------------------------------
 
-		/** Extracts ai.streamText -> "streamText", ai.streamText.doStream -> "streamText" */
-		const parseAiOperation = (operationName: string): string => {
-			const parts = operationName.replace(/^ai\./, "").split(".")
-			return parts[0] ?? operationName
-		}
-
-		/**
-		 * AI-call queries seek `idx_spans_ai_time` instead of reading every span
-		 * in the lookback window. A trace-scoped lookup keeps `idx_spans_trace_time`,
-		 * which the partial index cannot serve.
-		 */
-		const aiSpanSourceFor = (traceScoped: boolean) =>
-			traceScoped ? "spans AS s" : aiSpanIndexed
-
-		/** Builds WHERE clauses for AI call search against the spans table (aliased as s) */
-		const buildAiWhereClauses = (
-			input: AiCallSearch | AiCallStatsSearch,
-			cutoff: number,
-		) => {
-			const clauses: string[] = [
-				"s.operation_name LIKE 'ai.%'",
-				"s.operation_name NOT LIKE 'ai.%.do%'",
-				"s.start_time_ms >= ?",
-			]
-			const params: Array<string | number> = [cutoff]
-
-			if (input.service) {
-				clauses.push("s.service_name = ?")
-				params.push(input.service)
-			}
-			if (input.traceId) {
-				clauses.push("s.trace_id = ?")
-				params.push(input.traceId)
-			}
-			if (input.status) {
-				clauses.push("s.status = ?")
-				params.push(input.status)
-			}
-			if (input.minDurationMs != null) {
-				clauses.push("s.duration_ms >= ?")
-				params.push(input.minDurationMs)
-			}
-			if (input.operation) {
-				clauses.push("s.operation_name LIKE ?")
-				params.push(`ai.${input.operation}%`)
-			}
-
-			// Named attribute filters via span_attributes
-			const attrFilters: Array<[string, string]> = []
-			if (input.sessionId)
-				attrFilters.push([AI_ATTR_MAP.sessionId, input.sessionId])
-			if (input.functionId)
-				attrFilters.push([AI_ATTR_MAP.functionId, input.functionId])
-			if (input.provider)
-				attrFilters.push([AI_ATTR_MAP.provider, input.provider])
-			if (input.model) attrFilters.push([AI_ATTR_MAP.model, input.model])
-
-			for (const [key, value] of attrFilters) {
-				clauses.push(
-					"EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key = ? AND value = ?)",
-				)
-				params.push(key, value)
-			}
-
-			// Text search across prompt/response/tool attribute values via
-			// FTS5. Prefers the external-content span_attr_fts index when
-			// available, falls back to case-insensitive LIKE so old DBs
-			// without FTS still work. FTS turns ~500ms full scans of 3 MB
-			// prompt JSON into <50ms MATCH lookups.
-			if ("text" in input && input.text) {
-				const ftsQuery = toFtsMatchQuery(input.text)
-				if (hasAttrFts && ftsQuery) {
-					clauses.push(`EXISTS (
-						SELECT 1 FROM span_attr_fts fts
-						JOIN span_attributes sa ON sa.rowid = fts.rowid
-						WHERE sa.trace_id = s.trace_id
-						AND sa.span_id = s.span_id
-						AND fts.value MATCH ?
-					)`)
-					params.push(ftsQuery)
-				} else {
-					clauses.push(
-						`EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key IN ${jsonValues} AND value LIKE ? COLLATE NOCASE)`,
-					)
-					params.push(JSON.stringify(AI_TEXT_SEARCH_KEYS), `%${input.text}%`)
-				}
-			}
-
-			return { clauses, params }
-		}
-
 		/** Load attribute values for a set of spans by key */
 		const loadSpanAttrValues = (
 			spans: ReadonlyArray<{ trace_id: string; span_id: string }>,
@@ -3015,7 +3112,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				const limit = input.limit ?? 20
 
 				return yield* Effect.gen(function* () {
-					const { clauses, params } = buildAiWhereClauses(input, cutoff)
+					const { source, clauses, params } = buildAiWhereClauses(
+						input,
+						cutoff,
+						{ hasAiIndex, hasAttrFts },
+					)
 
 					const rows = yield* queryRows<{
 						trace_id: string
@@ -3028,7 +3129,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					}>(
 						`
 					SELECT s.trace_id, s.span_id, s.service_name, s.operation_name, s.start_time_ms, s.duration_ms, s.status
-					FROM ${aiSpanSourceFor(input.traceId != null)}
+					FROM ${source}
 					WHERE ${clauses.join(" AND ")}
 					ORDER BY s.start_time_ms DESC
 					LIMIT ?
@@ -3054,6 +3155,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						AI_ATTR_MAP.promptMessages,
 						AI_ATTR_MAP.prompt,
 						AI_ATTR_MAP.responseText,
+						AI_ATTR_MAP.genAiOperation,
+						AI_ATTR_MAP.genAiConversationId,
 					]
 					const attrMap = yield* loadSpanAttrValues(rows, summaryAttrKeys)
 
@@ -3066,7 +3169,14 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					SELECT parent_span_id, COUNT(*) AS cnt
 					FROM spans
 					WHERE (trace_id, parent_span_id) IN ${jsonPairs}
-					AND operation_name LIKE 'ai.toolCall%'
+					AND (
+						operation_name LIKE 'ai.toolCall%'
+						OR EXISTS (
+							SELECT 1 FROM span_attributes AS toolop
+							WHERE toolop.trace_id = spans.trace_id AND toolop.span_id = spans.span_id
+							AND toolop.key = '${AI_ATTR_MAP.genAiOperation}' AND toolop.value = 'execute_tool'
+						)
+					)
 					GROUP BY trace_id, parent_span_id
 				`,
 						[JSON.stringify(rows.map((r) => [r.trace_id, r.span_id]))],
@@ -3090,7 +3200,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						return {
 							traceId: row.trace_id,
 							spanId: row.span_id,
-							operation: parseAiOperation(row.operation_name),
+							operation: parseAiOperation(
+								row.operation_name,
+								get(AI_ATTR_MAP.genAiOperation),
+							),
 							service: row.service_name,
 							functionId: get(AI_ATTR_MAP.functionId),
 							provider: get(AI_ATTR_MAP.provider),
@@ -3098,7 +3211,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							status: row.status === "error" ? "error" : "ok",
 							startedAt: new Date(row.start_time_ms).toISOString(),
 							durationMs: row.duration_ms,
-							sessionId: get(AI_ATTR_MAP.sessionId),
+							sessionId:
+								get(AI_ATTR_MAP.sessionId) ??
+								get(AI_ATTR_MAP.genAiConversationId),
 							userId: get(AI_ATTR_MAP.userId),
 							promptPreview: truncatePreview(promptContent),
 							responsePreview: truncatePreview(get(AI_ATTR_MAP.responseText)),
@@ -3123,7 +3238,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			return yield* Effect.gen(function* () {
 				const row =
 					(yield* queryRows<SpanRow>(
-						`SELECT * FROM spans WHERE span_id = ? AND operation_name LIKE 'ai.%' LIMIT 1`,
+						`SELECT * FROM spans AS s WHERE s.span_id = ? AND ${aiCallPredicate} LIMIT 1`,
 						[spanId],
 					))[0] ?? null
 				if (!row) return null
@@ -3148,7 +3263,14 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					`
 					SELECT span_id, operation_name, duration_ms, status, attributes_json
 					FROM spans
-					WHERE trace_id = ? AND parent_span_id = ? AND operation_name LIKE 'ai.toolCall%'
+					WHERE trace_id = ? AND parent_span_id = ? AND (
+						operation_name LIKE 'ai.toolCall%'
+						OR EXISTS (
+							SELECT 1 FROM span_attributes AS toolop
+							WHERE toolop.trace_id = spans.trace_id AND toolop.span_id = spans.span_id
+							AND toolop.key = '${AI_ATTR_MAP.genAiOperation}' AND toolop.value = 'execute_tool'
+						)
+					)
 					ORDER BY start_time_ms ASC
 				`,
 					[row.trace_id, row.span_id],
@@ -3160,7 +3282,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						string
 					>
 					return {
-						name: tcAttrs["ai.toolCall.name"] ?? tc.operation_name,
+						name:
+							tcAttrs["ai.toolCall.name"] ??
+							tcAttrs[AI_ATTR_MAP.genAiToolName] ??
+							tc.operation_name,
 						spanId: tc.span_id,
 						status:
 							tc.status === "error" ? ("error" as const) : ("ok" as const),
@@ -3212,7 +3337,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				return {
 					traceId: row.trace_id,
 					spanId: row.span_id,
-					operation: parseAiOperation(row.operation_name),
+					operation: parseAiOperation(
+						row.operation_name,
+						get(AI_ATTR_MAP.genAiOperation),
+					),
 					service: row.service_name,
 					functionId: get(AI_ATTR_MAP.functionId),
 					provider: get(AI_ATTR_MAP.provider),
@@ -3220,7 +3348,8 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					status: row.status === "error" ? ("error" as const) : ("ok" as const),
 					startedAt: new Date(row.start_time_ms).toISOString(),
 					durationMs: row.duration_ms,
-					sessionId: get(AI_ATTR_MAP.sessionId),
+					sessionId:
+						get(AI_ATTR_MAP.sessionId) ?? get(AI_ATTR_MAP.genAiConversationId),
 					userId: get(AI_ATTR_MAP.userId),
 					finishReason: get(AI_ATTR_MAP.finishReason),
 					promptMessages,
@@ -3257,7 +3386,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				const limit = input.limit ?? 20
 
 				return yield* Effect.gen(function* () {
-					const { clauses, params } = buildAiWhereClauses(input, cutoff)
+					const { source, clauses, params } = buildAiWhereClauses(
+						input,
+						cutoff,
+						{ hasAiIndex, hasAttrFts },
+					)
 
 					// For status groupBy, we can do it purely from the spans table
 					if (input.groupBy === "status") {
@@ -3268,7 +3401,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						}>(
 							`
 						SELECT s.status AS grp, COUNT(*) AS count, AVG(s.duration_ms) AS avg_dur
-						FROM ${aiSpanSourceFor(input.traceId != null)}
+						FROM ${source}
 						WHERE ${clauses.join(" AND ")}
 						GROUP BY s.status
 						ORDER BY count DESC
@@ -3318,12 +3451,12 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						s.span_id,
 						s.duration_ms,
 						s.status
-					FROM ${aiSpanSourceFor(input.traceId != null)}
+					FROM ${source}
 					LEFT JOIN span_attributes AS ga
-						ON ga.trace_id = s.trace_id AND ga.span_id = s.span_id AND ga.key = ?
+						ON ga.trace_id = s.trace_id AND ga.span_id = s.span_id AND ga.key = '${groupByAttrKey}'
 					WHERE ${clauses.join(" AND ")}
 				`,
-						[groupByAttrKey, ...params],
+						params,
 					)
 
 					// Group and aggregate in JS (need p95 and token aggregation)
