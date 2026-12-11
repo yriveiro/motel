@@ -166,6 +166,8 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `MOTEL_OTEL_LOG_LIMIT`: defaults to `80`
 - `MOTEL_OTEL_RETENTION_HOURS`: defaults to `168` (7d)
 - `MOTEL_OTEL_MAX_DB_SIZE_MB`: defaults to `1024` (size-based retention cap)
+- `MOTEL_OTEL_MAX_SPANS`: defaults to `1000000` (stored span-count retention cap)
+- `MOTEL_OTEL_RETENTION_PASS_BUDGET_MS`: defaults to `500` (maximum writer time per retention pass)
 - `MOTEL_OTEL_MAX_BODY_MB`: defaults to `128` (maximum OTLP HTTP request body before and after decompression. Larger requests fail with a 400 `google.rpc.Status`.)
 - `MOTEL_OTEL_RETENTION_TRACE_BATCH`: defaults to `100` completed traces per cleanup pass
 - `MOTEL_OTEL_RETENTION_LOG_BATCH`: defaults to `5000` logs per cleanup pass
