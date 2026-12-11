@@ -39,6 +39,7 @@ const readConfig = (overrides: Record<string, string>) => {
 				readonly maxDbSizeMb: number
 				readonly maxBodySizeMb: number
 				readonly retentionTraceBatch: number
+				readonly retentionSpanBatch: number
 				readonly retentionLogBatch: number
 				readonly evictionLowWaterPercent: number
 				readonly retentionIntervalSeconds: number
@@ -70,6 +71,7 @@ describe("config defaults", () => {
 					maxDbSizeMb: 1024,
 					maxBodySizeMb: 128,
 					retentionTraceBatch: 100,
+					retentionSpanBatch: 1000,
 					retentionLogBatch: 5000,
 					evictionLowWaterPercent: 90,
 					retentionIntervalSeconds: 10,
@@ -184,6 +186,7 @@ describe("config numeric fallbacks", () => {
 			MOTEL_OTEL_MAX_DB_SIZE_MB: "abc",
 			MOTEL_OTEL_MAX_BODY_MB: "1e3",
 			MOTEL_OTEL_RETENTION_TRACE_BATCH: "200",
+			MOTEL_OTEL_RETENTION_SPAN_BATCH: "4000",
 			MOTEL_OTEL_RETENTION_LOG_BATCH: "2500",
 			MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT: "80",
 			MOTEL_OTEL_RETENTION_INTERVAL_SECONDS: "30",
@@ -195,6 +198,7 @@ describe("config numeric fallbacks", () => {
 		expect(result.config.otel.maxDbSizeMb).toBe(1024)
 		expect(result.config.otel.maxBodySizeMb).toBe(1)
 		expect(result.config.otel.retentionTraceBatch).toBe(200)
+		expect(result.config.otel.retentionSpanBatch).toBe(4000)
 		expect(result.config.otel.retentionLogBatch).toBe(2500)
 		expect(result.config.otel.evictionLowWaterPercent).toBe(80)
 		expect(result.config.otel.retentionIntervalSeconds).toBe(30)

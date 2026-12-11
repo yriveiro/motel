@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, ManagedRuntime, References } from "effect"
-import type { TelemetryStore as TelemetryStoreService } from "./TelemetryStore.js"
 
 const directory = mkdtempSync(join(tmpdir(), "motel-retention-"))
 const databasePath = join(directory, "telemetry.sqlite")
@@ -14,15 +13,13 @@ process.env.MOTEL_OTEL_DB_PATH = databasePath
 const MIB = 1024 * 1024
 
 describe("low-water retention", () => {
-	let runtime: ManagedRuntime.ManagedRuntime<TelemetryStoreService, never>
+	let runtime: ReturnType<typeof makeRuntime>
 	let TelemetryStore: typeof import("./TelemetryStore.ts")["TelemetryStore"]
+	let makeLayer: typeof import("./TelemetryStore.ts")["makeTelemetryStoreLayer"]
 
-	beforeAll(async () => {
-		const suffix = `?retention=${Date.now()}`
-		const module = await import(`./TelemetryStore.ts${suffix}`)
-		TelemetryStore = module.TelemetryStore
-		runtime = ManagedRuntime.make(
-			module.makeTelemetryStoreLayer({
+	const makeRuntime = () =>
+		ManagedRuntime.make(
+			makeLayer({
 				readonly: false,
 				runRetention: false,
 				databasePath,
@@ -30,35 +27,47 @@ describe("low-water retention", () => {
 				evictionLowWaterPercent: 90,
 			}),
 		)
+
+	const seedTraces = (seed: Database, firstIndex: number, count: number) => {
+		const today = Date.now()
+		const filler = "x".repeat(16_000)
+		const insertSpan = seed.prepare(
+			`INSERT INTO spans (trace_id, span_id, parent_span_id, service_name, scope_name, operation_name, kind, start_time_ms, end_time_ms, duration_ms, status, attributes_json, resource_json, events_json)
+			 VALUES (?, ?, NULL, 'pressure', 'scope', 'op', 'INTERNAL', ?, ?, 1, 'OK', ?, '{}', '[]')`,
+		)
+		const insertSummary = seed.prepare(
+			`INSERT INTO trace_summaries (trace_id, service_name, root_operation_name, started_at_ms, ended_at_ms, active_span_count, duration_ms, span_count, error_count)
+			 VALUES (?, 'pressure', 'op', ?, ?, 0, 1, 1, 0)`,
+		)
+		seed.exec("BEGIN IMMEDIATE")
+		for (let offset = 0; offset < count; offset++) {
+			const index = firstIndex + offset
+			const traceId = `pressure-${index.toString().padStart(4, "0")}`
+			const startedAt = today - 60_000 + index
+			insertSpan.run(
+				traceId,
+				`span-${index}`,
+				startedAt,
+				startedAt + 1,
+				JSON.stringify({ filler }),
+			)
+			insertSummary.run(traceId, startedAt, startedAt + 1)
+		}
+		seed.exec("COMMIT")
+		seed.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	}
+
+	beforeAll(async () => {
+		const suffix = `?retention=${Date.now()}`
+		const module = await import(`./TelemetryStore.ts${suffix}`)
+		TelemetryStore = module.TelemetryStore
+		makeLayer = module.makeTelemetryStoreLayer
+		runtime = makeRuntime()
 		await runtime.runPromise(Effect.flatMap(TelemetryStore, () => Effect.void))
 
 		const seed = new Database(databasePath)
 		try {
-			const today = Date.now()
-			const filler = "x".repeat(16_000)
-			const insertSpan = seed.prepare(
-				`INSERT INTO spans (trace_id, span_id, parent_span_id, service_name, scope_name, operation_name, kind, start_time_ms, end_time_ms, duration_ms, status, attributes_json, resource_json, events_json)
-				 VALUES (?, ?, NULL, 'pressure', 'scope', 'op', 'INTERNAL', ?, ?, 1, 'OK', ?, '{}', '[]')`,
-			)
-			const insertSummary = seed.prepare(
-				`INSERT INTO trace_summaries (trace_id, service_name, root_operation_name, started_at_ms, ended_at_ms, active_span_count, duration_ms, span_count, error_count)
-				 VALUES (?, 'pressure', 'op', ?, ?, 0, 1, 1, 0)`,
-			)
-			seed.exec("BEGIN IMMEDIATE")
-			for (let index = 0; index < 620; index++) {
-				const traceId = `pressure-${index.toString().padStart(4, "0")}`
-				const startedAt = today - 60_000 + index
-				insertSpan.run(
-					traceId,
-					`span-${index}`,
-					startedAt,
-					startedAt + 1,
-					JSON.stringify({ filler }),
-				)
-				insertSummary.run(traceId, startedAt, startedAt + 1)
-			}
-			seed.exec("COMMIT")
-			seed.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+			seedTraces(seed, 0, 620)
 		} finally {
 			seed.close()
 		}
@@ -147,5 +156,48 @@ describe("low-water retention", () => {
 			),
 		)
 		expect(traceCount()).toBe(before)
+	})
+
+	it("persists the drain flag across a store restart", async () => {
+		const seed = new Database(databasePath)
+		try {
+			seedTraces(seed, 1_000, 300)
+		} finally {
+			seed.close()
+		}
+
+		const runPass = () =>
+			runtime.runPromise(
+				Effect.flatMap(TelemetryStore, (store) => store.runRetentionNow).pipe(
+					Effect.provideService(References.MinimumLogLevel, "None"),
+				),
+			)
+
+		const readFlag = () => {
+			const probe = new Database(databasePath, { readonly: true })
+			try {
+				const row = probe
+					.query(`SELECT value FROM motel_maintenance WHERE key = 'size_drain'`)
+					.get() as { value: string } | null
+				return row?.value ?? null
+			} finally {
+				probe.close()
+			}
+		}
+
+		await runPass()
+		expect(readFlag()).toBe("1")
+		const afterFirstPass = traceCount()
+
+		// A fresh store must resume the drain from the persisted flag.
+		await runtime.dispose()
+		runtime = makeRuntime()
+		await runtime.runPromise(Effect.flatMap(TelemetryStore, () => Effect.void))
+
+		for (let pass = 0; pass < 40 && readFlag() === "1"; pass++) {
+			await runPass()
+		}
+		expect(readFlag()).toBe("0")
+		expect(traceCount()).toBeLessThan(afterFirstPass)
 	})
 })

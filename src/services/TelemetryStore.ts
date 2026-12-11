@@ -46,6 +46,7 @@ import {
 	stringifyValue,
 } from "../otlp.js"
 import { START_TIMEOUT_MS } from "../timeouts.js"
+import { takeTracesBySpanBudget } from "./retentionBatch.js"
 
 interface SpanRow {
 	readonly trace_id: string
@@ -1463,7 +1464,21 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					100),
 		)
 		const evictStartBytes = Math.floor(maxDbSizeBytes * 0.95)
-		let draining = false
+
+		// The drain spans several passes. A restarted or reloaded collector
+		// must remember it, so the flag lives in `motel_maintenance` instead
+		// of process memory.
+		const isDraining = Effect.gen(function* () {
+			const row = (yield* queryRows<{ value: string }>(
+				`SELECT value FROM motel_maintenance WHERE key = 'size_drain'`,
+			))[0]
+			return row?.value === "1"
+		})
+		const setDraining = (value: boolean) =>
+			execute(
+				`INSERT INTO motel_maintenance(key, value) VALUES ('size_drain', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+				[value ? "1" : "0"],
+			)
 
 		const liveBytes = Effect.gen(function* () {
 			const pageCount =
@@ -1482,6 +1497,13 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		/** Deletes every row reachable from the trace ids, in 500-id batches. */
 		const evictTraces = (traceIds: readonly string[]) =>
 			Effect.gen(function* () {
+				if (traceIds.length === 0) return 0
+				// The FTS delete runs once for the whole batch: it is keyed by
+				// trace id and does not need the 500-row split.
+				yield* execute(
+					`DELETE FROM span_operation_fts WHERE trace_id IN ${jsonValues}`,
+					[JSON.stringify(traceIds)],
+				).pipe(Effect.ignore)
 				const BATCH_SIZE = 500
 				for (let offset = 0; offset < traceIds.length; offset += BATCH_SIZE) {
 					const batch = JSON.stringify(
@@ -1491,10 +1513,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						`DELETE FROM span_attributes WHERE trace_id IN ${jsonValues}`,
 						[batch],
 					)
-					yield* execute(
-						`DELETE FROM span_operation_fts WHERE trace_id IN ${jsonValues}`,
-						[batch],
-					).pipe(Effect.ignore)
 					yield* execute(`DELETE FROM spans WHERE trace_id IN ${jsonValues}`, [
 						batch,
 					])
@@ -1558,15 +1576,20 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					// target. The flag carries the drain across passes until a
 					// pass-start measurement lands at or below the target.
 					const live = yield* liveBytes
-					draining =
+					const draining = yield* isDraining
+					const nextDraining =
 						live > lowWaterBytes && (draining || live > evictStartBytes)
-					if (draining) {
-						const oldest = yield* queryRows<{ trace_id: string }>(
-							`SELECT trace_id FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
+					if (nextDraining !== draining) yield* setDraining(nextDraining)
+					if (nextDraining) {
+						const oldest = yield* queryRows<{
+							trace_id: string
+							span_count: number
+						}>(
+							`SELECT trace_id, span_count FROM trace_summaries WHERE active_span_count = 0 ORDER BY started_at_ms ASC LIMIT ?`,
 							[config.otel.retentionTraceBatch],
 						)
 						evictedTraces += yield* evictTraces(
-							oldest.map((row) => row.trace_id),
+							takeTracesBySpanBudget(oldest, config.otel.retentionSpanBatch),
 						)
 						deletedLogs =
 							(yield* evictOldestLogs(config.otel.retentionLogBatch)) ||
