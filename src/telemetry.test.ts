@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test"
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Exit, Fiber, References } from "effect"
+import { Effect, Exit, Fiber, ManagedRuntime, References } from "effect"
 import { TestClock } from "effect/testing"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
 import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
@@ -24,6 +24,9 @@ describe("motel telemetry store", () => {
 	let TelemetryStore: Awaited<
 		typeof import("./services/TelemetryStore.ts")
 	>["TelemetryStore"]
+	let makeTelemetryStoreLayer: Awaited<
+		typeof import("./services/TelemetryStore.ts")
+	>["makeTelemetryStoreLayer"]
 	let queryWorkerBootstrapSchedule: Awaited<
 		typeof import("./services/TelemetryStore.ts")
 	>["queryWorkerBootstrapSchedule"]
@@ -36,9 +39,11 @@ describe("motel telemetry store", () => {
 		process.env.MOTEL_OTEL_RETENTION_HOURS = "24"
 		const suffix = `?test=${Date.now()}`
 		;({ storeRuntime } = await import(`./runtime.ts${suffix}`))
-		;({ TelemetryStore, queryWorkerBootstrapSchedule } = await import(
-			`./services/TelemetryStore.ts${suffix}`
-		))
+		;({
+			TelemetryStore,
+			queryWorkerBootstrapSchedule,
+			makeTelemetryStoreLayer,
+		} = await import(`./services/TelemetryStore.ts${suffix}`))
 		;({ motelOpenApiSpec } = await import(`./httpApi.ts${suffix}`))
 
 		const nowNanos = BigInt(Date.now()) * 1_000_000n
@@ -1816,6 +1821,109 @@ describe("motel telemetry store", () => {
 		expect(protobufLog?.body).toBe("hello")
 		expect(jsonLog?.body).toBe("hello")
 		expect(jsonLog?.attributes).toEqual(protobufLog?.attributes)
+	})
+
+	it("drops the duplicate attribute indexes and serves AI calls through the AI span index", async () => {
+		const indexes = (path: string) => {
+			const probe = new Database(path, { readonly: true })
+			try {
+				return (
+					probe
+						.query(
+							`SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_span_attributes_trace_span', 'idx_log_attributes_log_id', 'idx_spans_ai_time') ORDER BY name`,
+						)
+						.all() as Array<{ name: string }>
+				).map((row) => row.name)
+			} finally {
+				probe.close()
+			}
+		}
+
+		expect(indexes(dbPath)).toEqual(["idx_spans_ai_time"])
+		const indexSql = new Database(dbPath, { readonly: true })
+		try {
+			expect(
+				indexSql
+					.query(
+						`SELECT sql FROM sqlite_master WHERE name = 'idx_spans_ai_time'`,
+					)
+					.get(),
+			).toEqual({
+				sql: "CREATE INDEX idx_spans_ai_time ON spans(start_time_ms DESC) WHERE operation_name LIKE 'ai.%'",
+			})
+		} finally {
+			indexSql.close()
+		}
+
+		// A database that predates the index keeps working through the unindexed source.
+		const expected = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) => store.searchAiCalls({})).pipe(
+				Effect.provideService(References.MinimumLogLevel, "None"),
+			),
+		)
+		expect(expected.length).toBeGreaterThan(0)
+
+		const legacyPath = join(tempDir, "ai-index-legacy.sqlite")
+		const source = new Database(dbPath, { readonly: true })
+		try {
+			source.exec(`VACUUM INTO '${legacyPath}'`)
+		} finally {
+			source.close()
+		}
+		const legacy = new Database(legacyPath)
+		try {
+			legacy.exec("DROP INDEX idx_spans_ai_time")
+			legacy.exec(
+				"CREATE INDEX idx_span_attributes_trace_span ON span_attributes(trace_id, span_id)",
+			)
+			legacy.exec(
+				"CREATE INDEX idx_log_attributes_log_id ON log_attributes(log_id)",
+			)
+		} finally {
+			legacy.close()
+		}
+
+		const writer = ManagedRuntime.make(
+			makeTelemetryStoreLayer({
+				readonly: false,
+				runRetention: false,
+				databasePath: legacyPath,
+			}),
+		)
+		try {
+			await writer.runPromise(Effect.flatMap(TelemetryStore, () => Effect.void))
+		} finally {
+			await writer.dispose()
+		}
+		// The writer upgrades the legacy database: duplicates go, the AI index arrives.
+		expect(indexes(legacyPath)).toEqual(["idx_spans_ai_time"])
+
+		const strip = new Database(legacyPath)
+		try {
+			strip.exec("DROP INDEX idx_spans_ai_time")
+		} finally {
+			strip.close()
+		}
+
+		const writerAgain = ManagedRuntime.make(
+			makeTelemetryStoreLayer({
+				readonly: true,
+				runRetention: false,
+				databasePath: legacyPath,
+			}),
+		)
+		try {
+			const actual = await writerAgain.runPromise(
+				Effect.flatMap(TelemetryStore, (store) => store.searchAiCalls({})).pipe(
+					Effect.provideService(References.MinimumLogLevel, "None"),
+				),
+			)
+			expect(actual.map((call) => call.spanId)).toEqual(
+				expected.map((call) => call.spanId),
+			)
+		} finally {
+			await writerAgain.dispose()
+		}
 	})
 
 	it("bounds the query worker bootstrap retry", async () => {
