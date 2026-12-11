@@ -250,4 +250,24 @@ describe("readDaemonStatus and startDaemon", () => {
 		expect(await readDaemonStatus(lifecycle)).toEqual(status)
 		expect(await startDaemon(lifecycle)).toEqual(status)
 	})
+
+	test("starts only through the supplied lifecycle start effect", async () => {
+		const events: string[] = []
+		const status = conflictStatus()
+		const record = (name: string) =>
+			Effect.sync(() => {
+				events.push(name)
+				return status
+			})
+		const lifecycle = {
+			status: record("lifecycle:status"),
+			start: record("lifecycle:start"),
+			stop: record("lifecycle:stop"),
+			restart: record("lifecycle:restart"),
+		} as MotelLifecycle
+
+		await startDaemon(lifecycle)
+
+		expect(events).toEqual(["lifecycle:start"])
+	})
 })

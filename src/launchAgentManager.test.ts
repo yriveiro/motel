@@ -553,6 +553,30 @@ describe("LaunchAgent manager", () => {
 		).toBe(true)
 	})
 
+	test("bootstraps an unloaded service before restarting it", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "not-loaded",
+		})
+
+		const status = await Effect.runPromise(harness.manager.restart)
+
+		expect(status.running).toBe(true)
+		const bootstrap = harness.commands.findIndex((command) =>
+			command.startsWith("launchctl bootstrap"),
+		)
+		const enable = harness.commands.findIndex((command) =>
+			command.startsWith("launchctl enable"),
+		)
+		const kickstart = harness.commands.findIndex((command) =>
+			command.startsWith("launchctl kickstart -k"),
+		)
+		expect(bootstrap).toBeGreaterThan(-1)
+		expect(enable).toBeGreaterThan(bootstrap)
+		expect(kickstart).toBeGreaterThan(enable)
+	})
+
 	test("replaces a malformed plist when replace is set", async () => {
 		const harness = makeHarness({
 			installed: true,
@@ -614,7 +638,13 @@ describe("LaunchAgent manager", () => {
 		await expect(
 			Effect.runPromise(harness.manager.install(false)),
 		).rejects.toThrow(/required executable is missing/)
+		const missingExecutable = spec.programArguments[1]
+		expect(missingExecutable).toBeDefined()
+		await expect(
+			Effect.runPromise(harness.manager.install(false)),
+		).rejects.toThrow(missingExecutable ?? "")
 		expect(harness.writes).toBe(0)
+		expect(harness.commands).toEqual([])
 	})
 
 	test("fails closed on non-macOS hosts without spawning anything", async () => {
