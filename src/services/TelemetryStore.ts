@@ -1,3 +1,4 @@
+import { statSync } from "node:fs"
 import { dirname } from "node:path"
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
 import { SqliteClient } from "@effect/sql-sqlite-bun"
@@ -12,6 +13,7 @@ import {
 	FileSystem,
 	Layer,
 	Schedule,
+	Scope,
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Semaphore from "effect/Semaphore"
@@ -1012,65 +1014,217 @@ const writeSearchMarker = (client: SqlClient, key: string, value: string) =>
 		)
 		.pipe(Effect.ignore)
 
-interface SimpleSearchIndex {
+interface SearchIndex {
+	readonly table: string
+	readonly content: string
 	readonly markerKey: string
-	readonly sourceTable: string
-	readonly idColumn: string
-	readonly insertSql: string
-	readonly clearSql: string
+	readonly readinessKey: "spanOperation" | "logBody"
+	readonly statements: ReadonlyArray<string>
 }
 
-/**
- * A missing marker means the index shape is unknown, so the table is
- * rebuilt in the background and queries fall back to LIKE until the marker
- * is current. A new database has no source rows and is marked complete
- * without a scan.
- */
-const repairSimpleSearchIndex = (
+const SEARCH_INDEXES: ReadonlyArray<SearchIndex> = [
+	{
+		table: "span_operation_fts",
+		content: "spans",
+		markerKey: "span_operation_fts_v1",
+		readinessKey: "spanOperation",
+		statements: [
+			`CREATE VIRTUAL TABLE IF NOT EXISTS span_operation_fts USING fts5(
+				operation_name,
+				content='spans',
+				content_rowid='rowid',
+				tokenize='unicode61'
+			)`,
+			`CREATE TRIGGER IF NOT EXISTS span_operation_fts_ai AFTER INSERT ON spans BEGIN
+				INSERT INTO span_operation_fts(rowid, operation_name) VALUES (new.rowid, new.operation_name);
+			END`,
+			`CREATE TRIGGER IF NOT EXISTS span_operation_fts_ad AFTER DELETE ON spans BEGIN
+				INSERT INTO span_operation_fts(span_operation_fts, rowid, operation_name) VALUES ('delete', old.rowid, old.operation_name);
+			END`,
+			`CREATE TRIGGER IF NOT EXISTS span_operation_fts_au AFTER UPDATE OF operation_name ON spans
+			WHEN old.operation_name IS NOT new.operation_name BEGIN
+				INSERT INTO span_operation_fts(span_operation_fts, rowid, operation_name) VALUES ('delete', old.rowid, old.operation_name);
+				INSERT INTO span_operation_fts(rowid, operation_name) VALUES (new.rowid, new.operation_name);
+			END`,
+		],
+	},
+	{
+		table: "log_body_fts",
+		content: "logs",
+		markerKey: "log_body_fts_v1",
+		readinessKey: "logBody",
+		statements: [
+			`CREATE VIRTUAL TABLE IF NOT EXISTS log_body_fts USING fts5(
+				body,
+				content='logs',
+				content_rowid='id',
+				tokenize='unicode61'
+			)`,
+			`CREATE TRIGGER IF NOT EXISTS log_body_fts_ai AFTER INSERT ON logs BEGIN
+				INSERT INTO log_body_fts(rowid, body) VALUES (new.id, new.body);
+			END`,
+			`CREATE TRIGGER IF NOT EXISTS log_body_fts_ad AFTER DELETE ON logs BEGIN
+				INSERT INTO log_body_fts(log_body_fts, rowid, body) VALUES ('delete', old.id, old.body);
+			END`,
+			`CREATE TRIGGER IF NOT EXISTS log_body_fts_au AFTER UPDATE OF body ON logs
+			WHEN old.body IS NOT new.body BEGIN
+				INSERT INTO log_body_fts(log_body_fts, rowid, body) VALUES ('delete', old.id, old.body);
+				INSERT INTO log_body_fts(rowid, body) VALUES (new.id, new.body);
+			END`,
+		],
+	},
+]
+
+type SearchIndexLayout = "missing" | "legacy" | "rowid"
+
+const searchIndexLayout = (client: SqlClient, index: SearchIndex) =>
+	queryFirstRow<{ sql: string | null }>(
+		client,
+		`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`,
+		[index.table],
+	).pipe(
+		Effect.map(
+			(row): SearchIndexLayout =>
+				row === null
+					? "missing"
+					: row.sql?.includes(`content='${index.content}'`)
+						? "rowid"
+						: "legacy",
+		),
+	)
+
+const rebuildSearchIndex = (client: SqlClient, index: SearchIndex) =>
+	Effect.gen(function* () {
+		yield* client.unsafe(
+			`INSERT INTO ${index.table}(${index.table}) VALUES ('rebuild')`,
+		)
+		yield* writeSearchMarker(client, index.markerKey, "complete")
+	})
+
+const migrateSearchIndex = (client: SqlClient, index: SearchIndex) =>
+	Effect.gen(function* () {
+		yield* Effect.logWarning(
+			`motel: rebuilding ${index.table} from ${index.content} (one-time migration)`,
+		)
+		yield* client.withTransaction(
+			Effect.gen(function* () {
+				if ((yield* searchIndexLayout(client, index)) !== "legacy") return
+				yield* client.unsafe(`DROP TABLE ${index.table}`)
+				for (const statement of index.statements) {
+					yield* client.unsafe(statement)
+				}
+				yield* rebuildSearchIndex(client, index)
+			}),
+		)
+	}).pipe(
+		Effect.catchCause((cause) =>
+			Effect.logWarning(
+				`motel: ${index.table} migration failed: ${Cause.pretty(cause)}`,
+			),
+		),
+	)
+
+interface SearchReadiness {
+	spanOperation: boolean
+	logBody: boolean
+	aiText: boolean
+}
+
+const initializeSearchIndexes = (
 	client: SqlClient,
-	index: SimpleSearchIndex,
-	setReady: (ready: boolean) => void,
+	readiness: SearchReadiness,
+	runRetention: boolean,
 ) =>
 	Effect.gen(function* () {
-		const marker = yield* readSearchMarker(client, index.markerKey)
-		if (marker === "complete") {
-			setReady(true)
-			return
-		}
-		const sourceCount =
-			(yield* client.unsafe<{ count: number }>(
-				`SELECT COUNT(*) AS count FROM ${index.sourceTable}`,
-			))[0]?.count ?? 0
-		if (sourceCount === 0) {
-			yield* writeSearchMarker(client, index.markerKey, "complete")
-			setReady(true)
-			return
-		}
-		yield* writeSearchMarker(client, index.markerKey, "rebuilding")
-		yield* Effect.forkScoped(
-			Effect.gen(function* () {
-				yield* client.unsafe(index.clearSql)
-				let cursor = 0
-				while (true) {
-					const chunk = yield* client.unsafe<{ last: number | null }>(
-						`SELECT MAX(${index.idColumn}) AS last FROM (SELECT ${index.idColumn} FROM ${index.sourceTable} WHERE ${index.idColumn} > ? ORDER BY ${index.idColumn} LIMIT 500)`,
-						[cursor],
-					)
-					const last = chunk[0]?.last
-					if (last == null) break
-					yield* client.unsafe(index.insertSql, [cursor, last])
-					cursor = last
+		for (const index of SEARCH_INDEXES) {
+			yield* Effect.gen(function* () {
+				const layout = yield* searchIndexLayout(client, index)
+				if (layout === "legacy") {
+					if (!runRetention) return
+					yield* migrateSearchIndex(client, index)
+					if ((yield* searchIndexLayout(client, index)) === "rowid") {
+						readiness[index.readinessKey] = true
+					}
+					return
 				}
-				yield* writeSearchMarker(client, index.markerKey, "complete")
-				setReady(true)
+				for (const statement of index.statements) {
+					yield* client.unsafe(statement)
+				}
+				if ((yield* readSearchMarker(client, index.markerKey)) === "complete") {
+					readiness[index.readinessKey] = true
+					return
+				}
+				const sourceCount =
+					(yield* client.unsafe<{ count: number }>(
+						`SELECT COUNT(*) AS count FROM ${index.content}`,
+					))[0]?.count ?? 0
+				if (sourceCount === 0) {
+					yield* writeSearchMarker(client, index.markerKey, "complete")
+					readiness[index.readinessKey] = true
+					return
+				}
+				yield* writeSearchMarker(client, index.markerKey, "rebuilding")
+				yield* Effect.forkScoped(
+					rebuildSearchIndex(client, index).pipe(
+						Effect.tap(() =>
+							Effect.sync(() => {
+								readiness[index.readinessKey] = true
+							}),
+						),
+						Effect.catchCause((cause) =>
+							Effect.logWarning(
+								`motel: ${index.markerKey} repair failed: ${Cause.pretty(cause)}`,
+							),
+						),
+					),
+				)
 			}).pipe(
 				Effect.catchCause((cause) =>
 					Effect.logWarning(
-						`motel: ${index.markerKey} repair failed: ${Cause.pretty(cause)}`,
+						`motel: ${index.table} setup skipped: ${Cause.pretty(cause)}`,
 					),
 				),
-			),
-		)
+			)
+		}
+		yield* Effect.gen(function* () {
+			const keyList = AI_FTS_KEYS.map((k) => `'${k.replace(/'/g, "''")}'`).join(
+				", ",
+			)
+			yield* client.unsafe(`
+				CREATE VIRTUAL TABLE IF NOT EXISTS span_attr_fts USING fts5(
+					value,
+					content='span_attributes',
+					content_rowid='rowid',
+					tokenize='unicode61 remove_diacritics 2'
+				)
+			`)
+			yield* client.unsafe(`
+				CREATE TRIGGER IF NOT EXISTS span_attr_fts_ai AFTER INSERT ON span_attributes
+				WHEN new.key IN (${keyList})
+				BEGIN
+					INSERT INTO span_attr_fts(rowid, value) VALUES (new.rowid, new.value);
+				END
+			`)
+			yield* client.unsafe(`
+				CREATE TRIGGER IF NOT EXISTS span_attr_fts_ad AFTER DELETE ON span_attributes
+				WHEN old.key IN (${keyList})
+				BEGIN
+					INSERT INTO span_attr_fts(span_attr_fts, rowid, value)
+					VALUES ('delete', old.rowid, old.value);
+				END
+			`)
+			yield* client.unsafe(`
+				CREATE TRIGGER IF NOT EXISTS span_attr_fts_au AFTER UPDATE ON span_attributes
+				WHEN old.key IN (${keyList}) OR new.key IN (${keyList})
+				BEGIN
+					INSERT INTO span_attr_fts(span_attr_fts, rowid, value)
+					VALUES ('delete', old.rowid, old.value);
+					INSERT INTO span_attr_fts(rowid, value)
+					SELECT new.rowid, new.value
+					WHERE new.key IN (${keyList});
+				END
+			`)
+		})
 	})
 
 const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
@@ -1214,7 +1368,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		// version markers. A query emits MATCH only when the matching marker
 		// is current and otherwise falls back to LIKE, so a stale or
 		// half-built index never silently returns empty results.
-		const readiness = {
+		const readiness: SearchReadiness = {
 			spanOperation: false,
 			logBody: false,
 			aiText: false,
@@ -1233,110 +1387,33 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						Effect.catch(() => Effect.succeed(false)),
 					)
 			: true
+		const refreshSearchReadiness = Effect.gen(function* () {
+			for (const index of SEARCH_INDEXES) {
+				if (readiness[index.readinessKey]) continue
+				if ((yield* searchIndexLayout(sqlClient, index)) !== "rowid") {
+					continue
+				}
+				if ((yield* readMarker(index.markerKey)) === "complete") {
+					readiness[index.readinessKey] = true
+				}
+			}
+		}).pipe(Effect.ignore)
+
 		if (opts.readonly) {
+			yield* refreshSearchReadiness
 			const tableExists = (name: string) =>
 				queryFirstRow<{ name: string }>(
 					sqlClient,
 					`SELECT name FROM sqlite_master WHERE type='table' AND name = ?`,
 					[name],
 				).pipe(Effect.map((row) => row !== null))
-			readiness.spanOperation =
-				(yield* tableExists("span_operation_fts")) &&
-				(yield* readMarker("span_operation_fts_v1")) === "complete"
-			readiness.logBody =
-				(yield* tableExists("log_body_fts")) &&
-				(yield* readMarker("log_body_fts_v1")) === "complete"
 			readiness.aiText =
 				(yield* tableExists("span_attr_fts")) &&
 				(yield* readMarker("span_attr_fts_v1")) === aiTextMarker
 		}
 
 		if (!opts.readonly) {
-			yield* sqlClient.unsafe(`
-				CREATE VIRTUAL TABLE IF NOT EXISTS span_operation_fts USING fts5(
-					trace_id UNINDEXED,
-					span_id UNINDEXED,
-					operation_name,
-					tokenize='unicode61'
-				)
-			`)
-			yield* sqlClient.unsafe(`
-				CREATE VIRTUAL TABLE IF NOT EXISTS log_body_fts USING fts5(
-					log_id UNINDEXED,
-					body,
-					tokenize='unicode61'
-				)
-			`)
-
-			// A missing marker means the index shape is unknown: rebuild it in
-			// the background and fall back to LIKE until the marker is current.
-			// A new database has no source rows, so it is marked complete
-			// without a scan.
-			yield* repairSimpleSearchIndex(
-				sqlClient,
-				{
-					markerKey: "span_operation_fts_v1",
-					sourceTable: "spans",
-					idColumn: "rowid",
-					insertSql: `INSERT INTO span_operation_fts(trace_id, span_id, operation_name) SELECT trace_id, span_id, operation_name FROM spans WHERE rowid > ? AND rowid <= ?`,
-					clearSql: "DELETE FROM span_operation_fts",
-				},
-				(ready) => {
-					readiness.spanOperation = ready
-				},
-			)
-			yield* repairSimpleSearchIndex(
-				sqlClient,
-				{
-					markerKey: "log_body_fts_v1",
-					sourceTable: "logs",
-					idColumn: "id",
-					insertSql: `INSERT INTO log_body_fts(log_id, body) SELECT id, body FROM logs WHERE id > ? AND id <= ?`,
-					clearSql: "DELETE FROM log_body_fts",
-				},
-				(ready) => {
-					readiness.logBody = ready
-				},
-			)
-			yield* Effect.gen(function* () {
-				const keyList = AI_FTS_KEYS.map(
-					(k) => `'${k.replace(/'/g, "''")}'`,
-				).join(", ")
-				yield* sqlClient.unsafe(`
-					CREATE VIRTUAL TABLE IF NOT EXISTS span_attr_fts USING fts5(
-						value,
-						content='span_attributes',
-						content_rowid='rowid',
-						tokenize='unicode61 remove_diacritics 2'
-					)
-				`)
-				yield* sqlClient.unsafe(`
-					CREATE TRIGGER IF NOT EXISTS span_attr_fts_ai AFTER INSERT ON span_attributes
-					WHEN new.key IN (${keyList})
-					BEGIN
-						INSERT INTO span_attr_fts(rowid, value) VALUES (new.rowid, new.value);
-					END
-				`)
-				yield* sqlClient.unsafe(`
-					CREATE TRIGGER IF NOT EXISTS span_attr_fts_ad AFTER DELETE ON span_attributes
-					WHEN old.key IN (${keyList})
-					BEGIN
-						INSERT INTO span_attr_fts(span_attr_fts, rowid, value)
-						VALUES ('delete', old.rowid, old.value);
-					END
-				`)
-				yield* sqlClient.unsafe(`
-					CREATE TRIGGER IF NOT EXISTS span_attr_fts_au AFTER UPDATE ON span_attributes
-					WHEN old.key IN (${keyList}) OR new.key IN (${keyList})
-					BEGIN
-						INSERT INTO span_attr_fts(span_attr_fts, rowid, value)
-						VALUES ('delete', old.rowid, old.value);
-						INSERT INTO span_attr_fts(rowid, value)
-						SELECT new.rowid, new.value
-						WHERE new.key IN (${keyList});
-					END
-				`)
-			})
+			yield* initializeSearchIndexes(sqlClient, readiness, opts.runRetention)
 
 			yield* sqlClient
 				.unsafe(
@@ -1479,28 +1556,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				[JSON.stringify(rows)],
 			)
 
-		// The operation index names its span only in UNINDEXED columns, so a
-		// delete by span scans the whole index. Only a re-exported span has rows
-		// to replace; a new span, almost every one, is only inserted.
-		const deleteSpanOperationSearchMany = (
-			spans: ReadonlyArray<readonly [string, string]>,
-		) =>
-			execute(
-				`DELETE FROM span_operation_fts
-				WHERE (trace_id, span_id) IN ${jsonPairs}`,
-				[JSON.stringify(spans)],
-			)
-
-		const insertSpanOperationSearchMany = (
-			operations: ReadonlyArray<readonly [string, string, string]>,
-		) =>
-			execute(
-				`INSERT INTO span_operation_fts (trace_id, span_id, operation_name)
-				SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')
-				FROM json_each(?)`,
-				[JSON.stringify(operations)],
-			)
-
 		const insertLogAttributesMany = (
 			logId: number,
 			attributes: Readonly<Record<string, string>>,
@@ -1513,19 +1568,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					SELECT ?, json_extract(value, '$[0]'), json_extract(value, '$[1]')
 					FROM json_each(?)`,
 					[logId, JSON.stringify(entries)],
-				)
-			})
-
-		const insertLogBodySearchMany = (
-			entries: ReadonlyArray<readonly [string, string]>,
-		) =>
-			Effect.gen(function* () {
-				if (entries.length === 0) return
-				yield* execute(
-					`INSERT INTO log_body_fts (log_id, body)
-					SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
-					FROM json_each(?)`,
-					[JSON.stringify(entries)],
 				)
 			})
 
@@ -1660,12 +1702,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const evictTraces = (traceIds: readonly string[]) =>
 			Effect.gen(function* () {
 				if (traceIds.length === 0) return 0
-				// The FTS delete runs once for the whole batch: it is keyed by
-				// trace id and does not need the 500-row split.
-				yield* execute(
-					`DELETE FROM span_operation_fts WHERE trace_id IN ${jsonValues}`,
-					[JSON.stringify(traceIds)],
-				).pipe(Effect.ignore)
 				const BATCH_SIZE = 500
 				for (let offset = 0; offset < traceIds.length; offset += BATCH_SIZE) {
 					const batch = JSON.stringify(
@@ -1779,23 +1815,14 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							)
 						}
 
-						// Log-side orphans (log_attributes + FTS) are keyed by log.id,
-						// so prune what no longer has a parent log row.
+						// Log-side orphans in log_attributes are keyed by log.id,
+						// so prune what no longer has a parent log row. The body
+						// index follows the logs delete trigger.
 						yield* execute(
 							`DELETE FROM log_attributes WHERE rowid IN (SELECT log_attributes.rowid FROM log_attributes WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = log_attributes.log_id) LIMIT ?)`,
 							[config.otel.retentionLogBatch],
 						)
-						let deletedOrphans = (yield* changes()) > 0
-						const orphanFtsDeleted = yield* execute(
-							`DELETE FROM log_body_fts WHERE rowid IN (SELECT rowid FROM log_body_fts WHERE NOT EXISTS (SELECT 1 FROM logs WHERE logs.id = CAST(log_body_fts.log_id AS INTEGER)) LIMIT ?)`,
-							[config.otel.retentionLogBatch],
-						).pipe(
-							Effect.map(() => true),
-							Effect.catch(() => Effect.succeed(false)),
-						)
-						if (orphanFtsDeleted) {
-							deletedOrphans = deletedOrphans || (yield* changes()) > 0
-						}
+						const deletedOrphans = (yield* changes()) > 0
 
 						return evictedTraces > 0 || deletedLogs || deletedOrphans
 					}),
@@ -1988,8 +2015,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		/** The rows an export accumulates while its spans are written in one transaction. */
 		interface SpanWriteBuffer {
 			attributeRows: Array<readonly [string, string, string, string]>
-			touchedOperations: Array<readonly [string, string, string]>
-			replacedOperations: Array<readonly [string, string]>
 			touchedTraceIds: Set<string>
 		}
 
@@ -2077,20 +2102,15 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				if (replaced) {
 					yield* deleteSpanAttributesFor(traceId, spanId)
 					// The same export may list this span again; keep its last
-					// listing in both the attribute and index sets.
+					// listing in the attribute set.
 					buffer.attributeRows = buffer.attributeRows.filter(
 						(attributeRow) =>
 							attributeRow[0] !== traceId || attributeRow[1] !== spanId,
 					)
-					buffer.touchedOperations = buffer.touchedOperations.filter(
-						(operation) => operation[0] !== traceId || operation[1] !== spanId,
-					)
-					buffer.replacedOperations.push([traceId, spanId])
 				}
 				for (const [key, value] of Object.entries(mergedAttributes)) {
 					buffer.attributeRows.push([traceId, spanId, key, value])
 				}
-				buffer.touchedOperations.push([traceId, spanId, operationName])
 				buffer.touchedTraceIds.add(traceId)
 			})
 
@@ -2108,8 +2128,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						Effect.gen(function* () {
 							const buffer: SpanWriteBuffer = {
 								attributeRows: [],
-								touchedOperations: [],
-								replacedOperations: [],
 								touchedTraceIds: new Set(),
 							}
 							for (const resourceSpans of payload.resourceSpans ?? []) {
@@ -2152,7 +2170,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 									}
 								}
 							}
-							const BATCH_SIZE = 500
 							for (
 								let offset = 0;
 								offset < buffer.attributeRows.length;
@@ -2161,24 +2178,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 								yield* insertSpanAttributeRows(
 									buffer.attributeRows.slice(offset, offset + 2000),
 								)
-							}
-							for (
-								let offset = 0;
-								offset < buffer.replacedOperations.length;
-								offset += BATCH_SIZE
-							) {
-								yield* deleteSpanOperationSearchMany(
-									buffer.replacedOperations.slice(offset, offset + BATCH_SIZE),
-								).pipe(Effect.ignore)
-							}
-							for (
-								let offset = 0;
-								offset < buffer.touchedOperations.length;
-								offset += BATCH_SIZE
-							) {
-								yield* insertSpanOperationSearchMany(
-									buffer.touchedOperations.slice(offset, offset + BATCH_SIZE),
-								).pipe(Effect.ignore)
 							}
 							for (const traceId of buffer.touchedTraceIds) {
 								yield* execute(upsertTraceSummarySql, [traceId])
@@ -2203,7 +2202,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			yield* dbGate.withPermits(1)(
 				sqlClient.withTransaction(
 					Effect.gen(function* () {
-						const touchedLogBodies: Array<readonly [string, string]> = []
 						for (const resourceLogs of payload.resourceLogs ?? []) {
 							const resourceAttributes = attributeMap(
 								resourceLogs.resource?.attributes,
@@ -2249,20 +2247,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 									])
 									const logId = yield* lastInsertRowid()
 									yield* insertLogAttributesMany(logId, mergedAttributes)
-									touchedLogBodies.push([String(logId), body])
 									insertedLogs += 1
 								}
 							}
-						}
-						const BATCH_SIZE = 500
-						for (
-							let offset = 0;
-							offset < touchedLogBodies.length;
-							offset += BATCH_SIZE
-						) {
-							yield* insertLogBodySearchMany(
-								touchedLogBodies.slice(offset, offset + BATCH_SIZE),
-							).pipe(Effect.ignore)
 						}
 					}),
 				),
@@ -2396,6 +2383,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const searchTraceSummaries = Effect.fn(
 			"motel/TelemetryStore.searchTraceSummaries",
 		)(function* (input: TraceSearch) {
+			yield* refreshSearchReadiness
 			const cutoff =
 				(yield* Clock.currentTimeMillis) -
 				(input.lookbackMinutes ?? config.otel.traceLookbackMinutes) * 60 * 1000
@@ -2433,7 +2421,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				const ftsQuery = toFtsMatchQuery(input.operation)
 				if (readiness.spanOperation && ftsQuery) {
 					clauses.push(
-						"trace_id IN (SELECT DISTINCT trace_id FROM span_operation_fts WHERE span_operation_fts MATCH ?)",
+						"trace_id IN (SELECT trace_id FROM spans WHERE rowid IN (SELECT rowid FROM span_operation_fts WHERE span_operation_fts MATCH ?))",
 					)
 					params.push(ftsQuery)
 				} else {
@@ -2599,6 +2587,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						: Math.max(limit * 10, 200)
 
 				return yield* Effect.gen(function* () {
+					yield* refreshSearchReadiness
 					// First pass: fetch only the columns needed to filter and
 					// to drive the parent-context lookup. Parsing the heavy
 					// `*_json` blobs is deferred until after we've sliced down
@@ -2619,7 +2608,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					if (input.operation) {
 						const ftsQuery = toFtsMatchQuery(input.operation)
 						if (readiness.spanOperation && ftsQuery) {
-							fromSql += ` INNER JOIN (SELECT trace_id, span_id FROM span_operation_fts WHERE span_operation_fts MATCH ?) AS span_operation_match ON span_operation_match.trace_id = s.trace_id AND span_operation_match.span_id = s.span_id`
+							fromSql += ` INNER JOIN (SELECT rowid AS span_rowid FROM span_operation_fts WHERE span_operation_fts MATCH ?) AS span_operation_match ON span_operation_match.span_rowid = s.rowid`
 							joinParams.push(ftsQuery)
 						} else {
 							clauses.push("s.operation_name LIKE ? COLLATE NOCASE")
@@ -2839,6 +2828,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		) {
 			const now = yield* Clock.currentTimeMillis
 			return yield* Effect.gen(function* () {
+				yield* refreshSearchReadiness
 				const clauses: string[] = []
 				const params: Array<string | number> = []
 
@@ -2862,7 +2852,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					const ftsQuery = toFtsMatchQuery(input.body)
 					if (readiness.logBody && ftsQuery) {
 						clauses.push(
-							`id IN (SELECT CAST(log_id AS INTEGER) FROM log_body_fts WHERE log_body_fts MATCH ?)`,
+							`id IN (SELECT rowid FROM log_body_fts WHERE log_body_fts MATCH ?)`,
 						)
 						params.push(ftsQuery)
 					} else {
@@ -3943,6 +3933,15 @@ export const TelemetryStoreLive = makeTelemetryStoreLayer({
  */
 export const TelemetryStoreWorkerLive = TelemetryStoreLive
 
+const fileIdentity = (path: string): string | null => {
+	try {
+		const stat = statSync(path)
+		return `${stat.dev}:${stat.ino}`
+	} catch {
+		return null
+	}
+}
+
 /**
  * Read-only instance for query-only processes (currently the TUI and
  * HTTP query handlers). Skips every DDL/DML statement at startup so
@@ -3950,10 +3949,83 @@ export const TelemetryStoreWorkerLive = TelemetryStoreLive
  * without racing for the write lock. Provided as TelemetryStoreReadonly
  * — a distinct service identifier so it can coexist with the writer
  * TelemetryStore in the same runtime.
+ *
+ * Follows the file: once the database at the configured path is replaced
+ * (`motel reset`), the next call reopens it. A connection left on the
+ * deleted file fails with "disk I/O error" and pins its disk space until
+ * the process exits.
  */
 export const TelemetryStoreReadonlyLive = Layer.effect(
 	TelemetryStoreReadonly,
-	makeTelemetryStoreEffect({ readonly: true, runRetention: false }),
+	Effect.gen(function* () {
+		const layer = Layer.effect(
+			TelemetryStoreReadonly,
+			makeTelemetryStoreEffect({ readonly: true, runRetention: false }),
+		).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
+		const open = Effect.gen(function* () {
+			const identity = fileIdentity(config.otel.databasePath)
+			const scope = yield* Scope.make()
+			const memoMap = yield* Layer.makeMemoMap
+			const context = yield* Layer.buildWithMemoMap(layer, memoMap, scope).pipe(
+				Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+			)
+			return {
+				identity,
+				scope,
+				store: Context.get(context, TelemetryStoreReadonly),
+			}
+		})
+
+		let current = yield* open
+		yield* Effect.addFinalizer(() => Scope.close(current.scope, Exit.void))
+		const reopenLock = yield* Semaphore.make(1)
+
+		const isCurrent = () => {
+			const identity = fileIdentity(config.otel.databasePath)
+			return identity === null || identity === current.identity
+		}
+		const currentStore = Effect.suspend(() =>
+			isCurrent()
+				? Effect.succeed(current.store)
+				: reopenLock.withPermits(1)(
+						Effect.suspend(() => {
+							if (isCurrent()) return Effect.succeed(current.store)
+							return Effect.gen(function* () {
+								const previous = current
+								current = yield* open
+								yield* Scope.close(previous.scope, Exit.void)
+								return current.store
+							})
+						}),
+					),
+		)
+
+		type Store = TelemetryStoreReadonly["Service"]
+		const delegate = (key: keyof Store): unknown => {
+			if (Effect.isEffect(current.store[key])) {
+				return Effect.flatMap(
+					currentStore,
+					(store) => store[key] as Effect.Effect<unknown, unknown>,
+				)
+			}
+			return (...args: ReadonlyArray<unknown>) =>
+				Effect.flatMap(currentStore, (store) =>
+					(
+						store[key] as (
+							...args: ReadonlyArray<unknown>
+						) => Effect.Effect<unknown, unknown>
+					)(...args),
+				)
+		}
+		return TelemetryStoreReadonly.of(
+			Object.fromEntries(
+				(Object.keys(current.store) as Array<keyof Store>).map((key) => [
+					key,
+					delegate(key),
+				]),
+			) as unknown as Store,
+		)
+	}),
 ).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
 
 export const queryWorkerBootstrapSchedule = Schedule.spaced("50 millis").pipe(
