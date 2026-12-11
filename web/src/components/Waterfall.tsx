@@ -19,7 +19,8 @@ interface WaterfallProps {
 }
 
 const ROW_HEIGHT = 26
-const LABEL_WIDTH = 440
+const MAX_LABEL_WIDTH = 440
+const MIN_LABEL_WIDTH = 260
 const AXIS_HEIGHT = 26
 const TICK_COUNT = 5
 const INDENT = 16
@@ -46,6 +47,10 @@ export function Waterfall({
 }: WaterfallProps) {
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const timelineRef = useRef<HTMLDivElement>(null)
+	const [containerWidth, setContainerWidth] = useState(MAX_LABEL_WIDTH * 2)
+	const labelWidth = Math.round(
+		Math.max(MIN_LABEL_WIDTH, Math.min(MAX_LABEL_WIDTH, containerWidth * 0.46)),
+	)
 
 	// View window in fractional units of total trace duration: [0..1]
 	const [view, setView] = useState<TimelineView>({ start: 0, end: 1 })
@@ -55,6 +60,16 @@ export function Waterfall({
 	useEffect(() => {
 		setView({ start: 0, end: 1 })
 	}, [spans])
+
+	useEffect(() => {
+		const el = scrollRef.current
+		if (!el) return
+		const update = () => setContainerWidth(el.clientWidth)
+		update()
+		const observer = new ResizeObserver(update)
+		observer.observe(el)
+		return () => observer.disconnect()
+	}, [])
 
 	const logCounts = useMemo(() => {
 		const counts = new Map<string, number>()
@@ -206,8 +221,8 @@ export function Waterfall({
 		(e: React.WheelEvent) => {
 			const rect = timelineRef.current?.getBoundingClientRect()
 			if (!rect) return
-			const barColumnLeft = rect.left + LABEL_WIDTH
-			const barColumnWidth = rect.width - LABEL_WIDTH
+			const barColumnLeft = rect.left + labelWidth
+			const barColumnWidth = rect.width - labelWidth
 			if (barColumnWidth <= 0) return
 			// Horizontal scroll → pan
 			if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
@@ -241,7 +256,7 @@ export function Waterfall({
 		const onMove = (e: MouseEvent) => {
 			if (!dragStart.current || !timelineRef.current) return
 			const rect = timelineRef.current.getBoundingClientRect()
-			const barWidth = rect.width - LABEL_WIDTH
+			const barWidth = rect.width - labelWidth
 			if (barWidth <= 0) return
 			const span = view.end - view.start
 			const dx = e.clientX - dragStart.current.x
@@ -264,7 +279,7 @@ export function Waterfall({
 			window.removeEventListener("mousemove", onMove)
 			window.removeEventListener("mouseup", onUp)
 		}
-	}, [view])
+	}, [view, labelWidth])
 
 	if (!spans.length) {
 		return (
@@ -310,7 +325,7 @@ export function Waterfall({
 			>
 				<div
 					className="shrink-0 border-r border-white/10 flex items-center justify-between px-2 text-sm text-zinc-600"
-					style={{ width: LABEL_WIDTH }}
+					style={{ width: labelWidth }}
 				>
 					<span className="tabular-nums">
 						{isZoomed && `${(1 / viewSpan).toFixed(1)}×`}
@@ -359,7 +374,7 @@ export function Waterfall({
 				{/* Full-height gridlines aligned with view ticks */}
 				<div
 					className="absolute pointer-events-none"
-					style={{ left: LABEL_WIDTH, right: 0, top: 0, bottom: 0 }}
+					style={{ left: labelWidth, right: 0, top: 0, bottom: 0 }}
 				>
 					{ticks.slice(1, -1).map((t) => (
 						<div
@@ -418,7 +433,7 @@ export function Waterfall({
 							{/* Label column */}
 							<div
 								className="shrink-0 flex items-center gap-1.5 overflow-hidden border-r border-white/5 pr-2 relative"
-								style={{ width: LABEL_WIDTH, paddingLeft: labelIndent }}
+								style={{ width: labelWidth, paddingLeft: labelIndent }}
 							>
 								{Array.from({ length: span.depth }, (_, i) => (
 									<div
