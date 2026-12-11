@@ -70,6 +70,7 @@ const makeHarness = (
 	let launchctl = options.launchctl ?? "not-loaded"
 	let health: DaemonStatus = { ...baseHealth(), ...options.health }
 	const commands: string[] = []
+	const events: string[] = []
 	const files = new Set<string>()
 	let writes = 0
 	let written = ""
@@ -92,11 +93,13 @@ const makeHarness = (
 		},
 		mkdir: async () => undefined,
 		writeFile: async (file, contents) => {
+			events.push("writeFile")
 			writes += 1
 			written = contents
 			files.add(file)
 		},
 		rename: async (from, to) => {
+			events.push(`rename:${to}`)
 			files.delete(from)
 			if (to === spec.plistPath) {
 				installed = true
@@ -105,11 +108,14 @@ const makeHarness = (
 			}
 		},
 		unlink: async (file) => {
+			events.push(`unlink:${file}`)
 			files.delete(file)
 			if (file === spec.plistPath) installed = false
 		},
 		run: async (command, args) => {
-			commands.push([command, ...args].join(" "))
+			const joined = [command, ...args].join(" ")
+			commands.push(joined)
+			events.push(`run:${joined}`)
 			if (command === "plutil" && args[0] === "-lint") {
 				return options.lintFails
 					? { exitCode: 1, stdout: "", stderr: "bad plist" }
@@ -222,6 +228,7 @@ const makeHarness = (
 	return {
 		manager,
 		commands,
+		events,
 		files,
 		get installed() {
 			return installed
@@ -634,5 +641,152 @@ describe("LaunchAgent manager", () => {
 		)
 		expect(harness.commands).toHaveLength(0)
 		expect(harness.touches).toBe(0)
+	})
+
+	test("boots out the loaded target before replacing a divergent plist on install", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: { ...plistValue(spec), Label: "other" },
+			launchctl: "loaded",
+		})
+
+		const status = await Effect.runPromise(harness.manager.install(true))
+
+		expect(status.configuration).toBe("equivalent")
+		const bootout = harness.events.indexOf(
+			`run:launchctl bootout ${spec.target}`,
+		)
+		expect(bootout).toBeGreaterThan(-1)
+		expect(
+			harness.events.indexOf(`run:launchctl print ${spec.target}`),
+		).toBeLessThan(bootout)
+		expect(harness.events.indexOf("writeFile")).toBeGreaterThan(bootout)
+		expect(harness.events.indexOf(`rename:${spec.plistPath}`)).toBeGreaterThan(
+			bootout,
+		)
+		expect(
+			harness.events.indexOf(
+				`run:launchctl bootstrap ${spec.domain} ${spec.plistPath}`,
+			),
+		).toBeGreaterThan(bootout)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith(`launchctl bootout ${spec.domain} `),
+			),
+		).toBe(false)
+	})
+
+	test("aborts install replacement before writing when target bootout fails", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: { ...plistValue(spec), Label: "other" },
+			launchctl: "loaded",
+			bootoutFails: true,
+		})
+
+		await expect(
+			Effect.runPromise(harness.manager.install(true)),
+		).rejects.toThrow(/bootout failed/)
+
+		expect(harness.commands).toContain(`launchctl bootout ${spec.target}`)
+		expect(harness.writes).toBe(0)
+		expect(harness.events).not.toContain("writeFile")
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootstrap"),
+			),
+		).toBe(false)
+		expect(harness.installed).toBe(true)
+		expect(harness.plist?.Label).toBe("other")
+	})
+
+	test("boots out the loaded target before unlinking on stop and uninstall", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "loaded",
+			health: {
+				running: true,
+				managed: true,
+				service: MOTEL_SERVICE_ID,
+				pid: 2000,
+				registryPid: 2000,
+				version: "0.2.8",
+			},
+		})
+
+		await Effect.runPromise(harness.manager.stop)
+		expect(harness.events).toContain(`run:launchctl bootout ${spec.target}`)
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith(`launchctl bootout ${spec.domain} `),
+			),
+		).toBe(false)
+
+		const removal = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "loaded",
+		})
+		const result = await Effect.runPromise(removal.manager.uninstall)
+		expect(result).toEqual({ removed: true, unloaded: true })
+		const bootout = removal.events.indexOf(
+			`run:launchctl bootout ${spec.target}`,
+		)
+		expect(bootout).toBeGreaterThan(-1)
+		expect(removal.events.indexOf(`unlink:${spec.plistPath}`)).toBeGreaterThan(
+			bootout,
+		)
+		expect(removal.installed).toBe(false)
+	})
+
+	test("does not unlink the plist when uninstall bootout fails", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: plistValue(spec),
+			launchctl: "loaded",
+			bootoutFails: true,
+		})
+
+		await expect(Effect.runPromise(harness.manager.uninstall)).rejects.toThrow(
+			/bootout failed/,
+		)
+
+		expect(harness.commands).toContain(`launchctl bootout ${spec.target}`)
+		expect(harness.events).not.toContain(`unlink:${spec.plistPath}`)
+		expect(harness.installed).toBe(true)
+	})
+
+	test("keeps uninstall a no-op when neither plist nor job is present", async () => {
+		const harness = makeHarness({ installed: false, launchctl: "not-loaded" })
+
+		const result = await Effect.runPromise(harness.manager.uninstall)
+
+		expect(result).toEqual({ removed: false, unloaded: false })
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootout"),
+			),
+		).toBe(false)
+		expect(harness.events).not.toContain(`unlink:${spec.plistPath}`)
+	})
+
+	test("refuses to stop a divergent loaded service without bootout", async () => {
+		const harness = makeHarness({
+			installed: true,
+			plist: { ...plistValue(spec), Label: "other" },
+			launchctl: "loaded",
+		})
+
+		await expect(Effect.runPromise(harness.manager.stop)).rejects.toThrow(
+			/Cannot stop/,
+		)
+
+		expect(
+			harness.commands.some((command) =>
+				command.startsWith("launchctl bootout"),
+			),
+		).toBe(false)
+		expect(harness.writes).toBe(0)
 	})
 })
