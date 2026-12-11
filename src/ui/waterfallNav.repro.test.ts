@@ -18,6 +18,7 @@ import { afterAll, beforeAll, expect, it } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { runProcess } from "../testProcess.js"
 import { describeRepro, tuistoryPath } from "./tuistoryRepro.ts"
 
 const SESSION = `motel-repro-${Date.now()}`
@@ -26,21 +27,8 @@ const SESSION = `motel-repro-${Date.now()}`
 // tuistory wrappers
 // ---------------------------------------------------------------------------
 
-const tui = async (
-	args: readonly string[],
-): Promise<{ code: number; stdout: string; stderr: string }> => {
-	const proc = Bun.spawn({
-		cmd: [tuistoryPath ?? "tuistory", ...args],
-		stdout: "pipe",
-		stderr: "pipe",
-	})
-	const [stdout, stderr] = await Promise.all([
-		new Response(proc.stdout).text(),
-		new Response(proc.stderr).text(),
-	])
-	const code = await proc.exited
-	return { code, stdout, stderr }
-}
+const tui = (args: readonly string[]) =>
+	runProcess([tuistoryPath ?? "tuistory", ...args])
 
 const snapshot = async () =>
 	(await tui(["snapshot", "--session", SESSION])).stdout

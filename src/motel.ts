@@ -4,6 +4,7 @@ import "./registryEnvBootstrap.js"
 
 import { Effect } from "effect"
 import { applyManagedDaemonEnv } from "./daemon.js"
+import { MOTEL_VERSION } from "./registry.js"
 import {
 	parseServiceCommand,
 	runServiceCommand,
@@ -93,6 +94,13 @@ switch (command) {
 		break
 	}
 
+	case "version":
+	case "--version":
+	case "-v": {
+		console.log(MOTEL_VERSION)
+		break
+	}
+
 	case "help":
 	case "--help":
 	case "-h": {
@@ -104,6 +112,7 @@ switch (command) {
 	motel stop
 	motel restart
 	motel server
+	motel --version
 	motel mcp
 	motel service install [--replace]
 	motel service status

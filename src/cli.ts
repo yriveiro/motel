@@ -304,6 +304,10 @@ try {
 		}
 
 		default: {
+			if (command) {
+				console.error(`Unknown command: ${command}`)
+				process.exitCode = 1
+			}
 			console.log(`Usage:
 	bun run cli services
 	bun run cli traces [service] [limit]
