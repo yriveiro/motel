@@ -73,25 +73,58 @@ const otelConfig = Config.all({
 export const resolveUrl = (base: URL, path: string) =>
 	new URL(path.startsWith("/") ? path.slice(1) : path, base).toString()
 
+const defaultPort = (protocol: string) => (protocol === "https:" ? 443 : 80)
+
+const serializeBaseUrl = (url: URL): string =>
+	`${url.protocol}//${url.host}${url.pathname === "/" ? "" : url.pathname}`
+
+const resolveEndpoint = (raw: {
+	readonly baseUrl?: string
+	readonly queryUrl?: string
+	readonly collectorUrl?: string
+	readonly host?: string
+	readonly port?: number
+}) => {
+	const explicitBaseUrl = raw.baseUrl ?? raw.queryUrl ?? raw.collectorUrl
+	const url = new URL(explicitBaseUrl ?? DEFAULT_BASE_URL)
+	if (raw.host) url.hostname = raw.host
+	if (raw.port) url.port = String(raw.port)
+	const baseUrl =
+		raw.host || raw.port
+			? serializeBaseUrl(url)
+			: (explicitBaseUrl ?? DEFAULT_BASE_URL)
+	const parsedBaseUrl = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`)
+	return {
+		baseUrl,
+		host: raw.host ?? parsedBaseUrl.hostname,
+		port:
+			raw.port ??
+			Number.parseInt(
+				parsedBaseUrl.port || String(defaultPort(parsedBaseUrl.protocol)),
+				10,
+			),
+		parsedBaseUrl,
+	}
+}
+
 export const loadConfig = (environment: NodeJS.ProcessEnv = process.env) => {
 	const raw = Effect.runSync(
 		otelConfig.parse(ConfigProvider.fromEnvRecord(environment)),
 	)
-	const baseUrl =
-		raw.baseUrl ?? raw.queryUrl ?? raw.collectorUrl ?? DEFAULT_BASE_URL
-	const parsedBaseUrl = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`)
+	const endpoint = resolveEndpoint(raw)
 	const explicitServiceName = raw.serviceName ?? null
 	return {
 		otel: {
 			enabled: raw.enabled,
 			serviceName: explicitServiceName ?? DEFAULT_SERVICE_NAME,
-			baseUrl,
-			host: raw.host ?? parsedBaseUrl.hostname,
-			port: raw.port ?? Number.parseInt(parsedBaseUrl.port || "80", 10),
-			queryUrl: baseUrl,
-			exporterUrl: raw.exporterUrl ?? resolveUrl(parsedBaseUrl, "/v1/traces"),
+			baseUrl: endpoint.baseUrl,
+			host: endpoint.host,
+			port: endpoint.port,
+			queryUrl: endpoint.baseUrl,
+			exporterUrl:
+				raw.exporterUrl ?? resolveUrl(endpoint.parsedBaseUrl, "/v1/traces"),
 			logsExporterUrl:
-				raw.logsExporterUrl ?? resolveUrl(parsedBaseUrl, "/v1/logs"),
+				raw.logsExporterUrl ?? resolveUrl(endpoint.parsedBaseUrl, "/v1/logs"),
 			databasePath:
 				raw.databasePath ??
 				path.join(motelStateDir(environment), "telemetry.sqlite"),
