@@ -100,13 +100,17 @@
     "@effect/language-service": "^0.87.5",
     "@types/bun": "^1.4.5",
     "@types/react": "^19.3.3",
+    "esbuild": "0.28.2",
     "tuistory": "0.12.0",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "workerd": "1.20261209.1"
   },
   "dependencies": {
     "@effect/atom-react": "4.2.1",
     "@effect/platform-bun": "4.2.1",
+    "@effect/platform-cloudflare": "4.2.1",
     "@effect/sql-sqlite-bun": "4.2.1",
+    "@effect/sql-sqlite-do": "4.2.1",
     "@opentui/core": "0.9.17",
     "@opentui/react": "0.9.17",
     "effect": "4.2.1",
