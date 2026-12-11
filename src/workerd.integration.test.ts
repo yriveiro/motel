@@ -247,6 +247,19 @@ describe.skipIf(!hasWorkerd)("workerd collector integration", () => {
 			body: JSON.stringify(payload),
 		})
 
+	const readLossCounts = async () => {
+		const response = await request("/api/readiness")
+		const body = (await response.json()) as {
+			readonly lossCounts?: Readonly<Record<string, number>> | undefined
+		}
+		const lossCounts = body.lossCounts ?? {}
+		return {
+			status: response.status,
+			lossCounts,
+			invalid: lossCounts.invalid ?? 0,
+		}
+	}
+
 	beforeAll(async () => {
 		workspace = await fsp.mkdtemp(path.join(os.tmpdir(), "motel-workerd-"))
 		const storeDir = path.join(workspace, "store")
@@ -465,5 +478,51 @@ ${assetsService}  ],
 
 		const readinessResponse = await request("/api/readiness")
 		expect(readinessResponse.status).toBe(200)
+	}, 60_000)
+
+	test("counts malformed ingest refusals in readiness and keeps them across a restart", async () => {
+		const before = await readLossCounts()
+		expect(before.status).toBe(200)
+
+		const badTraces = await request("/v1/traces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: "{not json",
+		})
+		expect(badTraces.status).toBe(400)
+		const afterTraces = await readLossCounts()
+		expect(afterTraces.invalid).toBe(before.invalid + 1)
+
+		const badLogs = await request("/v1/logs", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: "{not json",
+		})
+		expect(badLogs.status).toBe(400)
+		const afterLogs = await readLossCounts()
+		expect(afterLogs.invalid).toBe(before.invalid + 2)
+
+		const good = await postOtlp(
+			"/v1/traces",
+			traceExport({
+				traceId: traceIdFor(0xd004),
+				spanId: "4444444444444444",
+				name: "loss-counts.op",
+				startMs: Date.now(),
+				service,
+			}),
+		)
+		expect(good.status).toBe(200)
+		const afterGood = await readLossCounts()
+		expect(afterGood.invalid).toBe(before.invalid + 2)
+
+		await stopServer()
+		await sleep(300)
+		spawnServer()
+		await waitForHealth(30_000)
+
+		const afterRestart = await readLossCounts()
+		expect(afterRestart.status).toBe(200)
+		expect(afterRestart.invalid).toBe(before.invalid + 2)
 	}, 60_000)
 })

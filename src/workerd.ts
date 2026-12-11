@@ -46,11 +46,13 @@ interface DurableObjectStorageLike {
 		) => {
 			readonly columnNames: readonly string[]
 			raw: () => IterableIterator<readonly unknown[]>
+			toArray: () => ReadonlyArray<Record<string, unknown>>
 		}
 	}
 	transaction: <T>(
 		closure: (txn: DurableObjectTransactionLike) => Promise<T>,
 	) => Promise<T>
+	transactionSync: <T>(closure: () => T) => T
 	setAlarm: (scheduledTime: number) => Promise<void>
 	getAlarm: () => Promise<number | null>
 }
@@ -91,6 +93,70 @@ const COLLECTOR_NAME = "motel-collector"
 const DEFAULT_RETENTION_INTERVAL_SECONDS = 10
 const DEFAULT_MAX_BODY_SIZE_MB = 128
 const MIN_ALARM_DELAY_MS = 100
+
+const LOSS_COUNTS_TABLE_SQL =
+	"CREATE TABLE IF NOT EXISTS ingest_loss_counts (reason TEXT PRIMARY KEY, count INTEGER NOT NULL, last_at INTEGER NOT NULL)"
+
+type LossReason = "invalid" | "queueFull" | "storeFailed"
+
+const lossReasonForStatus = (status: number): LossReason | undefined => {
+	switch (status) {
+		case 400:
+			return "invalid"
+		case 429:
+			return "queueFull"
+		case 500:
+		case 503:
+			return "storeFailed"
+		default:
+			return undefined
+	}
+}
+
+const loadLossCounts = (
+	storage: DurableObjectStorageLike,
+): Record<string, number> => {
+	try {
+		const rows = storage.transactionSync(() => {
+			storage.sql.exec(LOSS_COUNTS_TABLE_SQL)
+			return storage.sql
+				.exec("SELECT reason, count FROM ingest_loss_counts")
+				.toArray()
+		})
+		const loaded: Record<string, number> = {}
+		for (const row of rows) {
+			const reason = row.reason
+			const count = row.count
+			if (typeof reason === "string" && typeof count === "number") {
+				loaded[reason] = count
+			}
+		}
+		return loaded
+	} catch {
+		return {}
+	}
+}
+
+const recordLossCount = (
+	storage: DurableObjectStorageLike,
+	cache: Record<string, number>,
+	reason: LossReason,
+): void => {
+	try {
+		const at = Date.now()
+		storage.transactionSync(() => {
+			storage.sql.exec(LOSS_COUNTS_TABLE_SQL)
+			storage.sql.exec(
+				"INSERT INTO ingest_loss_counts (reason, count, last_at) VALUES (?, 1, ?) ON CONFLICT(reason) DO UPDATE SET count = count + 1, last_at = excluded.last_at",
+				reason,
+				at,
+			)
+		})
+		cache[reason] = (cache[reason] ?? 0) + 1
+	} catch {
+		return
+	}
+}
 
 const DOC_PATHS: Readonly<Record<string, string>> = {
 	debug: "motel-debug/SKILL.md",
@@ -234,10 +300,12 @@ export class MotelCollector extends DurableObjectBase {
 		  ) => Promise<Response>)
 		| undefined
 	private buildPromise: Promise<void> | undefined
+	private lossCounts: Record<string, number> = {}
 
 	constructor(ctx: DurableObjectStateLike, env: MotelEnv) {
 		super(ctx, env)
 		this.ctx.blockConcurrencyWhile(async () => {
+			this.lossCounts = loadLossCounts(this.ctx.storage)
 			await this.ctx.storage.setAlarm(Date.now() + this.retentionIntervalMs())
 		})
 	}
@@ -248,7 +316,17 @@ export class MotelCollector extends DurableObjectBase {
 		if (handler === undefined) {
 			throw new Error("motel workerd collector: handler not built")
 		}
-		return handler(request, handlerContext)
+		const response = await handler(request, handlerContext)
+		if (request.method === "POST") {
+			const pathname = new URL(request.url).pathname
+			if (pathname === "/v1/traces" || pathname === "/v1/logs") {
+				const reason = lossReasonForStatus(response.status)
+				if (reason !== undefined) {
+					recordLossCount(this.ctx.storage, this.lossCounts, reason)
+				}
+			}
+		}
+		return response
 	}
 
 	async alarm(): Promise<void> {
@@ -288,6 +366,7 @@ export class MotelCollector extends DurableObjectBase {
 
 	private makeCollectorLayer() {
 		const progress = this.progress
+		const lossCounts = () => ({ ...this.lossCounts })
 		const storage = this.ctx.storage
 		const doSqlLayer = SqliteDoClient.layer({
 			storage:
@@ -375,7 +454,10 @@ export class MotelCollector extends DurableObjectBase {
 					Context.add(
 						AsyncIngest,
 						AsyncIngest.of({
-							readiness: Effect.sync(() => progress.snapshot()),
+							readiness: Effect.sync(() => ({
+								...progress.snapshot(),
+								lossCounts: lossCounts(),
+							})),
 							ingestTraces,
 							ingestLogs,
 							ping,
