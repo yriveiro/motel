@@ -99,6 +99,8 @@ export class TraceQueryService extends Context.Service<
 			readonly operation?: string | null
 			readonly parentOperation?: string | null
 			readonly status?: "ok" | "error" | null
+			readonly minDurationMs?: number | null
+			readonly sort?: "duration_desc" | "start_desc" | null
 			readonly lookbackMinutes?: number
 			readonly limit?: number
 			readonly attributeFilters?: Readonly<Record<string, string>>

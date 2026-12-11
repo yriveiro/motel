@@ -127,6 +127,8 @@ export interface SpanSearch {
 	readonly operation?: string | null
 	readonly parentOperation?: string | null
 	readonly status?: "ok" | "error" | null
+	readonly minDurationMs?: number | null
+	readonly sort?: "duration_desc" | "start_desc" | null
 	readonly lookbackMinutes?: number
 	readonly limit?: number
 	readonly attributeFilters?: Readonly<Record<string, string>>
@@ -2628,6 +2630,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						clauses.push("s.status = ?")
 						params.push(input.status)
 					}
+					if (input.minDurationMs != null) {
+						clauses.push("s.duration_ms >= ?")
+						params.push(input.minDurationMs)
+					}
 
 					const exactAttrMatch = buildExactAttributeMatchSubquery(
 						"span_attributes",
@@ -2653,6 +2659,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						params.push(...containsAttrMatch.params)
 					}
 
+					const orderBy =
+						input.sort === "duration_desc"
+							? "s.duration_ms DESC, s.start_time_ms DESC"
+							: "s.start_time_ms DESC"
 					const candidateRows = yield* queryRows<{
 						trace_id: string
 						span_id: string
@@ -2666,7 +2676,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						(SELECT p.operation_name FROM spans p WHERE p.trace_id = s.trace_id AND p.span_id = s.parent_span_id) AS parent_operation_name
 					${fromSql}
 					WHERE ${clauses.join(" AND ")}
-					ORDER BY s.start_time_ms DESC
+					ORDER BY ${orderBy}
 					LIMIT ?
 				`,
 						[...joinParams, ...params, candidateLimit],
