@@ -206,6 +206,39 @@ type InternalTraceSpanItem = TraceSpanItem & {
 const isSpanRunning = (startTimeMs: number, endTimeMs: number) =>
 	endTimeMs <= 0 || endTimeMs < startTimeMs
 
+/**
+ * The columns compared to decide whether an exporter resent an export we
+ * already stored. `duration_ms` is derived from the two timestamps.
+ */
+const storedSpanColumns = [
+	"parent_span_id",
+	"service_name",
+	"scope_name",
+	"operation_name",
+	"kind",
+	"start_time_ms",
+	"end_time_ms",
+	"status",
+	"attributes_json",
+	"resource_json",
+	"events_json",
+] as const
+
+/** Whether a stored span row already holds exactly these values, in `storedSpanColumns` order. */
+const sameStoredSpan = (
+	stored: Record<string, unknown>,
+	values: ReadonlyArray<string | number | null>,
+) =>
+	storedSpanColumns.every((column, index) => {
+		const value = stored[column]
+		return (typeof value === "bigint" ? Number(value) : value) === values[index]
+	})
+
+/** List-valued inputs bind as one JSON array, not one placeholder per value. */
+const jsonValues = "(SELECT value FROM json_each(?))"
+const jsonPairs =
+	"(SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))"
+
 const liveDurationMs = (
 	startTimeMs: number,
 	endTimeMs: number,
@@ -1030,38 +1063,42 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				[traceId, spanId],
 			)
 
-		const insertSpanAttributesMany = (
-			traceId: string,
-			spanId: string,
-			attributes: Readonly<Record<string, string>>,
+		/**
+		 * One statement stores a whole export's attribute rows. The list travels
+		 * as a single JSON parameter, so the statement never grows with the
+		 * number of rows or attributes.
+		 */
+		const insertSpanAttributeRows = (
+			rows: ReadonlyArray<readonly [string, string, string, string]>,
 		) =>
-			Effect.gen(function* () {
-				const entries = Object.entries(attributes)
-				if (entries.length === 0) return
-				yield* execute(
-					`INSERT INTO span_attributes (trace_id, span_id, key, value) VALUES ${entries.map(() => "(?, ?, ?, ?)").join(", ")}`,
-					entries.flatMap(([key, value]) => [traceId, spanId, key, value]),
-				)
-			})
+			execute(
+				`INSERT INTO span_attributes (trace_id, span_id, key, value)
+				SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]')
+				FROM json_each(?)`,
+				[JSON.stringify(rows)],
+			)
 
-		const updateSpanOperationSearchMany = (
+		// The operation index names its span only in UNINDEXED columns, so a
+		// delete by span scans the whole index. Only a re-exported span has rows
+		// to replace; a new span, almost every one, is only inserted.
+		const deleteSpanOperationSearchMany = (
+			spans: ReadonlyArray<readonly [string, string]>,
+		) =>
+			execute(
+				`DELETE FROM span_operation_fts
+				WHERE (trace_id, span_id) IN ${jsonPairs}`,
+				[JSON.stringify(spans)],
+			)
+
+		const insertSpanOperationSearchMany = (
 			operations: ReadonlyArray<readonly [string, string, string]>,
 		) =>
-			Effect.gen(function* () {
-				if (operations.length === 0) return
-				yield* execute(
-					`DELETE FROM span_operation_fts WHERE ${operations.map(() => "(trace_id = ? AND span_id = ?)").join(" OR ")}`,
-					operations.flatMap(([traceId, spanId]) => [traceId, spanId]),
-				)
-				yield* execute(
-					`INSERT INTO span_operation_fts (trace_id, span_id, operation_name) VALUES ${operations.map(() => "(?, ?, ?)").join(", ")}`,
-					operations.flatMap(([traceId, spanId, operationName]) => [
-						traceId,
-						spanId,
-						operationName,
-					]),
-				)
-			})
+			execute(
+				`INSERT INTO span_operation_fts (trace_id, span_id, operation_name)
+				SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')
+				FROM json_each(?)`,
+				[JSON.stringify(operations)],
+			)
 
 		const insertLogAttributesMany = (
 			logId: number,
@@ -1071,8 +1108,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				const entries = Object.entries(attributes)
 				if (entries.length === 0) return
 				yield* execute(
-					`INSERT INTO log_attributes (log_id, key, value) VALUES ${entries.map(() => "(?, ?, ?)").join(", ")}`,
-					entries.flatMap(([key, value]) => [logId, key, value]),
+					`INSERT INTO log_attributes (log_id, key, value)
+					SELECT ?, json_extract(value, '$[0]'), json_extract(value, '$[1]')
+					FROM json_each(?)`,
+					[logId, JSON.stringify(entries)],
 				)
 			})
 
@@ -1082,8 +1121,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			Effect.gen(function* () {
 				if (entries.length === 0) return
 				yield* execute(
-					`INSERT INTO log_body_fts (log_id, body) VALUES ${entries.map(() => "(?, ?)").join(", ")}`,
-					entries.flatMap(([logId, body]) => [logId, body]),
+					`INSERT INTO log_body_fts (log_id, body)
+					SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+					FROM json_each(?)`,
+					[JSON.stringify(entries)],
 				)
 			})
 
@@ -1223,33 +1264,33 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						deletedLogs = deletedLogs || (yield* changes()) > 0
 					}
 
-					// Batch the trace-id list so the IN placeholders stay under
-					// SQLite's default limit (~999). Each batch wipes every row
-					// reachable from those trace_ids across the cascade tables.
+					// Each batch wipes every row reachable from those trace_ids
+					// across the cascade tables. The id list is one JSON parameter,
+					// so the statement never grows with the batch.
 					const traceIds = Array.from(toEvict)
 					const BATCH_SIZE = 500
 					for (let offset = 0; offset < traceIds.length; offset += BATCH_SIZE) {
-						const batch = traceIds.slice(offset, offset + BATCH_SIZE)
-						const placeholders = batch.map(() => "?").join(",")
-						yield* execute(
-							`DELETE FROM span_attributes WHERE trace_id IN (${placeholders})`,
-							batch,
+						const batch = JSON.stringify(
+							traceIds.slice(offset, offset + BATCH_SIZE),
 						)
 						yield* execute(
-							`DELETE FROM span_operation_fts WHERE trace_id IN (${placeholders})`,
-							batch,
+							`DELETE FROM span_attributes WHERE trace_id IN ${jsonValues}`,
+							[batch],
+						)
+						yield* execute(
+							`DELETE FROM span_operation_fts WHERE trace_id IN ${jsonValues}`,
+							[batch],
 						).pipe(Effect.ignore)
 						yield* execute(
-							`DELETE FROM spans WHERE trace_id IN (${placeholders})`,
-							batch,
+							`DELETE FROM spans WHERE trace_id IN ${jsonValues}`,
+							[batch],
 						)
-						yield* execute(
-							`DELETE FROM logs WHERE trace_id IN (${placeholders})`,
+						yield* execute(`DELETE FROM logs WHERE trace_id IN ${jsonValues}`, [
 							batch,
-						)
+						])
 						yield* execute(
-							`DELETE FROM trace_summaries WHERE trace_id IN (${placeholders})`,
-							batch,
+							`DELETE FROM trace_summaries WHERE trace_id IN ${jsonValues}`,
+							[batch],
 						)
 					}
 
@@ -1398,14 +1439,126 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			yield* Effect.forkScoped(backfillAttrFts)
 		}
 
+		/** The rows an export accumulates while its spans are written in one transaction. */
+		interface SpanWriteBuffer {
+			attributeRows: Array<readonly [string, string, string, string]>
+			touchedOperations: Array<readonly [string, string, string]>
+			replacedOperations: Array<readonly [string, string]>
+			touchedTraceIds: Set<string>
+		}
+
+		/**
+		 * Store one span and stage its attribute and search rows. An exporter can
+		 * resend an export it stored but did not acknowledge, so an identical row
+		 * is counted and left alone instead of rewritten.
+		 */
+		const storeExportSpan = (input: {
+			readonly traceId: string
+			readonly spanId: string
+			readonly parentSpanId: string | null
+			readonly serviceName: string
+			readonly scopeName: string | null
+			readonly operationName: string
+			readonly kind: string | null
+			readonly status: string
+			readonly startTimeMs: number
+			readonly endTimeMs: number
+			readonly attributes: Readonly<Record<string, string>>
+			readonly resourceAttributes: Readonly<Record<string, string>>
+			readonly events: ReadonlyArray<{
+				readonly name: string
+				readonly timestamp: number
+				readonly attributes: Readonly<Record<string, string>>
+			}>
+			readonly buffer: SpanWriteBuffer
+		}) =>
+			Effect.gen(function* () {
+				const {
+					traceId,
+					spanId,
+					parentSpanId,
+					serviceName,
+					scopeName,
+					operationName,
+					kind,
+					status,
+					startTimeMs,
+					endTimeMs,
+					attributes,
+					resourceAttributes,
+					events,
+					buffer,
+				} = input
+				const mergedAttributes = { ...resourceAttributes, ...attributes }
+				const row = [
+					parentSpanId,
+					serviceName,
+					scopeName,
+					operationName,
+					kind,
+					startTimeMs,
+					endTimeMs,
+					status,
+					JSON.stringify(attributes),
+					JSON.stringify(resourceAttributes),
+					JSON.stringify(events),
+				] as const
+				const stored = (yield* queryRows<Record<string, unknown>>(
+					`SELECT ${storedSpanColumns.join(", ")} FROM spans WHERE trace_id = ? AND span_id = ?`,
+					[traceId, spanId],
+				))[0]
+				if (stored !== undefined && sameStoredSpan(stored, row)) {
+					buffer.touchedTraceIds.add(traceId)
+					return
+				}
+				const replaced = stored !== undefined
+				yield* execute(insertSpanSql, [
+					traceId,
+					spanId,
+					parentSpanId,
+					serviceName,
+					scopeName,
+					operationName,
+					kind,
+					startTimeMs,
+					endTimeMs,
+					Math.max(0, endTimeMs - startTimeMs),
+					status,
+					row[8],
+					row[9],
+					row[10],
+				])
+				if (replaced) {
+					yield* deleteSpanAttributesFor(traceId, spanId)
+					// The same export may list this span again; keep its last
+					// listing in both the attribute and index sets.
+					buffer.attributeRows = buffer.attributeRows.filter(
+						(attributeRow) =>
+							attributeRow[0] !== traceId || attributeRow[1] !== spanId,
+					)
+					buffer.touchedOperations = buffer.touchedOperations.filter(
+						(operation) => operation[0] !== traceId || operation[1] !== spanId,
+					)
+					buffer.replacedOperations.push([traceId, spanId])
+				}
+				for (const [key, value] of Object.entries(mergedAttributes)) {
+					buffer.attributeRows.push([traceId, spanId, key, value])
+				}
+				buffer.touchedOperations.push([traceId, spanId, operationName])
+				buffer.touchedTraceIds.add(traceId)
+			})
+
 		const ingestTraces = Effect.fn("motel/TelemetryStore.ingestTraces")(
 			function* (payload: OtlpTraceExportRequest) {
 				let insertedSpans = 0
 				yield* sqlClient.withTransaction(
 					Effect.gen(function* () {
-						const touchedTraceIds = new Set<string>()
-						const touchedOperations: Array<readonly [string, string, string]> =
-							[]
+						const buffer: SpanWriteBuffer = {
+							attributeRows: [],
+							touchedOperations: [],
+							replacedOperations: [],
+							touchedTraceIds: new Set(),
+						}
 						for (const resourceSpans of payload.resourceSpans ?? []) {
 							const resourceAttributes = attributeMap(
 								resourceSpans.resource?.attributes,
@@ -1422,53 +1575,26 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 									const traceId = normalizeOtlpBinaryId(span.traceId, 16)
 									const spanId = normalizeOtlpBinaryId(span.spanId, 8)
 									if (!traceId || !spanId) continue
-									const parentSpanId = normalizeOtlpBinaryId(
-										span.parentSpanId,
-										8,
-									)
-									const spanAttributes = attributeMap(span.attributes)
-									const mergedAttributes = {
-										...resourceAttributes,
-										...spanAttributes,
-									}
-									const startTimeMs = nanosToMilliseconds(
-										span.startTimeUnixNano,
-									)
-									const endTimeMs = nanosToMilliseconds(span.endTimeUnixNano)
-									const events = (span.events ?? []).map((event) => ({
-										name: event.name ?? "event",
-										timestamp: nanosToMilliseconds(event.timeUnixNano),
-										attributes: attributeMap(event.attributes),
-									}))
-
-									yield* execute(insertSpanSql, [
+									yield* storeExportSpan({
 										traceId,
 										spanId,
-										parentSpanId,
+										parentSpanId: normalizeOtlpBinaryId(span.parentSpanId, 8),
 										serviceName,
 										scopeName,
-										span.name ?? "unknown",
-										spanKindLabel(span.kind),
-										startTimeMs,
-										endTimeMs,
-										Math.max(0, endTimeMs - startTimeMs),
-										spanStatusLabel(span.status?.code),
-										JSON.stringify(spanAttributes),
-										JSON.stringify(resourceAttributes),
-										JSON.stringify(events),
-									])
-									yield* deleteSpanAttributesFor(traceId, spanId)
-									yield* insertSpanAttributesMany(
-										traceId,
-										spanId,
-										mergedAttributes,
-									)
-									touchedOperations.push([
-										traceId,
-										spanId,
-										span.name ?? "unknown",
-									])
-									touchedTraceIds.add(traceId)
+										operationName: span.name ?? "unknown",
+										kind: spanKindLabel(span.kind),
+										status: spanStatusLabel(span.status?.code),
+										startTimeMs: nanosToMilliseconds(span.startTimeUnixNano),
+										endTimeMs: nanosToMilliseconds(span.endTimeUnixNano),
+										attributes: attributeMap(span.attributes),
+										resourceAttributes,
+										events: (span.events ?? []).map((event) => ({
+											name: event.name ?? "event",
+											timestamp: nanosToMilliseconds(event.timeUnixNano),
+											attributes: attributeMap(event.attributes),
+										})),
+										buffer,
+									})
 									insertedSpans += 1
 								}
 							}
@@ -1476,14 +1602,32 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						const BATCH_SIZE = 500
 						for (
 							let offset = 0;
-							offset < touchedOperations.length;
+							offset < buffer.attributeRows.length;
+							offset += 2000
+						) {
+							yield* insertSpanAttributeRows(
+								buffer.attributeRows.slice(offset, offset + 2000),
+							)
+						}
+						for (
+							let offset = 0;
+							offset < buffer.replacedOperations.length;
 							offset += BATCH_SIZE
 						) {
-							yield* updateSpanOperationSearchMany(
-								touchedOperations.slice(offset, offset + BATCH_SIZE),
+							yield* deleteSpanOperationSearchMany(
+								buffer.replacedOperations.slice(offset, offset + BATCH_SIZE),
 							).pipe(Effect.ignore)
 						}
-						for (const traceId of touchedTraceIds) {
+						for (
+							let offset = 0;
+							offset < buffer.touchedOperations.length;
+							offset += BATCH_SIZE
+						) {
+							yield* insertSpanOperationSearchMany(
+								buffer.touchedOperations.slice(offset, offset + BATCH_SIZE),
+							).pipe(Effect.ignore)
+						}
+						for (const traceId of buffer.touchedTraceIds) {
 							yield* execute(upsertTraceSummarySql, [traceId])
 						}
 					}),
@@ -1590,14 +1734,13 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		const loadTracesByIds = (traceIds: readonly string[]) =>
 			Effect.gen(function* () {
 				if (traceIds.length === 0) return [] as readonly TraceItem[]
-				const placeholders = traceIds.map(() => "?").join(", ")
 				const rows = yield* queryRows<SpanRow>(
 					`
 					SELECT * FROM spans
-					WHERE trace_id IN (${placeholders})
+					WHERE trace_id IN ${jsonValues}
 					ORDER BY start_time_ms ASC
 				`,
-					traceIds,
+					[JSON.stringify(traceIds)],
 				)
 
 				const grouped = new Map<string, SpanRow[]>()
@@ -1988,7 +2131,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					// touched by the candidate set. One indexed scan per trace_id
 					// is much cheaper than a per-span lookup loop while computing
 					// depth, and we get the trace-root lookup in the same pass.
-					const placeholders = traceIds.map(() => "?").join(", ")
 					const allSpanRows = yield* queryRows<{
 						trace_id: string
 						span_id: string
@@ -1999,9 +2141,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						`
 					SELECT trace_id, span_id, parent_span_id, operation_name, start_time_ms
 					FROM spans
-					WHERE trace_id IN (${placeholders})
+					WHERE trace_id IN ${jsonValues}
 				`,
-						traceIds,
+						[JSON.stringify(traceIds)],
 					)
 
 					const rootOperationByTraceId = new Map<
@@ -2072,15 +2214,18 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 					// Hydrate only the kept rows: one batched fetch of the full
 					// SpanRow (with resource_json / attributes_json / events_json)
-					// using SQLite's row-value `IN` syntax, then parseSpanRow per
-					// kept row. Result order follows `filteredLite` so the caller
-					// sees the same ordering the candidate scan produced.
-					const keptValues = filteredLite.map(() => "(?, ?)").join(", ")
+					// keyed by the row-value pair, then parseSpanRow per kept row.
+					// Result order follows `filteredLite` so the caller sees the
+					// same ordering the candidate scan produced.
 					const fullRows = yield* queryRows<SpanRow>(
 						`
-					SELECT * FROM spans WHERE (trace_id, span_id) IN (VALUES ${keptValues})
+					SELECT * FROM spans WHERE (trace_id, span_id) IN ${jsonPairs}
 				`,
-						filteredLite.flatMap((row) => [row.trace_id, row.span_id]),
+						[
+							JSON.stringify(
+								filteredLite.map((row) => [row.trace_id, row.span_id]),
+							),
+						],
 					)
 					const fullRowByKey = new Map<string, SpanRow>()
 					for (const row of fullRows) {
@@ -2240,7 +2385,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					const attrKey = input.groupBy.slice(5)
 					const traceIds = summaries.map((s) => s.traceId)
 					if (traceIds.length > 0) {
-						const placeholders = traceIds.map(() => "?").join(", ")
 						const rows = yield* queryRows<{
 							trace_id: string
 							value: string
@@ -2248,10 +2392,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 							`
 							SELECT trace_id, value
 							FROM span_attributes
-							WHERE key = ? AND trace_id IN (${placeholders})
+							WHERE key = ? AND trace_id IN ${jsonValues}
 							GROUP BY trace_id
 						`,
-							[attrKey, ...traceIds],
+							[attrKey, JSON.stringify(traceIds)],
 						)
 
 						attrLookup = new Map()
@@ -2812,11 +2956,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					)`)
 					params.push(ftsQuery)
 				} else {
-					const textKeys = AI_TEXT_SEARCH_KEYS.map(() => "?").join(", ")
 					clauses.push(
-						`EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key IN (${textKeys}) AND value LIKE ? COLLATE NOCASE)`,
+						`EXISTS (SELECT 1 FROM span_attributes WHERE span_attributes.trace_id = s.trace_id AND span_attributes.span_id = s.span_id AND key IN ${jsonValues} AND value LIKE ? COLLATE NOCASE)`,
 					)
-					params.push(...AI_TEXT_SEARCH_KEYS, `%${input.text}%`)
+					params.push(JSON.stringify(AI_TEXT_SEARCH_KEYS), `%${input.text}%`)
 				}
 			}
 
@@ -2830,9 +2973,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		) =>
 			Effect.gen(function* () {
 				if (spans.length === 0 || keys.length === 0) return new Map()
-				const spanPlaceholders = spans.map(() => "(?, ?)").join(", ")
-				const keyPlaceholders = keys.map(() => "?").join(", ")
-				const spanParams = spans.flatMap((s) => [s.trace_id, s.span_id])
 
 				const rows = yield* queryRows<{
 					trace_id: string
@@ -2843,10 +2983,13 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					`
 				SELECT trace_id, span_id, key, value
 				FROM span_attributes
-				WHERE (trace_id, span_id) IN (VALUES ${spanPlaceholders})
-				AND key IN (${keyPlaceholders})
+				WHERE (trace_id, span_id) IN ${jsonPairs}
+				AND key IN ${jsonValues}
 			`,
-					[...spanParams, ...keys],
+					[
+						JSON.stringify(spans.map((s) => [s.trace_id, s.span_id])),
+						JSON.stringify(keys),
+					],
 				)
 
 				const result = new Map<string, Map<string, string>>()
@@ -2915,8 +3058,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					const attrMap = yield* loadSpanAttrValues(rows, summaryAttrKeys)
 
 					// Count tool call child spans per AI span
-					const spanPlaceholders = rows.map(() => "(?, ?)").join(", ")
-					const spanParams = rows.flatMap((r) => [r.trace_id, r.span_id])
 					const toolCountRows = yield* queryRows<{
 						parent_span_id: string
 						cnt: number
@@ -2924,11 +3065,11 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						`
 					SELECT parent_span_id, COUNT(*) AS cnt
 					FROM spans
-					WHERE (trace_id, parent_span_id) IN (VALUES ${spanPlaceholders})
+					WHERE (trace_id, parent_span_id) IN ${jsonPairs}
 					AND operation_name LIKE 'ai.toolCall%'
 					GROUP BY trace_id, parent_span_id
 				`,
-						spanParams,
+						[JSON.stringify(rows.map((r) => [r.trace_id, r.span_id]))],
 					)
 					const toolCounts = new Map(
 						toolCountRows.map((r) => [r.parent_span_id, r.cnt]),
@@ -3213,7 +3354,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 								: AI_ATTR_MAP.outputTokens
 						const allSpanIds = [...groups.values()].flatMap((b) => b.spanIds)
 						if (allSpanIds.length > 0) {
-							const placeholders = allSpanIds.map(() => "?").join(", ")
 							const tokenRows = yield* queryRows<{
 								span_id: string
 								tokens: number
@@ -3221,9 +3361,9 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 								`
 							SELECT span_id, CAST(value AS REAL) AS tokens
 							FROM span_attributes
-							WHERE key = ? AND span_id IN (${placeholders})
+							WHERE key = ? AND span_id IN ${jsonValues}
 						`,
-								[tokenKey, ...allSpanIds],
+								[tokenKey, JSON.stringify(allSpanIds)],
 							)
 
 							const tokenBySpan = new Map(

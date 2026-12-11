@@ -1926,6 +1926,295 @@ describe("motel telemetry store", () => {
 		}
 	})
 
+	it("stores an identical resent export without rewriting its rows", async () => {
+		const now = BigInt(Date.now()) * 1_000_000n
+		const span = (spanId: string, offset: bigint) => ({
+			traceId: "resent-trace",
+			spanId,
+			name: `resent.${spanId}`,
+			startTimeUnixNano: String(now + offset),
+			endTimeUnixNano: String(now + offset + 5_000_000n),
+			attributes: [{ key: "resent.key", value: { stringValue: spanId } }],
+		})
+		const exported = {
+			resourceSpans: [
+				{
+					resource: {
+						attributes: [
+							{ key: "service.name", value: { stringValue: "resent" } },
+						],
+					},
+					scopeSpans: [
+						{ spans: [span("resent-a", 0n), span("resent-b", 1_000_000n)] },
+					],
+				},
+			],
+		}
+		const rows = () => {
+			const probe = new Database(dbPath, { readonly: true })
+			try {
+				return {
+					spans: probe
+						.query(
+							`SELECT rowid, span_id FROM spans WHERE trace_id = 'resent-trace' ORDER BY span_id`,
+						)
+						.all(),
+					attributes: probe
+						.query(
+							`SELECT rowid, span_id, key FROM span_attributes WHERE trace_id = 'resent-trace' ORDER BY span_id, key`,
+						)
+						.all(),
+				}
+			} finally {
+				probe.close()
+			}
+		}
+		const [first, again] = await storeRuntime.runPromise(
+			Effect.gen(function* () {
+				const store = yield* TelemetryStore
+				const first = yield* store.ingestTraces(exported)
+				const before = rows()
+				// The exporter timed out waiting for the acknowledgement and sends the same export again.
+				const again = yield* store.ingestTraces(exported)
+				return [
+					{ result: first, rows: before },
+					{ result: again, rows: rows() },
+				] as const
+			}).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(first.result).toEqual({ insertedSpans: 2 })
+		expect(again.result).toEqual({ insertedSpans: 2 })
+		expect(first.rows.attributes.length).toBeGreaterThan(0)
+		// Same rows, not deleted and inserted again.
+		expect(again.rows).toEqual(first.rows)
+	})
+
+	it("replaces a re-exported span's operation in the search index once", async () => {
+		const exportedSpan = (name: string) => ({
+			resourceSpans: [
+				{
+					resource: {
+						attributes: [
+							{ key: "service.name", value: { stringValue: "reexport" } },
+						],
+					},
+					scopeSpans: [
+						{
+							scope: { name: "reexport-fixture" },
+							spans: [
+								{
+									traceId: "reexport-trace",
+									spanId: "reexport-span",
+									name,
+									kind: 1,
+									startTimeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
+									endTimeUnixNano: String(BigInt(Date.now() + 1) * 1_000_000n),
+								},
+							],
+						},
+					],
+				},
+			],
+		})
+		const [first, again, renamed, previous] = await storeRuntime.runPromise(
+			Effect.gen(function* () {
+				const store = yield* TelemetryStore
+				const findSpans = (operationName: string) =>
+					store.searchSpans({
+						serviceName: "reexport",
+						operation: operationName,
+						limit: 10,
+					})
+				yield* store.ingestTraces(exportedSpan("reexport.first"))
+				const first = yield* findSpans("reexport.first")
+				// An exporter resends an export the collector stored but did not acknowledge.
+				yield* store.ingestTraces(exportedSpan("reexport.first"))
+				const again = yield* findSpans("reexport.first")
+				yield* store.ingestTraces(exportedSpan("reexport.renamed"))
+				return [
+					first,
+					again,
+					yield* findSpans("reexport.renamed"),
+					yield* findSpans("reexport.first"),
+				] as const
+			}).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(first).toHaveLength(1)
+		expect(again).toHaveLength(1)
+		expect(renamed.map((item) => item.span.operationName)).toEqual([
+			"reexport.renamed",
+		])
+		expect(previous).toHaveLength(0)
+	})
+
+	it("keeps the last listing when one export repeats a span", async () => {
+		const nanos = String(BigInt(Date.now()) * 1_000_000n)
+		const listed = (name: string, value: string) => ({
+			traceId: "duplicate-trace",
+			spanId: "duplicate-span",
+			name,
+			startTimeUnixNano: nanos,
+			endTimeUnixNano: nanos,
+			attributes: [{ key: "duplicate.key", value: { stringValue: value } }],
+		})
+		await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.ingestTraces({
+					resourceSpans: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "duplicate" },
+									},
+								],
+							},
+							scopeSpans: [
+								{
+									spans: [
+										listed("duplicate.first", "first"),
+										listed("duplicate.last", "last"),
+									],
+								},
+							],
+						},
+					],
+				}),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		const [first, last, trace] = await storeRuntime.runPromise(
+			Effect.gen(function* () {
+				const store = yield* TelemetryStore
+				return [
+					yield* store.searchSpans({
+						serviceName: "duplicate",
+						operation: "duplicate.first",
+					}),
+					yield* store.searchSpans({
+						serviceName: "duplicate",
+						operation: "duplicate.last",
+					}),
+					yield* store.getTrace("duplicate-trace"),
+				] as const
+			}).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(first).toHaveLength(0)
+		expect(last).toHaveLength(1)
+		expect(trace?.spans[0]?.tags["duplicate.key"]).toBe("last")
+	})
+
+	it("stores and queries lists without one bound parameter per value", async () => {
+		const serviceName = "bulk-bind"
+		const now = BigInt(Date.now()) * 1_000_000n
+		const trace = (index: number) => ({
+			resourceSpans: [
+				{
+					resource: {
+						attributes: [
+							{ key: "service.name", value: { stringValue: serviceName } },
+						],
+					},
+					scopeSpans: [
+						{
+							spans: [
+								{
+									traceId: `bulk-trace-${index}`,
+									spanId: `bulk-span-${index}`,
+									name: `bulk.${index}`,
+									startTimeUnixNano: String(now + BigInt(index) * 1_000_000n),
+									endTimeUnixNano: String(now + BigInt(index + 1) * 1_000_000n),
+									attributes: [
+										{
+											key: "bulk.key",
+											value: { stringValue: "bulk-value" },
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			],
+		})
+		await storeRuntime.runPromise(
+			Effect.forEach(
+				Array.from({ length: 120 }, (_, index) => index),
+				(index) =>
+					Effect.flatMap(TelemetryStore, (store) =>
+						store.ingestTraces(trace(index)),
+					),
+				{ discard: true },
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		const [traces, stats] = await storeRuntime.runPromise(
+			Effect.gen(function* () {
+				const store = yield* TelemetryStore
+				return [
+					yield* store.searchTraces({ serviceName, limit: 200 }),
+					yield* store.traceStats({
+						serviceName,
+						groupBy: "attr.bulk.key",
+						agg: "count",
+					}),
+				] as const
+			}).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(traces).toHaveLength(120)
+		expect(stats).toEqual([{ group: "bulk-value", value: 120, count: 120 }])
+
+		const attributeCount = 41
+		const wideTraceId = "bulk-wide-trace"
+		await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.ingestTraces({
+					resourceSpans: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "bulk-wide" },
+									},
+								],
+							},
+							scopeSpans: [
+								{
+									spans: [
+										{
+											traceId: wideTraceId,
+											spanId: "bulk-wide-span",
+											name: "bulk.wide",
+											startTimeUnixNano: String(now),
+											endTimeUnixNano: String(now + 1_000_000n),
+											attributes: Array.from(
+												{ length: attributeCount },
+												(_, index) => ({
+													key: `wide.${index}`,
+													value: { stringValue: `value-${index}` },
+												}),
+											),
+										},
+									],
+								},
+							],
+						},
+					],
+				}),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		const wide = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getTrace(wideTraceId),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(Object.keys(wide?.spans[0]?.tags ?? {})).toHaveLength(
+			attributeCount + 1,
+		)
+	})
+
 	it("bounds the query worker bootstrap retry", async () => {
 		let attempts = 0
 		const failingBootstrap = Effect.sync(() => {
