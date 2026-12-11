@@ -831,7 +831,8 @@ describe("motel telemetry store", () => {
 					.get() as { value: string }
 			).value
 			expect(match).toBe(1)
-			expect(marker).toBe("complete")
+			expect(marker.startsWith("keys:")).toBe(true)
+			expect(marker).toContain("ai.prompt")
 		} finally {
 			probe.close()
 		}

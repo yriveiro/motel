@@ -15,6 +15,7 @@ import {
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Semaphore from "effect/Semaphore"
+import type { SqlClient } from "effect/sql/SqlClient"
 import { config } from "../config.js"
 import type {
 	AiCallDetail,
@@ -955,6 +956,94 @@ const buildAiWhereClauses = (
 	return { source, clauses, params }
 }
 
+const SEARCH_INDEX_MARKER = `keys:${AI_FTS_KEYS.join("|")}`
+
+const queryFirstRow = <Row extends object>(
+	client: SqlClient,
+	sql: string,
+	params: ReadonlyArray<unknown> = [],
+) =>
+	client.unsafe<Row>(sql, params).pipe(
+		Effect.map((rows) => rows[0] ?? null),
+		Effect.catch(() => Effect.succeed(null)),
+	)
+
+const readSearchMarker = (client: SqlClient, key: string) =>
+	queryFirstRow<{ value: string }>(
+		client,
+		`SELECT value FROM motel_maintenance WHERE key = ?`,
+		[key],
+	).pipe(Effect.map((row) => row?.value ?? null))
+
+const writeSearchMarker = (client: SqlClient, key: string, value: string) =>
+	client
+		.unsafe(
+			`INSERT INTO motel_maintenance(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+			[key, value],
+		)
+		.pipe(Effect.ignore)
+
+interface SimpleSearchIndex {
+	readonly markerKey: string
+	readonly sourceTable: string
+	readonly idColumn: string
+	readonly insertSql: string
+	readonly clearSql: string
+}
+
+/**
+ * A missing marker means the index shape is unknown, so the table is
+ * rebuilt in the background and queries fall back to LIKE until the marker
+ * is current. A new database has no source rows and is marked complete
+ * without a scan.
+ */
+const repairSimpleSearchIndex = (
+	client: SqlClient,
+	index: SimpleSearchIndex,
+	setReady: (ready: boolean) => void,
+) =>
+	Effect.gen(function* () {
+		const marker = yield* readSearchMarker(client, index.markerKey)
+		if (marker === "complete") {
+			setReady(true)
+			return
+		}
+		const sourceCount =
+			(yield* client.unsafe<{ count: number }>(
+				`SELECT COUNT(*) AS count FROM ${index.sourceTable}`,
+			))[0]?.count ?? 0
+		if (sourceCount === 0) {
+			yield* writeSearchMarker(client, index.markerKey, "complete")
+			setReady(true)
+			return
+		}
+		yield* writeSearchMarker(client, index.markerKey, "rebuilding")
+		yield* Effect.forkScoped(
+			Effect.gen(function* () {
+				yield* client.unsafe(index.clearSql)
+				let cursor = 0
+				while (true) {
+					const chunk = yield* client.unsafe<{ last: number | null }>(
+						`SELECT MAX(${index.idColumn}) AS last FROM (SELECT ${index.idColumn} FROM ${index.sourceTable} WHERE ${index.idColumn} > ? ORDER BY ${index.idColumn} LIMIT 500)`,
+						[cursor],
+					)
+					const last = chunk[0]?.last
+					if (last == null) break
+					yield* client.unsafe(index.insertSql, [cursor, last])
+					cursor = last
+				}
+				yield* writeSearchMarker(client, index.markerKey, "complete")
+				setReady(true)
+			}).pipe(
+				Effect.catchCause((cause) =>
+					Effect.logWarning(
+						`motel: ${index.markerKey} repair failed: ${Cause.pretty(cause)}`,
+					),
+				),
+			),
+		)
+	})
+
 const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 	Effect.gen(function* () {
 		const fileSystem = yield* FileSystem.FileSystem
@@ -1091,12 +1180,17 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			})
 		}
 
-		// Tables detected at runtime. For writer connections these flags are
-		// set by the FTS `CREATE VIRTUAL TABLE IF NOT EXISTS` try/catch; for
-		// readonly connections we probe `sqlite_master` and set them based on
-		// what the writer has already provisioned.
-		let hasFts = true
-		let hasAttrFts = true
+		// Search indexes are self-describing through `motel_maintenance`
+		// version markers. A query emits MATCH only when the matching marker
+		// is current and otherwise falls back to LIKE, so a stale or
+		// half-built index never silently returns empty results.
+		const readiness = {
+			spanOperation: false,
+			logBody: false,
+			aiText: false,
+		}
+		const aiTextMarker = SEARCH_INDEX_MARKER
+		const readMarker = (key: string) => readSearchMarker(sqlClient, key)
 		// A reader can open a store whose writer predates the AI span index; it
 		// keeps the unindexed source. `INDEXED BY` errors when the index is absent.
 		const hasAiIndex = opts.readonly
@@ -1110,28 +1204,25 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					)
 			: true
 		if (opts.readonly) {
-			hasFts = yield* sqlClient
-				.unsafe<{ name: string }>(
-					`SELECT name FROM sqlite_master WHERE type='table' AND name='span_operation_fts'`,
-				)
-				.pipe(
-					Effect.map((rows) => rows.length > 0),
-					Effect.catch(() => Effect.succeed(false)),
-				)
-			hasAttrFts = yield* Effect.gen(function* () {
-				const rows = yield* sqlClient.unsafe<{ name: string }>(
-					`SELECT name FROM sqlite_master WHERE type='table' AND name='span_attr_fts'`,
-				)
-				const backfill = (yield* sqlClient.unsafe<{ value: string }>(
-					`SELECT value FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`,
-				))[0]
-				return rows.length > 0 && backfill?.value === "complete"
-			}).pipe(Effect.catch(() => Effect.succeed(false)))
+			const tableExists = (name: string) =>
+				queryFirstRow<{ name: string }>(
+					sqlClient,
+					`SELECT name FROM sqlite_master WHERE type='table' AND name = ?`,
+					[name],
+				).pipe(Effect.map((row) => row !== null))
+			readiness.spanOperation =
+				(yield* tableExists("span_operation_fts")) &&
+				(yield* readMarker("span_operation_fts_v1")) === "complete"
+			readiness.logBody =
+				(yield* tableExists("log_body_fts")) &&
+				(yield* readMarker("log_body_fts_v1")) === "complete"
+			readiness.aiText =
+				(yield* tableExists("span_attr_fts")) &&
+				(yield* readMarker("span_attr_fts_v1")) === aiTextMarker
 		}
 
 		if (!opts.readonly) {
-			hasFts = yield* Effect.gen(function* () {
-				yield* sqlClient.unsafe(`
+			yield* sqlClient.unsafe(`
 				CREATE VIRTUAL TABLE IF NOT EXISTS span_operation_fts USING fts5(
 					trace_id UNINDEXED,
 					span_id UNINDEXED,
@@ -1139,33 +1230,49 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					tokenize='unicode61'
 				)
 			`)
-				yield* sqlClient.unsafe(`
+			yield* sqlClient.unsafe(`
 				CREATE VIRTUAL TABLE IF NOT EXISTS log_body_fts USING fts5(
 					log_id UNINDEXED,
 					body,
 					tokenize='unicode61'
 				)
 			`)
-				return true
-			}).pipe(Effect.catch(() => Effect.succeed(false)))
 
-			// External-content FTS5 over the subset of span_attributes.value rows
-			// whose key is in AI_FTS_KEYS (LLM prompts, responses, tool calls,
-			// etc.). External content means the inverted index is the only
-			// FTS storage — the value text itself continues to live once in
-			// span_attributes, not duplicated into the FTS table. On a 2 GB DB
-			// with 270 MB of prompt JSON this typically adds ~50-120 MB of
-			// index, turning a 500-800ms LIKE scan into a <50ms MATCH.
-			//
-			// Keys are inlined into the trigger DDL rather than looked up in a
-			// side table so the `WHEN` guard stays constant-cost (a subquery
-			// would run on every span_attributes insert — ~60/span).
-			if (hasFts) {
-				hasAttrFts = yield* Effect.gen(function* () {
-					const keyList = AI_FTS_KEYS.map(
-						(k) => `'${k.replace(/'/g, "''")}'`,
-					).join(", ")
-					yield* sqlClient.unsafe(`
+			// A missing marker means the index shape is unknown: rebuild it in
+			// the background and fall back to LIKE until the marker is current.
+			// A new database has no source rows, so it is marked complete
+			// without a scan.
+			yield* repairSimpleSearchIndex(
+				sqlClient,
+				{
+					markerKey: "span_operation_fts_v1",
+					sourceTable: "spans",
+					idColumn: "rowid",
+					insertSql: `INSERT INTO span_operation_fts(trace_id, span_id, operation_name) SELECT trace_id, span_id, operation_name FROM spans WHERE rowid > ? AND rowid <= ?`,
+					clearSql: "DELETE FROM span_operation_fts",
+				},
+				(ready) => {
+					readiness.spanOperation = ready
+				},
+			)
+			yield* repairSimpleSearchIndex(
+				sqlClient,
+				{
+					markerKey: "log_body_fts_v1",
+					sourceTable: "logs",
+					idColumn: "id",
+					insertSql: `INSERT INTO log_body_fts(log_id, body) SELECT id, body FROM logs WHERE id > ? AND id <= ?`,
+					clearSql: "DELETE FROM log_body_fts",
+				},
+				(ready) => {
+					readiness.logBody = ready
+				},
+			)
+			yield* Effect.gen(function* () {
+				const keyList = AI_FTS_KEYS.map(
+					(k) => `'${k.replace(/'/g, "''")}'`,
+				).join(", ")
+				yield* sqlClient.unsafe(`
 					CREATE VIRTUAL TABLE IF NOT EXISTS span_attr_fts USING fts5(
 						value,
 						content='span_attributes',
@@ -1173,14 +1280,14 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						tokenize='unicode61 remove_diacritics 2'
 					)
 				`)
-					yield* sqlClient.unsafe(`
+				yield* sqlClient.unsafe(`
 					CREATE TRIGGER IF NOT EXISTS span_attr_fts_ai AFTER INSERT ON span_attributes
 					WHEN new.key IN (${keyList})
 					BEGIN
 						INSERT INTO span_attr_fts(rowid, value) VALUES (new.rowid, new.value);
 					END
 				`)
-					yield* sqlClient.unsafe(`
+				yield* sqlClient.unsafe(`
 					CREATE TRIGGER IF NOT EXISTS span_attr_fts_ad AFTER DELETE ON span_attributes
 					WHEN old.key IN (${keyList})
 					BEGIN
@@ -1188,7 +1295,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						VALUES ('delete', old.rowid, old.value);
 					END
 				`)
-					yield* sqlClient.unsafe(`
+				yield* sqlClient.unsafe(`
 					CREATE TRIGGER IF NOT EXISTS span_attr_fts_au AFTER UPDATE ON span_attributes
 					WHEN old.key IN (${keyList}) OR new.key IN (${keyList})
 					BEGIN
@@ -1199,9 +1306,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 						WHERE new.key IN (${keyList});
 					END
 				`)
-					return true
-				}).pipe(Effect.catch(() => Effect.succeed(false)))
-			}
+			})
 
 			yield* sqlClient
 				.unsafe(
@@ -1778,20 +1883,27 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		}
 
 		// Incrementally rebuild historical AI attributes in bounded batches.
-		// Queries fall back to LIKE until the persistent marker is complete.
-		if (hasAttrFts && !opts.readonly) {
+		// The marker records the key set the index was built from, so a key
+		// change invalidates old rows instead of silently missing text.
+		// Queries fall back to LIKE until the marker is current.
+		if (!opts.readonly) {
 			const backfillAttrFtsBatch = Effect.gen(function* () {
 				const keyList = AI_FTS_KEYS.map(
 					(k) => `'${k.replace(/'/g, "''")}'`,
 				).join(", ")
-				const marker = (yield* queryRows<{ value: string }>(
-					`SELECT value FROM motel_maintenance WHERE key = 'span_attr_fts_v1'`,
-				))[0]
-				if (marker?.value === "complete") return false
+				const markerValue = yield* readMarker("span_attr_fts_v1")
+				if (markerValue === aiTextMarker) {
+					readiness.aiText = true
+					return false
+				}
+				const cursorMarker =
+					markerValue != null && /^\d+:\d+$/.test(markerValue)
+						? markerValue
+						: null
 				let cursor = 0
 				let maxRowId = 0
-				if (marker) {
-					;[cursor, maxRowId] = marker.value.split(":").map(Number)
+				if (cursorMarker) {
+					;[cursor, maxRowId] = cursorMarker.split(":").map(Number)
 				} else {
 					maxRowId =
 						(yield* queryRows<{ value: number }>(
@@ -1811,9 +1923,10 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				)
 				if (rows.length === 0) {
 					yield* execute(
-						`UPDATE motel_maintenance SET value = 'complete' WHERE key = 'span_attr_fts_v1'`,
+						`UPDATE motel_maintenance SET value = ? WHERE key = 'span_attr_fts_v1'`,
+						[aiTextMarker],
 					)
-					hasAttrFts = true
+					readiness.aiText = true
 					return false
 				}
 				yield* sqlClient.withTransaction(
@@ -2290,7 +2403,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 
 			if (input.operation) {
 				const ftsQuery = toFtsMatchQuery(input.operation)
-				if (hasFts && ftsQuery) {
+				if (readiness.spanOperation && ftsQuery) {
 					clauses.push(
 						"trace_id IN (SELECT DISTINCT trace_id FROM span_operation_fts WHERE span_operation_fts MATCH ?)",
 					)
@@ -2323,7 +2436,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 			// empty list.
 			if (input.aiText) {
 				const aiFtsQuery = toFtsMatchQuery(input.aiText)
-				if (hasAttrFts && aiFtsQuery) {
+				if (readiness.aiText && aiFtsQuery) {
 					clauses.push(`trace_id IN (
 							SELECT DISTINCT sa.trace_id
 							FROM span_attr_fts fts
@@ -2477,7 +2590,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					}
 					if (input.operation) {
 						const ftsQuery = toFtsMatchQuery(input.operation)
-						if (hasFts && ftsQuery) {
+						if (readiness.spanOperation && ftsQuery) {
 							fromSql += ` INNER JOIN (SELECT trace_id, span_id FROM span_operation_fts WHERE span_operation_fts MATCH ?) AS span_operation_match ON span_operation_match.trace_id = s.trace_id AND span_operation_match.span_id = s.span_id`
 							joinParams.push(ftsQuery)
 						} else {
@@ -2716,7 +2829,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 				}
 				if (input.body) {
 					const ftsQuery = toFtsMatchQuery(input.body)
-					if (hasFts && ftsQuery) {
+					if (readiness.logBody && ftsQuery) {
 						clauses.push(
 							`id IN (SELECT CAST(log_id AS INTEGER) FROM log_body_fts WHERE log_body_fts MATCH ?)`,
 						)
@@ -3346,7 +3459,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					const { source, clauses, params } = buildAiWhereClauses(
 						input,
 						cutoff,
-						{ hasAiIndex, hasAttrFts },
+						{ hasAiIndex, hasAttrFts: readiness.aiText },
 					)
 
 					const rows = yield* queryRows<{
@@ -3600,7 +3713,7 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 					const { source, clauses, params } = buildAiWhereClauses(
 						input,
 						cutoff,
-						{ hasAiIndex, hasAttrFts },
+						{ hasAiIndex, hasAttrFts: readiness.aiText },
 					)
 
 					// For status groupBy, we can do it purely from the spans table
