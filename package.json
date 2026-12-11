@@ -84,6 +84,7 @@
     "bench:ingest-logs": "bun run scripts/bench-ingest-logs.ts",
     "bench:ingest-traces": "bun run scripts/bench-ingest-traces.ts",
     "bench:search-spans": "bun run scripts/bench-search-spans.ts",
+    "build-workerd": "bun run scripts/build-workerd.ts",
     "release:validate": "bun run scripts/validate-release.ts",
     "format": "biome format --write .",
     "format:check": "biome format .",
