@@ -19,6 +19,11 @@ import {
 import { Waterfall } from "../components/Waterfall"
 import { formatDuration, formatTimestamp, serviceColor } from "../format"
 import { useLivePolling } from "../useLivePolling"
+import {
+	selectSpanParams,
+	type TraceTab,
+	tabFromSearchParams,
+} from "./traceNavigation"
 
 export function TraceDetailPage() {
 	const { traceId: rawTraceId = "" } = useParams<{ traceId: string }>()
@@ -135,31 +140,27 @@ const TraceContent = memo(
 		const [searchParams, setSearchParams] = useSearchParams()
 		const spanParam = searchParams.get("span")
 		const logParam = searchParams.get("log")
-		const tabParam = searchParams.get("tab")
 
 		const [selectedSpanId, setSelectedSpanId] = useState<string | null>(
 			spanParam,
 		)
-		const [activeTab, setActiveTab] = useState<"waterfall" | "logs">(
-			tabParam === "logs" || logParam ? "logs" : "waterfall",
+		const [activeTab, setActiveTab] = useState<TraceTab>(() =>
+			tabFromSearchParams(searchParams),
 		)
 
 		useEffect(() => {
 			setSelectedSpanId(spanParam)
 		}, [spanParam])
 		useEffect(() => {
-			setActiveTab(tabParam === "logs" || logParam ? "logs" : "waterfall")
-		}, [tabParam, logParam])
+			setActiveTab(tabFromSearchParams(searchParams))
+		}, [searchParams])
 
 		const selectSpan = (spanId: string | null) => {
 			setSelectedSpanId(spanId)
 			setActiveTab("waterfall")
-			const next = new URLSearchParams(searchParams)
-			if (spanId) next.set("span", spanId)
-			else next.delete("span")
-			next.delete("log")
-			next.delete("tab")
-			setSearchParams(next, { replace: true })
+			setSearchParams(selectSpanParams(searchParams, spanId), {
+				replace: true,
+			})
 		}
 
 		const selectTab = (tab: "waterfall" | "logs") => {
