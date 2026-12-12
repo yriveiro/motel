@@ -29,7 +29,7 @@ import type {
 	QueryDeadlineExceeded,
 	QueryOverloaded,
 	QueryUnavailable,
-} from "./queryRpc.js"
+} from "./query/queryRpc.js"
 import { aiCallStats, getAiCall, searchAiCalls } from "./telemetry/aiCalls.ts"
 import { ingestLogs, ingestTraces } from "./telemetry/ingest.ts"
 import {

@@ -4,8 +4,8 @@ import { BunRuntime } from "@effect/platform-bun"
 import { Effect, Layer, Logger, Sink, Stdio, Stream } from "effect"
 import { RpcSerialization } from "effect/rpc"
 import * as RpcServer from "effect/rpc/RpcServer"
+import { StoreBackend } from "../TelemetryStore.ts"
 import { QuerySchedulerTestGroup } from "./querySchedulerTestGroup.ts"
-import { StoreBackend } from "./TelemetryStore.ts"
 
 const events = process.env.MOTEL_QS_TEST_EVENTS
 const append = (line: string) => {

@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Cause, Effect, Exit, Fiber, ManagedRuntime } from "effect"
+import { StoreBackend } from "../TelemetryStore.ts"
 import { makeQuerySupervisor, type SupervisorFor } from "./QuerySupervisor.ts"
 import {
 	QueryDeadlineExceeded,
@@ -11,7 +12,6 @@ import {
 	QueryUnavailable,
 } from "./queryRpc.ts"
 import { QuerySchedulerTestGroup } from "./querySchedulerTestGroup.ts"
-import { StoreBackend } from "./TelemetryStore.ts"
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const checkpointPassive = (db: Database) => {

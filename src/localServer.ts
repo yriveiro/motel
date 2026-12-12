@@ -58,8 +58,8 @@ import {
 	QueryDeadlineExceeded,
 	QueryOverloaded,
 	QueryUnavailable,
-} from "./services/queryRpc.js"
-import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
+} from "./services/query/queryRpc.js"
+import { TelemetryQueryLive } from "./services/query/TelemetryQuery.js"
 import {
 	StoreBackend,
 	TelemetryStoreReadonly,

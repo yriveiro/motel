@@ -1,14 +1,14 @@
 import { Effect, Layer } from "effect"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
-import { config } from "../config.js"
+import { config } from "../../config.js"
+import type { StoreBackend, TelemetryStoreReader } from "../TelemetryStore.js"
+import { TelemetryStoreReadonly } from "../TelemetryStore.js"
 import {
 	makeQuerySupervisor,
 	type SupervisorClient,
 } from "./QuerySupervisor.ts"
 import { QueryRpcs } from "./queryRpcs.ts"
-import type { StoreBackend, TelemetryStoreReader } from "./TelemetryStore.js"
-import { TelemetryStoreReadonly } from "./TelemetryStore.js"
 
 const supervisor = makeQuerySupervisor({
 	group: QueryRpcs,

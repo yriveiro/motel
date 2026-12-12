@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import * as Rpc from "effect/rpc/Rpc"
 import * as RpcGroup from "effect/rpc/RpcGroup"
-import { StoreBackend } from "./TelemetryStore.ts"
+import { StoreBackend } from "../TelemetryStore.ts"
 
 const count = Schema.Struct({ n: Schema.Number })
 

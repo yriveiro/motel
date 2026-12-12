@@ -2,7 +2,7 @@ import { BunHttpClient } from "@effect/platform-bun"
 import { Layer, ManagedRuntime } from "effect"
 import { OtlpLogger, OtlpSerialization, OtlpTracer } from "effect/observability"
 import { config } from "./config.js"
-import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
+import { TelemetryQueryLive } from "./services/query/TelemetryQuery.js"
 import { TelemetryStoreLive } from "./services/TelemetryStore.js"
 
 const telemetryResource = {

@@ -3,7 +3,7 @@ import * as RealBunWorker from "@effect/platform-bun/BunWorker"
 import { Deferred, Effect, Exit, Layer, ManagedRuntime, Queue } from "effect"
 import * as RealRpcClient from "effect/rpc/RpcClient"
 import { WorkerError, WorkerUnknownError } from "effect/workers/WorkerError"
-import { IngestError } from "./ingestRpc.js"
+import { IngestError, IngestRpcs } from "./ingestRpc.js"
 
 type Gate = {
 	readonly label: string
@@ -48,10 +48,19 @@ const fakeClient = (generation: number) => ({
 			: Effect.asVoid(Deferred.succeed(prewarmed, undefined)),
 })
 
+const realMake = RealRpcClient.make
+const RealProtocol = RealRpcClient.Protocol
 mock.module("effect/rpc/RpcClient", () => ({
-	make: () => {
-		clientBuilds += 1
-		return Effect.succeed(fakeClient(clientBuilds))
+	Protocol: RealProtocol,
+	make: (
+		group: typeof IngestRpcs,
+		options?: Parameters<typeof RealRpcClient.make>[1],
+	) => {
+		if (group === IngestRpcs) {
+			clientBuilds += 1
+			return Effect.succeed(fakeClient(clientBuilds))
+		}
+		return realMake(group, options)
 	},
 	layerProtocolWorker: () => Layer.empty,
 }))

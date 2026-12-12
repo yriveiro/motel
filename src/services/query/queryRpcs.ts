@@ -12,8 +12,8 @@ import {
 	TraceId,
 	TraceItem,
 	TraceSummaryItem,
-} from "../domain.js"
-import { StoreBackend } from "./TelemetryStore.ts"
+} from "../../domain.js"
+import { StoreBackend } from "../TelemetryStore.ts"
 
 const stringOrNull = Schema.NullOr(Schema.String)
 const optionalStringOrNull = Schema.optional(stringOrNull)

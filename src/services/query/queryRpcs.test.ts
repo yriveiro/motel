@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Schema } from "effect"
-import { QueryRpcs } from "./services/queryRpcs.ts"
+import { QueryRpcs } from "./queryRpcs.ts"
 
 const rpcByTag = (tag: string) => {
 	const rpc = QueryRpcs.requests.get(tag)

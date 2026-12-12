@@ -2,13 +2,13 @@ import { BunRuntime } from "@effect/platform-bun"
 import { Effect, Layer, Logger, Sink, Stdio, Stream } from "effect"
 import { RpcSerialization } from "effect/rpc"
 import * as RpcServer from "effect/rpc/RpcServer"
-import { QueryRpcs } from "./queryRpcs.ts"
 import {
 	StoreBackend,
 	type TelemetryReaderError,
 	TelemetryStoreQueryWorkerLive,
 	TelemetryStoreReadonly,
-} from "./TelemetryStore.js"
+} from "../TelemetryStore.js"
+import { QueryRpcs } from "./queryRpcs.ts"
 
 const handlers = QueryRpcs.toLayer(
 	Effect.gen(function* () {

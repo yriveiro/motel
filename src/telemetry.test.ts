@@ -896,7 +896,7 @@ describe("motel telemetry store", () => {
 				}],
 			})))
 			await storeRuntime.dispose()
-			const { TelemetryQueryLive } = await import("./src/services/TelemetryQuery.ts")
+			const { TelemetryQueryLive } = await import("./src/services/query/TelemetryQuery.ts")
 			const queryRuntime = ManagedRuntime.make(TelemetryQueryLive)
 			try {
 				const trace = await queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (store) => store.getTrace("shared-trace")))
@@ -945,7 +945,7 @@ describe("motel telemetry store", () => {
 				}],
 			})))
 			await storeRuntime.dispose()
-			const { TelemetryQueryLive } = await import("./src/services/TelemetryQuery.ts")
+			const { TelemetryQueryLive } = await import("./src/services/query/TelemetryQuery.ts")
 			const queryRuntime = ManagedRuntime.make(TelemetryQueryLive)
 			const run = (write) => queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, write))
 			try {
