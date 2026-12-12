@@ -27,6 +27,7 @@ import {
 	paginateSummaries,
 	traceCursorArgs,
 } from "./httpListPolicy.js"
+import { isOtlpLogExportPayload, isOtlpTraceExportPayload } from "./otlp.js"
 import {
 	INTERNAL,
 	INVALID_ARGUMENT,
@@ -247,6 +248,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								encoding,
 								decodeProtobufTraces,
 								"Invalid OTLP trace export payload.",
+								isOtlpTraceExportPayload,
 							)
 							if (decoded._tag === "invalid") {
 								return otlpErrorResponse(
@@ -323,6 +325,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								encoding,
 								decodeProtobufLogs,
 								"Invalid OTLP log export payload.",
+								isOtlpLogExportPayload,
 							)
 							if (decoded._tag === "invalid") {
 								return otlpErrorResponse(

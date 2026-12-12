@@ -1,7 +1,8 @@
-import { Console, Effect, Option, References } from "effect"
+import { Console, Effect, Option, References, Schema } from "effect"
 import { Argument, Command } from "effect/cli"
 import { config } from "./config.js"
 import { parseSpanId, parseTraceId } from "./domain.js"
+import { SpanResponse } from "./httpApi.js"
 import { otelServerInstructions } from "./instructions.js"
 import {
 	attributeFiltersFromArgs,
@@ -77,11 +78,22 @@ const span = Command.make(
 		spanId: Argument.String("span-id"),
 	},
 	({ spanId }) =>
-		Effect.promise(() =>
-			fetch(
-				`${config.otel.queryUrl}/api/spans/${encodeURIComponent(spanId)}`,
-			).then((response) => response.json()),
-		).pipe(Effect.andThen(json)),
+		Effect.gen(function* () {
+			const body: unknown = yield* Effect.promise(() =>
+				fetch(
+					`${config.otel.queryUrl}/api/spans/${encodeURIComponent(spanId)}`,
+				).then((response) => response.json()),
+			)
+			const decoded = yield* Schema.decodeUnknownEffect(SpanResponse)(
+				body,
+			).pipe(
+				Effect.mapError(
+					(error) =>
+						new Error(`failed to decode span response: ${String(error)}`),
+				),
+			)
+			return yield* json(decoded)
+		}),
 ).pipe(Command.withDescription("Get one span"))
 
 const traceSpans = Command.make(

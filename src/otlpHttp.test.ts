@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
+import { isOtlpLogExportPayload, isOtlpTraceExportPayload } from "./otlp.js"
 import {
 	negotiateOtlpEncoding,
 	normalizeMediaType,
@@ -157,5 +158,91 @@ describe("readOtlpPayload protobuf", () => {
 			),
 		)
 		expect(payload).toEqual({ _tag: "invalid", message: "Invalid." })
+	})
+})
+
+describe("readOtlpPayload shallow guards", () => {
+	const readTraces = (text: string) =>
+		Effect.runPromise(
+			readOtlpPayload(
+				fakeRequest({ text }),
+				jsonEncoding,
+				failDecode,
+				"Invalid OTLP trace export payload.",
+				isOtlpTraceExportPayload,
+			),
+		)
+	const readLogs = (text: string) =>
+		Effect.runPromise(
+			readOtlpPayload(
+				fakeRequest({ text }),
+				jsonEncoding,
+				failDecode,
+				"Invalid OTLP log export payload.",
+				isOtlpLogExportPayload,
+			),
+		)
+
+	it("rejects array and string bodies for traces", async () => {
+		for (const text of ["[]", '"hello"']) {
+			expect(await readTraces(text)).toEqual({
+				_tag: "invalid",
+				message: "Invalid OTLP trace export payload.",
+			})
+		}
+	})
+
+	it("rejects a non-array resourceSpans for traces", async () => {
+		expect(await readTraces('{"resourceSpans":{}}')).toEqual({
+			_tag: "invalid",
+			message: "Invalid OTLP trace export payload.",
+		})
+	})
+
+	it("rejects non-object resourceSpans entries for traces", async () => {
+		expect(await readTraces('{"resourceSpans":[1]}')).toEqual({
+			_tag: "invalid",
+			message: "Invalid OTLP trace export payload.",
+		})
+	})
+
+	it("rejects truncated JSON for traces", async () => {
+		expect(await readTraces('{"resourceSpans":[')).toEqual({
+			_tag: "invalid",
+			message: "Invalid OTLP trace export payload.",
+		})
+	})
+
+	it("accepts empty and well-formed trace bodies", async () => {
+		expect(await readTraces("")).toEqual({
+			_tag: "payload",
+			payload: {},
+			bytes: 0,
+		})
+		expect(await readTraces('{"resourceSpans":[{"scopeSpans":[]}]}')).toEqual({
+			_tag: "payload",
+			payload: { resourceSpans: [{ scopeSpans: [] }] },
+			bytes: 37,
+		})
+	})
+
+	it("rejects malformed log bodies and accepts empty log bodies", async () => {
+		for (const text of [
+			"[]",
+			'"hello"',
+			'{"resourceLogs":{}}',
+			'{"resourceLogs":[1]}',
+			'{"resourceLogs":[',
+		]) {
+			expect(await readLogs(text)).toEqual({
+				_tag: "invalid",
+				message: "Invalid OTLP log export payload.",
+			})
+		}
+		expect(await readLogs("")).toEqual({
+			_tag: "payload",
+			payload: {},
+			bytes: 0,
+		})
 	})
 })

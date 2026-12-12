@@ -233,12 +233,7 @@ export const getAiCall = Effect.fn("motel/TelemetryStore.getAiCall")(function* (
 		)
 
 		const toolCalls = toolCallRows.map((tc) => {
-			let tcAttrs: Record<string, string>
-			try {
-				tcAttrs = JSON.parse(tc.attributes_json) as Record<string, string>
-			} catch {
-				tcAttrs = EMPTY_RECORD
-			}
+			const tcAttrs = parseRecord(tc.attributes_json)
 			return {
 				name:
 					tcAttrs["ai.toolCall.name"] ??

@@ -87,6 +87,39 @@ export interface OtlpLogExportRequest {
 	readonly resourceLogs?: readonly OtlpResourceLogs[]
 }
 
+export const isRecordValue = (
+	value: unknown,
+): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
+export const isOtlpTraceExportPayload = (
+	value: unknown,
+): value is OtlpTraceExportRequest => {
+	if (!isRecordValue(value)) return false
+	const { resourceSpans } = value
+	if (resourceSpans === undefined) return true
+	if (!Array.isArray(resourceSpans)) return false
+	return resourceSpans.every(
+		(entry) =>
+			isRecordValue(entry) &&
+			(entry.scopeSpans === undefined || Array.isArray(entry.scopeSpans)),
+	)
+}
+
+export const isOtlpLogExportPayload = (
+	value: unknown,
+): value is OtlpLogExportRequest => {
+	if (!isRecordValue(value)) return false
+	const { resourceLogs } = value
+	if (resourceLogs === undefined) return true
+	if (!Array.isArray(resourceLogs)) return false
+	return resourceLogs.every(
+		(entry) =>
+			isRecordValue(entry) &&
+			(entry.scopeLogs === undefined || Array.isArray(entry.scopeLogs)),
+	)
+}
+
 export const parseAnyValue = (value: OtlpAnyValue | undefined): unknown => {
 	if (!value) return null
 	if (value.stringValue !== undefined) return value.stringValue
