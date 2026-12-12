@@ -17,7 +17,7 @@ import {
 } from "../components/Shared"
 import { SpanDetailPanel } from "../components/SpanDetail"
 import { Waterfall } from "../components/Waterfall"
-import { formatDuration, formatTimestamp, serviceColor } from "../Format"
+import { formatDuration, formatTimestamp, serviceColor } from "../format"
 import { useLivePolling } from "../useLivePolling"
 import {
 	selectSpanParams,

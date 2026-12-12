@@ -7,7 +7,7 @@ import {
 } from "@motel/ui/WaterfallZoom"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { formatDuration, serviceColor, statusColor } from "../Format"
+import { formatDuration, serviceColor, statusColor } from "../format"
 
 interface WaterfallProps {
 	spans: ReadonlyArray<TraceSpanItem>
