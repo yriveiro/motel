@@ -3,7 +3,7 @@ import { Layer, ManagedRuntime } from "effect"
 import { OtlpLogger, OtlpSerialization, OtlpTracer } from "effect/observability"
 import { config } from "./config.js"
 import { ReadonlyStoreBridgeLive } from "./services/query/readonlyStoreBridge.js"
-import { TelemetryStoreLive } from "./services/telemetry/TelemetryStore.js"
+import { TelemetryStoreLive } from "./services/telemetry/TelemetryStoreBun.js"
 
 const telemetryResource = {
 	serviceName: config.otel.serviceName,

@@ -257,29 +257,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) =>
 	Layer.effect(TelemetryStore, makeTelemetryStoreEffect(opts))
 
-/**
- * Default writer runtime used by tests and direct store consumers.
- */
-export const TelemetryStoreLive = makeTelemetryStoreLayer({
-	readonly: false,
-	runRetention: true,
-})
-
-/**
- * The ingest worker's writer. It is the managed daemon's sole owner of
- * schema migrations, FTS backfill, retention, and page reclamation.
- */
-export const TelemetryStoreWorkerLive = TelemetryStoreLive
-
 export const queryWorkerBootstrapSchedule = Schedule.spaced("50 millis").pipe(
 	Schedule.upTo({ duration: START_TIMEOUT_MS }),
 )
-
-/** Query-worker reader that waits for the sole writer to finish schema bootstrap. */
-export const TelemetryStoreQueryWorkerLive = Layer.effect(
-	TelemetryStoreReadonly,
-	makeTelemetryStoreEffect({ readonly: true, runRetention: false }).pipe(
-		Effect.map((store) => TelemetryStoreReadonly.of(store)),
-		Effect.retry(queryWorkerBootstrapSchedule),
-	),
-).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))

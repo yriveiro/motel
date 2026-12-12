@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Effect, Exit, Fiber } from "effect"
 import { TestClock } from "effect/testing"
-import { withIngestShedTimeout } from "./localServer.js"
+import { withIngestShedTimeout } from "./httpServer.js"
 
 describe("ingest shed guard", () => {
 	test("fails the backlogged ingest with IngestError after the timeout", async () => {

@@ -27,13 +27,13 @@ describe("motel telemetry store", () => {
 	const previousRetentionHours = process.env.MOTEL_OTEL_RETENTION_HOURS
 	let storeRuntime: Awaited<typeof import("../../runtime.ts")>["storeRuntime"]
 	let TelemetryStore: Awaited<
-		typeof import("./TelemetryStore.ts")
+		typeof import("./TelemetryStoreBun.ts")
 	>["TelemetryStore"]
-	let makeTelemetryStoreLayer: Awaited<
-		typeof import("./TelemetryStore.ts")
-	>["makeTelemetryStoreLayer"]
+	let makeBunTelemetryStoreLayer: Awaited<
+		typeof import("./TelemetryStoreBun.ts")
+	>["makeBunTelemetryStoreLayer"]
 	let queryWorkerBootstrapSchedule: Awaited<
-		typeof import("./TelemetryStore.ts")
+		typeof import("./TelemetryStoreBun.ts")
 	>["queryWorkerBootstrapSchedule"]
 	let motelOpenApiSpec: Awaited<
 		typeof import("../../httpApi.ts")
@@ -46,14 +46,14 @@ describe("motel telemetry store", () => {
 		;({
 			TelemetryStore,
 			queryWorkerBootstrapSchedule,
-			makeTelemetryStoreLayer,
-		} = await import(`./TelemetryStore.ts${suffix}`))
+			makeBunTelemetryStoreLayer,
+		} = await import(`./TelemetryStoreBun.ts${suffix}`))
 		;({ motelOpenApiSpec } = await import(`../../httpApi.ts${suffix}`))
 		// Build the store here with an explicit path. Importing runtime.ts would
 		// reuse a config.js cached by an earlier test file, whose database path
 		// differs, and the schema would land in the wrong file.
 		storeRuntime = ManagedRuntime.make(
-			makeTelemetryStoreLayer({
+			makeBunTelemetryStoreLayer({
 				readonly: false,
 				runRetention: false,
 				databasePath: dbPath,
@@ -1162,6 +1162,47 @@ describe("motel telemetry store", () => {
 
 		expect(result).toHaveLength(1)
 		expect(result[0]?.traceId).toBe(parseTraceId("trace-1"))
+	})
+
+	it("derives severity text from severityNumber when severityText is absent", async () => {
+		const nanos = (ms: number) => String(BigInt(ms) * 1_000_000n)
+		await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.ingestLogs({
+					resourceLogs: [
+						{
+							resource: {
+								attributes: [
+									{
+										key: "service.name",
+										value: { stringValue: "severity-number-test" },
+									},
+								],
+							},
+							scopeLogs: [
+								{
+									logRecords: [
+										{
+											timeUnixNano: nanos(Date.now()),
+											severityNumber: 17,
+											body: { stringValue: "number-only error" },
+										},
+									],
+								},
+							],
+						},
+					],
+				}),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		const result = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.searchLogs({ serviceName: "severity-number-test" }),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+
+		expect(result).toHaveLength(1)
+		expect(result[0]?.severityText).toBe("ERROR")
 	})
 
 	it("filters logs by severity", async () => {
@@ -2371,7 +2412,7 @@ describe("motel telemetry store", () => {
 		}
 
 		const writer = ManagedRuntime.make(
-			makeTelemetryStoreLayer({
+			makeBunTelemetryStoreLayer({
 				readonly: false,
 				runRetention: false,
 				databasePath: legacyPath,
@@ -2393,7 +2434,7 @@ describe("motel telemetry store", () => {
 		}
 
 		const writerAgain = ManagedRuntime.make(
-			makeTelemetryStoreLayer({
+			makeBunTelemetryStoreLayer({
 				readonly: true,
 				runRetention: false,
 				databasePath: legacyPath,

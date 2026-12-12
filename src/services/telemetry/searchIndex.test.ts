@@ -10,7 +10,7 @@ import type {
 	OtlpTraceExportRequest,
 } from "../../otlp.js"
 
-type StoreModule = Awaited<typeof import("./TelemetryStore.ts")>
+type StoreModule = Awaited<typeof import("./TelemetryStoreBun.ts")>
 type Store = StoreModule["TelemetryStore"]["Service"]
 
 const MIB = 1024 * 1024
@@ -83,7 +83,7 @@ describe("search indexes", () => {
 		opts: { readonly: boolean; runRetention: boolean },
 	) => {
 		const runtime = ManagedRuntime.make(
-			mod.makeTelemetryStoreLayer({ ...opts, databasePath: path }),
+			mod.makeBunTelemetryStoreLayer({ ...opts, databasePath: path }),
 		)
 		runtimes.push(runtime as ManagedRuntime.ManagedRuntime<unknown, unknown>)
 		return <A, E>(
@@ -137,7 +137,7 @@ describe("search indexes", () => {
 		})
 
 	beforeAll(async () => {
-		mod = await import(`./TelemetryStore.ts?search=${Date.now()}`)
+		mod = await import(`./TelemetryStoreBun.ts?search=${Date.now()}`)
 	})
 
 	afterEach(async () => {
@@ -459,7 +459,7 @@ describe("search indexes", () => {
 	it("drains size eviction oldest-first across passes until live bytes fit, then stops", async () => {
 		const path = freshDbPath()
 		const runtime = ManagedRuntime.make(
-			mod.makeTelemetryStoreLayer({
+			mod.makeBunTelemetryStoreLayer({
 				readonly: false,
 				runRetention: false,
 				databasePath: path,

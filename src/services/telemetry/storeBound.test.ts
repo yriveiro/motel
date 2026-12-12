@@ -9,14 +9,14 @@ import type { OtlpLogExportRequest } from "../../otlp.js"
 const directory = mkdtempSync(join(tmpdir(), "motel-bound-"))
 
 describe("store size bound", () => {
-	let TelemetryStore: typeof import("./TelemetryStore.ts")["TelemetryStore"]
-	let makeTelemetryStoreLayer: typeof import("./TelemetryStore.ts")["makeTelemetryStoreLayer"]
+	let TelemetryStore: typeof import("./TelemetryStoreBun.ts")["TelemetryStore"]
+	let makeBunTelemetryStoreLayer: typeof import("./TelemetryStoreBun.ts")["makeBunTelemetryStoreLayer"]
 	const disposers: Array<() => Promise<unknown>> = []
 
 	const openStore = async (name: string, maxDbSizeBytes: number) => {
 		const databasePath = join(directory, `${name}.sqlite`)
 		const runtime = ManagedRuntime.make(
-			makeTelemetryStoreLayer({
+			makeBunTelemetryStoreLayer({
 				readonly: false,
 				runRetention: false,
 				databasePath,
@@ -90,9 +90,9 @@ describe("store size bound", () => {
 	}
 
 	beforeAll(async () => {
-		const module = await import(`./TelemetryStore.ts?bound=${Date.now()}`)
+		const module = await import(`./TelemetryStoreBun.ts?bound=${Date.now()}`)
 		TelemetryStore = module.TelemetryStore
-		makeTelemetryStoreLayer = module.makeTelemetryStoreLayer
+		makeBunTelemetryStoreLayer = module.makeBunTelemetryStoreLayer
 	})
 
 	afterAll(async () => {

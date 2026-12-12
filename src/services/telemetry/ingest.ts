@@ -14,6 +14,7 @@ import {
 	nanosToMilliseconds,
 	normalizeOtlpBinaryId,
 	parseAnyValue,
+	severityTextFromNumber,
 	spanKindLabel,
 	spanStatusLabel,
 	stringifyValue,
@@ -342,7 +343,9 @@ export const ingestLogs = Effect.fn("motel/TelemetryStore.ingestLogs")(
 									normalizeOtlpBinaryId(rawSpanId, 8),
 									serviceName,
 									scopeName,
-									record.severityText ?? "INFO",
+									record.severityText ??
+										severityTextFromNumber(record.severityNumber) ??
+										"INFO",
 									timestampMs,
 									body,
 									JSON.stringify(attributes),

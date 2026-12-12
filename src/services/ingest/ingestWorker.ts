@@ -26,11 +26,8 @@ import {
 	WriterDiagnostics,
 	type WriterEvent,
 } from "../telemetry/ingestReadiness.js"
-import {
-	StoreOverBound,
-	TelemetryStore,
-	TelemetryStoreWorkerLive,
-} from "../telemetry/TelemetryStore.ts"
+import { StoreOverBound, TelemetryStore } from "../telemetry/TelemetryStore.ts"
+import { TelemetryStoreWorkerLive } from "../telemetry/TelemetryStoreBun.ts"
 import { IngestError, IngestRpcs } from "./ingestRpc.ts"
 import { logInvalidRequest } from "./rpcDiagnostics.ts"
 

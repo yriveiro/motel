@@ -5,9 +5,9 @@ import * as RpcServer from "effect/rpc/RpcServer"
 import {
 	StoreBackend,
 	type TelemetryReaderError,
-	TelemetryStoreQueryWorkerLive,
 	TelemetryStoreReadonly,
 } from "../telemetry/TelemetryStore.js"
+import { TelemetryStoreQueryWorkerLive } from "../telemetry/TelemetryStoreBun.ts"
 import { QueryRpcs } from "./queryRpcs.ts"
 
 const handlers = QueryRpcs.toLayer(

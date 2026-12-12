@@ -75,4 +75,10 @@ describe("HTTP list policy", () => {
 			cursorId: "12",
 		})
 	})
+
+	it("reports an undefined lookback as all for ID-scoped fetches", () => {
+		const page = paginateLogs([], { limit: 10, lookbackMinutes: undefined })
+
+		expect(page.meta.lookback).toBe("all")
+	})
 })

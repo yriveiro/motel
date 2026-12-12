@@ -1,6 +1,10 @@
 import { Cause, Clock, Effect, Exit, Schedule } from "effect"
 import { config } from "../../config.js"
-import { StoreInternals } from "./internals.ts"
+import {
+	maybeIncrementalVacuum,
+	maybeWalCheckpoint,
+	StoreInternals,
+} from "./internals.ts"
 import {
 	planSizeBatch,
 	type TraceAge,
@@ -80,7 +84,9 @@ export const incrementalFtsMerge = (pages: number) =>
 
 export const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(
 	function* () {
-		const { queryRows, execute } = yield* StoreInternals
+		const { queryRows, execute, sqlClient, capabilities } =
+			yield* StoreInternals
+		if (!capabilities.sizeProbe) return
 		const pageCount =
 			(yield* queryRows<{ page_count: number }>(`PRAGMA page_count`))[0]
 				?.page_count ?? 0
@@ -98,10 +104,13 @@ export const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(
 					? VACUUM_PAGES_BUSY
 					: VACUUM_PAGES_NORMAL
 
-		yield* execute(`PRAGMA incremental_vacuum(${pages})`).pipe(Effect.ignore)
+		yield* maybeIncrementalVacuum(sqlClient, capabilities, pages)
 
-		const mode = ratio >= FREELIST_HIGH_RATIO ? "TRUNCATE" : "RESTART"
-		yield* execute(`PRAGMA wal_checkpoint(${mode})`).pipe(Effect.ignore)
+		yield* maybeWalCheckpoint(
+			sqlClient,
+			capabilities,
+			ratio >= FREELIST_HIGH_RATIO ? "TRUNCATE" : "RESTART",
+		)
 	},
 )
 
@@ -124,7 +133,8 @@ export const setDraining = (value: boolean) =>
 		)
 	})
 export const liveBytes = Effect.gen(function* () {
-	const { queryRows } = yield* StoreInternals
+	const { queryRows, capabilities } = yield* StoreInternals
+	if (!capabilities.sizeProbe) return 0
 	const pageCount =
 		(yield* queryRows<{ page_count: number }>(`PRAGMA page_count`))[0]
 			?.page_count ?? 0
@@ -196,6 +206,8 @@ export const cleanupPass = Effect.fn("motel/TelemetryStore.cleanupExpired")(
 			retentionPassBudgetMs,
 			lowWaterBytes,
 			evictStartBytes,
+			sqlClient,
+			capabilities,
 		} = yield* StoreInternals
 		const now = yield* Clock.currentTimeMillis
 
@@ -306,7 +318,7 @@ export const cleanupPass = Effect.fn("motel/TelemetryStore.cleanupExpired")(
 		yield* execute("COMMIT")
 		if (!pass.value) return false
 
-		yield* execute(`PRAGMA wal_checkpoint(PASSIVE)`).pipe(Effect.ignore)
+		yield* maybeWalCheckpoint(sqlClient, capabilities, "PASSIVE")
 
 		yield* incrementalFtsMerge(100)
 

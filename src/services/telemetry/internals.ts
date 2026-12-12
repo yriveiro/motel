@@ -1,18 +1,6 @@
-import { dirname } from "node:path"
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
-import { SqliteClient } from "@effect/sql-sqlite-bun"
-import {
-	ByteSize,
-	Context,
-	Duration,
-	Effect,
-	Exit,
-	FileSystem,
-	Layer,
-} from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
+import { ByteSize, Context, Duration, Effect, Exit, Layer } from "effect"
 import * as Semaphore from "effect/Semaphore"
-import type { SqlClient } from "effect/sql/SqlClient"
+import { SqlClient } from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
 import { config } from "../../config.js"
 import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.ts"
@@ -52,7 +40,106 @@ export interface TelemetryStoreOptions {
 	readonly maxSpans?: number
 	/** Overrides `MOTEL_OTEL_RETENTION_PASS_BUDGET_MS` for embedded uses and tests. */
 	readonly retentionPassBudgetMs?: number
+	readonly capabilities?: TelemetryStoreCapabilities
 }
+
+export interface TelemetryStoreCapabilities {
+	readonly journalModeWAL: boolean
+	readonly mmapSize: boolean
+	readonly vacuum: "incremental" | "none"
+	readonly walCheckpoint: boolean
+	readonly startupPragmas: boolean
+	readonly sizeProbe: boolean
+}
+
+export const bunTelemetryStoreCapabilities: TelemetryStoreCapabilities = {
+	journalModeWAL: true,
+	mmapSize: true,
+	vacuum: "incremental",
+	walCheckpoint: true,
+	startupPragmas: true,
+	sizeProbe: true,
+}
+
+export const neutralTelemetryStoreCapabilities: TelemetryStoreCapabilities = {
+	journalModeWAL: false,
+	mmapSize: false,
+	vacuum: "none",
+	walCheckpoint: false,
+	startupPragmas: false,
+	sizeProbe: false,
+}
+
+export const applyStartupPragmas = (
+	client: SqlClient,
+	capabilities: TelemetryStoreCapabilities,
+	readonly: boolean,
+) =>
+	Effect.gen(function* () {
+		if (!capabilities.startupPragmas) return
+		if (readonly) {
+			// Readonly connections skip schema init entirely — the schema
+			// already exists (a writer created it) and any `CREATE TABLE IF
+			// NOT EXISTS` / `PRAGMA journal_mode = WAL` statement would
+			// attempt a write and fight the daemon for the write lock.
+			// `query_only = 1` logically blocks any DML the app might
+			// accidentally send; still bump cache + mmap since those are
+			// safe and keep queries fast.
+			yield* client.unsafe("PRAGMA query_only = 1")
+			yield* client.unsafe("PRAGMA busy_timeout = 15000")
+			yield* client.unsafe("PRAGMA cache_size = -65536")
+			if (capabilities.mmapSize) {
+				yield* client.unsafe("PRAGMA mmap_size = 268435456")
+			}
+			return
+		}
+		yield* client.unsafe("PRAGMA cache_size = -65536")
+		if (capabilities.mmapSize) {
+			yield* client.unsafe("PRAGMA mmap_size = 268435456")
+		}
+		// auto_vacuum is a header-level setting: it only takes effect on
+		// an empty DB, or on the next VACUUM after a change. Setting it
+		// here, BEFORE the first CREATE TABLE, is the only path that
+		// makes incremental_vacuum work without a full VACUUM. For
+		// existing DBs that predate this setting keep their current mode;
+		// Motel never performs a surprise full-file VACUUM at startup.
+		if (capabilities.vacuum === "incremental") {
+			yield* client
+				.unsafe("PRAGMA auto_vacuum = INCREMENTAL")
+				.pipe(Effect.ignore)
+		}
+	})
+
+export const walPragmas = (
+	capabilities: TelemetryStoreCapabilities,
+): ReadonlyArray<string> =>
+	capabilities.journalModeWAL
+		? [
+				"PRAGMA journal_mode = WAL",
+				"PRAGMA synchronous = NORMAL",
+				"PRAGMA temp_store = MEMORY",
+				"PRAGMA wal_autocheckpoint = 4000",
+				"PRAGMA journal_size_limit = 134217728",
+			]
+		: []
+
+export const maybeIncrementalVacuum = (
+	client: SqlClient,
+	capabilities: TelemetryStoreCapabilities,
+	pages: number,
+) =>
+	capabilities.vacuum === "incremental"
+		? client.unsafe(`PRAGMA incremental_vacuum(${pages})`).pipe(Effect.ignore)
+		: Effect.void
+
+export const maybeWalCheckpoint = (
+	client: SqlClient,
+	capabilities: TelemetryStoreCapabilities,
+	mode: string,
+) =>
+	capabilities.walCheckpoint
+		? client.unsafe(`PRAGMA wal_checkpoint(${mode})`).pipe(Effect.ignore)
+		: Effect.void
 
 export interface StoreInternals {
 	readonly sqlClient: SqlClient
@@ -86,6 +173,7 @@ export interface StoreInternals {
 	readonly evictStartBytes: number
 	readonly hasAiIndex: boolean
 	readonly opts: TelemetryStoreOptions
+	readonly capabilities: TelemetryStoreCapabilities
 	readonly databasePath: string
 }
 
@@ -121,47 +209,13 @@ const makeObserveMaintenance =
 
 const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 	Effect.gen(function* () {
-		const fileSystem = yield* FileSystem.FileSystem
+		const capabilities = opts.capabilities ?? neutralTelemetryStoreCapabilities
 		const databasePath = opts.databasePath ?? config.otel.databasePath
-		yield* fileSystem.makeDirectory(dirname(databasePath), {
-			recursive: true,
-		})
-		const sqlClient = yield* SqliteClient.make({
-			filename: databasePath,
-			readonly: opts.readonly,
-			disableWAL: true,
-			busyTimeout: Duration.seconds(15),
-		})
-		if (opts.readonly) {
-			// Readonly connections skip schema init entirely — the schema
-			// already exists (a writer created it) and any `CREATE TABLE IF
-			// NOT EXISTS` / `PRAGMA journal_mode = WAL` statement would
-			// attempt a write and fight the daemon for the write lock.
-			// `query_only = 1` logically blocks any DML the app might
-			// accidentally send; still bump cache + mmap since those are
-			// safe and keep queries fast.
-			yield* sqlClient.unsafe("PRAGMA query_only = 1")
-			yield* sqlClient.unsafe("PRAGMA busy_timeout = 15000")
-			yield* sqlClient.unsafe("PRAGMA cache_size = -65536")
-			yield* sqlClient.unsafe("PRAGMA mmap_size = 268435456")
-		} else {
-			yield* sqlClient.unsafe("PRAGMA cache_size = -65536")
-			yield* sqlClient.unsafe("PRAGMA mmap_size = 268435456")
-			// auto_vacuum is a header-level setting: it only takes effect on
-			// an empty DB, or on the next VACUUM after a change. Setting it
-			// here, BEFORE the first CREATE TABLE, is the only path that
-			// makes incremental_vacuum work without a full VACUUM. For
-			// existing DBs that predate this setting keep their current mode;
-			// Motel never performs a surprise full-file VACUUM at startup.
-			yield* sqlClient
-				.unsafe("PRAGMA auto_vacuum = INCREMENTAL")
-				.pipe(Effect.ignore)
+		const sqlClient = yield* SqlClient
+		yield* applyStartupPragmas(sqlClient, capabilities, opts.readonly)
+		if (!opts.readonly) {
 			const ddl = [
-				"PRAGMA journal_mode = WAL",
-				"PRAGMA synchronous = NORMAL",
-				"PRAGMA temp_store = MEMORY",
-				"PRAGMA wal_autocheckpoint = 4000",
-				"PRAGMA journal_size_limit = 134217728",
+				...walPragmas(capabilities),
 				`CREATE TABLE IF NOT EXISTS spans (
 				trace_id TEXT NOT NULL,
 				span_id TEXT NOT NULL,
@@ -406,12 +460,10 @@ const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 			evictStartBytes,
 			hasAiIndex,
 			opts,
+			capabilities,
 			databasePath,
 		}
 	})
 
 export const makeStoreInternalsLayer = (opts: TelemetryStoreOptions) =>
-	Layer.effect(StoreInternals, buildStoreInternals(opts)).pipe(
-		Layer.provide(BunFileSystem.layer),
-		Layer.provide(Reactivity.layer),
-	)
+	Layer.effect(StoreInternals, buildStoreInternals(opts))

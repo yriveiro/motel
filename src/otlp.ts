@@ -63,10 +63,28 @@ export interface OtlpLogRecord {
 	readonly timeUnixNano?: string
 	readonly observedTimeUnixNano?: string
 	readonly severityText?: string
+	readonly severityNumber?: number
 	readonly body?: OtlpAnyValue
 	readonly attributes?: readonly OtlpKeyValue[]
 	readonly traceId?: string
 	readonly spanId?: string
+}
+
+const SEVERITY_TEXT_BY_BUCKET = [
+	"TRACE",
+	"DEBUG",
+	"INFO",
+	"WARN",
+	"ERROR",
+	"FATAL",
+] as const
+
+export const severityTextFromNumber = (
+	severityNumber: number | undefined,
+): string | undefined => {
+	if (severityNumber == null || severityNumber < 1 || severityNumber > 24)
+		return undefined
+	return SEVERITY_TEXT_BY_BUCKET[Math.floor((severityNumber - 1) / 4)]
 }
 
 export interface OtlpScopeLogs {
