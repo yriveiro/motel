@@ -153,12 +153,12 @@ const TraceContent = memo(
 
 		const selectSpan = (spanId: string | null) => {
 			setSelectedSpanId(spanId)
+			setActiveTab("waterfall")
 			const next = new URLSearchParams(searchParams)
 			if (spanId) next.set("span", spanId)
 			else next.delete("span")
 			next.delete("log")
-			if (activeTab === "logs") next.set("tab", "logs")
-			else next.delete("tab")
+			next.delete("tab")
 			setSearchParams(next, { replace: true })
 		}
 
