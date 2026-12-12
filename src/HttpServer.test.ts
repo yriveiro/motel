@@ -9,8 +9,8 @@ const importSpecifiers = source
 	.map((line) => /from\s+"([^"]+)"/.exec(line)?.[1])
 	.filter((specifier) => specifier !== undefined)
 
-describe("httpServer runtime neutrality", () => {
-	test("httpServer.ts imports no runtime-specific modules", () => {
+describe("HttpServer runtime neutrality", () => {
+	test("HttpServer.ts imports no runtime-specific modules", () => {
 		expect(importSpecifiers.length).toBeGreaterThan(0)
 		for (const specifier of importSpecifiers) {
 			expect(specifier.startsWith("@effect/platform-bun")).toBe(false)
@@ -20,7 +20,7 @@ describe("httpServer runtime neutrality", () => {
 		}
 	})
 
-	test("httpServer.ts uses no process or Bun globals", () => {
+	test("HttpServer.ts uses no process or Bun globals", () => {
 		expect(source).not.toContain("process.")
 		expect(source).not.toContain("import.meta.dir")
 		expect(source).not.toContain("Bun.")

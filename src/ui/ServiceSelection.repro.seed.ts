@@ -1,5 +1,5 @@
 /**
- * Seed script for serviceSelection.repro.test.ts. Invoked as a child process
+ * Seed script for ServiceSelection.repro.test.ts. Invoked as a child process
  * so `Config.ts` picks up the test DB path at module-load time.
  *
  * The DB holds a log-only service that sorts before a service with traces.

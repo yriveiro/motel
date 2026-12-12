@@ -1,6 +1,6 @@
 /**
  * Seed a deterministic trace into the SQLite store. Invoked as a child process
- * by the reproducer test so it gets a fresh module graph (config.ts caches the
+ * by the reproducer test so it gets a fresh module graph (Config.ts caches the
  * DB path at module-load time).
  *
  * Usage:

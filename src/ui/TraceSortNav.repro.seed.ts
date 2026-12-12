@@ -1,5 +1,5 @@
 /**
- * Seed script for traceSortNav.repro.test.ts. Invoked as a child process so
+ * Seed script for TraceSortNav.repro.test.ts. Invoked as a child process so
  * `Config.ts` picks up our test DB path at module-load time.
  */
 
