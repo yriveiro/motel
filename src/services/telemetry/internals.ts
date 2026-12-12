@@ -7,27 +7,13 @@ import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.ts"
 import {
 	initializeSearchIndexes,
 	queryFirstRow,
-	readSearchMarker,
+	readSearchMarkerWithLikeFallback,
 	SEARCH_INDEX_MARKER,
 	SEARCH_INDEXES,
 	type SearchReadiness,
 	searchIndexLayout,
 } from "./searchIndex.ts"
 
-/**
- * How this TelemetryStore instance behaves:
- *
- * - `readonly` — opens the SQLite connection read-only and skips every
- *   DDL/DML initialisation. Use this from the TUI (and anywhere else
- *   that only queries); it avoids the "database is locked" race that
- *   happens when a TUI process races a daemon's writer for the schema
- *   pragmas on startup. Writes through the service interface become
- *   runtime errors — but readers don't call them.
- *
- * - `runRetention` — fork the background cleanup loop (age + size cap
- *   eviction, WAL checkpoint). Only one process should own this at a
- *   time. The ingest worker owns it; the HTTP thread and TUI skip it.
- */
 export interface TelemetryStoreOptions {
 	readonly readonly: boolean
 	readonly runRetention: boolean
@@ -269,8 +255,6 @@ const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_started_at ON trace_summaries(started_at_ms DESC, trace_id DESC)",
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_service_started_at ON trace_summaries(service_name, started_at_ms DESC, trace_id DESC)",
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_duration ON trace_summaries(duration_ms DESC)",
-				// The age pass selects completed traces by `ended_at_ms`. The
-				// partial index keeps that scan off the full summary table.
 				"CREATE INDEX IF NOT EXISTS idx_trace_summaries_completed_ended_at ON trace_summaries(ended_at_ms) WHERE active_span_count = 0",
 				`CREATE TABLE IF NOT EXISTS span_attributes (
 				trace_id TEXT NOT NULL,
@@ -280,14 +264,7 @@ const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 				PRIMARY KEY (trace_id, span_id, key)
 			)`,
 				"CREATE INDEX IF NOT EXISTS idx_span_attributes_key_value ON span_attributes(key, value, trace_id, span_id)",
-				// The primary key (trace_id, span_id, key) already serves every
-				// (trace_id, span_id) lookup, so this index only duplicated storage
-				// and doubled the write per attribute row. Drop it from databases
-				// that still carry it.
 				"DROP INDEX IF EXISTS idx_span_attributes_trace_span",
-				// AI-call search filters on operation_name with no index, so it read
-				// every span in the lookback window. The partial index covers the
-				// predicate the query already writes.
 				"CREATE INDEX IF NOT EXISTS idx_spans_ai_time ON spans(start_time_ms DESC) WHERE operation_name LIKE 'ai.%'",
 				`CREATE TABLE IF NOT EXISTS log_attributes (
 				log_id INTEGER NOT NULL,
@@ -296,9 +273,6 @@ const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 				PRIMARY KEY (log_id, key)
 			)`,
 				"CREATE INDEX IF NOT EXISTS idx_log_attributes_key_value ON log_attributes(key, value, log_id)",
-				// The primary key (log_id, key) covers log_id-only deletes and
-				// fetches. The separate index was pure write amplification on log
-				// ingest; drop it from databases that still carry it.
 				"DROP INDEX IF EXISTS idx_log_attributes_log_id",
 				`CREATE TABLE IF NOT EXISTS motel_maintenance (
 				key TEXT PRIMARY KEY,
@@ -310,17 +284,14 @@ const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 			})
 		}
 
-		// Search indexes are self-describing through `motel_maintenance`
-		// version markers. A query emits MATCH only when the matching marker
-		// is current and otherwise falls back to LIKE, so a stale or
-		// half-built index never silently returns empty results.
 		const readiness: SearchReadiness = {
 			spanOperation: false,
 			logBody: false,
 			aiText: false,
 		}
 		const aiTextMarker = SEARCH_INDEX_MARKER
-		const readMarker = (key: string) => readSearchMarker(sqlClient, key)
+		const readMarker = (key: string) =>
+			readSearchMarkerWithLikeFallback(sqlClient, key)
 		// A reader can open a store whose writer predates the AI span index; it
 		// keeps the unindexed source. `INDEXED BY` errors when the index is absent.
 		const hasAiIndex = opts.readonly
@@ -371,13 +342,8 @@ const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 				.unsafe("PRAGMA analysis_limit = 1000")
 				.pipe(Effect.ignore)
 			yield* sqlClient.unsafe("PRAGMA optimize").pipe(Effect.ignore)
-			// Longer busy timeout: the ingest worker holds the write lock for up
-			// to a few seconds during big OTLP batches, and the daemon's retention
-			// passes can do the same. Apply this AFTER startup maintenance so
-			// lock-conflicted bootstrap steps fail fast instead of stalling health
-			// for the full 15s timeout.
 			yield* sqlClient.unsafe("PRAGMA busy_timeout = 15000").pipe(Effect.ignore)
-		} // end: if (!opts.readonly) writer init
+		}
 
 		if (!opts.readonly) {
 			yield* Effect.addFinalizer(() =>
@@ -415,16 +381,8 @@ const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 		const retentionPassBudgetMs =
 			opts.retentionPassBudgetMs ?? config.otel.retentionPassBudgetMs
 
-		// Ingest and a maintenance pass both write through one SQLite
-		// connection. A pass opens a transaction, so the two must never
-		// interleave on that connection.
 		const dbGate = yield* Semaphore.make(1)
 
-		// Once live bytes cross the cap, eviction keeps going until they reach
-		// the low-water mark. A pass used to stop at the cap, so the next
-		// export crossed it again and every export paid for another pass.
-		// Eviction starts at 95% so a minute of ingest between passes has
-		// headroom before the file crosses the cap.
 		const lowWaterBytes = Math.floor(
 			maxDbSizeBytes *
 				(Math.min(

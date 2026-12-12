@@ -55,21 +55,13 @@ export const makeBunTelemetryStoreLayer = (opts: TelemetryStoreOptions) =>
 		capabilities: opts.capabilities ?? bunTelemetryStoreCapabilities,
 	}).pipe(Layer.provide(bunSqliteClientLayer(opts)))
 
-/**
- * Default writer runtime used by tests and direct store consumers.
- */
 export const TelemetryStoreLive = makeBunTelemetryStoreLayer({
 	readonly: false,
 	runRetention: true,
 })
 
-/**
- * The ingest worker's writer. It is the managed daemon's sole owner of
- * schema migrations, FTS backfill, retention, and page reclamation.
- */
 export const TelemetryStoreWorkerLive = TelemetryStoreLive
 
-/** Query-worker reader that waits for the sole writer to finish schema bootstrap. */
 export const TelemetryStoreQueryWorkerLive = Layer.effect(
 	TelemetryStoreReadonly,
 	Effect.gen(function* () {

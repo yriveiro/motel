@@ -1,6 +1,4 @@
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
-import { Context, Effect, Layer, Schedule, Schema, Scope } from "effect"
-import * as Reactivity from "effect/reactivity/Reactivity"
+import { Context, Effect, Layer, Schedule, Scope } from "effect"
 import type {
 	AiCallDetail,
 	AiCallSummary,
@@ -69,12 +67,6 @@ import type {
 } from "./rowTypes.ts"
 import { backfillAttrFts } from "./searchIndex.ts"
 
-// Read-only surface of the telemetry store. Pulled out so a readonly
-// SQLite connection (TUI / HTTP query handlers) can be expressed as a
-// distinct service identifier from the writer, without re-declaring
-// every query in a wrapper layer. The writer's value still satisfies
-// this shape — TelemetryStoreLive can provide both identifiers from
-// one underlying object if needed.
 export interface TelemetryStoreReader {
 	readonly listServices: Effect.Effect<readonly string[], TelemetryReaderError>
 	readonly listRecentTraces: (
@@ -165,7 +157,6 @@ export interface StoreRoom {
 	readonly hasRoom: boolean
 }
 
-/** An export refused because a maintenance pass could not free enough space. */
 export type TelemetryReaderError =
 	| StoreBackend
 	| QueryOverloaded
@@ -253,7 +244,6 @@ const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 		})
 	})
 
-/** Compatibility factory for callers constructing a writer/query-capable store layer. */
 export const makeTelemetryStoreLayer = (opts: TelemetryStoreOptions) =>
 	Layer.effect(TelemetryStore, makeTelemetryStoreEffect(opts))
 

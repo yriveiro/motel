@@ -33,15 +33,9 @@ const telemetryLayer = Layer.mergeAll(
 	),
 )
 
-// TUI-side runtime is readonly — a daemon/worker writer owns the DB
-// lock while ingests are in flight, and trying to grab the write lock
-// for schema init on startup causes "database is locked" on bun dev.
 const QueryRuntimeLive = config.otel.enabled
 	? Layer.mergeAll(ReadonlyStoreBridgeLive, telemetryLayer)
 	: ReadonlyStoreBridgeLive
 
 export const queryRuntime = ManagedRuntime.make(QueryRuntimeLive)
-// `storeRuntime` is the full writer runtime, exposed for the telemetry
-// test suite (and any future tooling that needs the ingest side). The
-// TUI itself only consumes `queryRuntime`, which is readonly.
 export const storeRuntime = ManagedRuntime.make(TelemetryStoreLive)

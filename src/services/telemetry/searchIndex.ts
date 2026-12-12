@@ -16,7 +16,10 @@ export const queryFirstRow = <Row extends object>(
 			Effect.catch(() => Effect.succeed(null)),
 		)
 	})
-export const readSearchMarker = (client: SqlClient, key: string) =>
+export const readSearchMarkerWithLikeFallback = (
+	client: SqlClient,
+	key: string,
+) =>
 	Effect.gen(function* () {
 		return yield* queryFirstRow<{ value: string }>(
 			client,
@@ -174,7 +177,10 @@ export const initializeSearchIndexes = (
 				for (const statement of index.statements) {
 					yield* client.unsafe(statement)
 				}
-				if ((yield* readSearchMarker(client, index.markerKey)) === "complete") {
+				if (
+					(yield* readSearchMarkerWithLikeFallback(client, index.markerKey)) ===
+					"complete"
+				) {
 					readiness[index.readinessKey] = true
 					return
 				}

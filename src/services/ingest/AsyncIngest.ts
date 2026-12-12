@@ -1,22 +1,3 @@
-/**
- * Main-thread client for the telemetry worker's ingest RPCs.
- *
- * The HTTP handlers for POST /v1/traces and POST /v1/logs call into
- * this service instead of `TelemetryStore.ingestTraces/Logs`. Each
- * method sends a typed message to the worker, awaits the reply, and
- * returns the worker's result as an Effect. While the worker is
- * serialising a big batch into SQLite, the main thread's event loop
- * is FREE to answer /api/* queries — that's the whole point of the
- * offload. Without this, /api/health and friends queued behind long
- * ingests and reported p95 latencies of 3-5 seconds; after, they
- * stay responsive regardless of ingest load.
- *
- * The worker is spawned as a scope'd resource inside the layer. The
- * protocol pool is sized at 1 because SQLite only supports a single
- * writer at a time anyway — running N concurrent workers would just
- * queue them on SQLite's lock.
- */
-
 import { Cause, Effect, Layer, Schema, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
@@ -28,7 +9,7 @@ import {
 	setIngestReadiness,
 	WriterEvent,
 } from "../telemetry/ingestReadiness.js"
-import { AsyncIngest } from "./AsyncIngestTag.ts"
+import { AsyncIngest, type IngestClient } from "./AsyncIngestTag.ts"
 import { buildIngestWorkerProtocol } from "./ingestClient.js"
 import { IngestRpcs } from "./ingestRpc.ts"
 import {
@@ -38,11 +19,6 @@ import {
 } from "./rpcClientLifetime.js"
 
 export { AsyncIngest }
-
-type IngestClient = RpcClient.FromGroup<
-	typeof IngestRpcs,
-	RpcClientError | WorkerError
->
 
 const ingestConnectionHooks = Layer.succeed(
 	RpcClient.ConnectionHooks,
@@ -140,8 +116,6 @@ export const AsyncIngestLive = Layer.effect(
 		const markFailed = Effect.sync(() => setIngestReadiness("failed"))
 		const failClient = (entry: CachedClient<IngestClient>) =>
 			Effect.andThen(markFailed, recycleClient(entry))
-		// Start the sole writer/maintenance worker immediately, but do not make
-		// HTTP health wait for SQLite bootstrap.
 		yield* Effect.forkScoped(
 			getClient.pipe(
 				Effect.flatMap((entry) =>

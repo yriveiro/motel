@@ -5,7 +5,7 @@ import type { WorkerError } from "effect/workers/WorkerError"
 import type { IngestReadiness } from "../telemetry/ingestReadiness.js"
 import type { IngestRpcs } from "./ingestRpc.ts"
 
-type IngestClient = RpcClient.FromGroup<
+export type IngestClient = RpcClient.FromGroup<
 	typeof IngestRpcs,
 	RpcClientError | WorkerError
 >
