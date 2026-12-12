@@ -1,64 +1,41 @@
 import { Effect, Layer } from "effect"
-import type * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { config } from "../config.js"
 import {
-	QueryDeadlineExceeded,
-	QueryOverloaded,
-	QueryUnavailable,
-} from "./queryRpc.js"
+	makeQuerySupervisor,
+	type SupervisorClient,
+} from "./QuerySupervisor.ts"
 import { QueryRpcs } from "./queryRpcs.ts"
-import { QueryScheduler } from "./queryScheduler.js"
-import {
-	StoreBackend,
-	type TelemetryStoreReader,
-	TelemetryStoreReadonly,
-} from "./TelemetryStore.js"
+import type { StoreBackend, TelemetryStoreReader } from "./TelemetryStore.js"
+import { TelemetryStoreReadonly } from "./TelemetryStore.js"
 
-type QueryClient = RpcClient.FromGroup<
-	typeof QueryRpcs,
-	RpcClientError | WorkerError
->
+const supervisor = makeQuerySupervisor({
+	group: QueryRpcs,
+	workerEntry: new URL("./telemetryQueryWorker.ts", import.meta.url),
+	environment: {
+		MOTEL_OTEL_DB_PATH: config.otel.databasePath,
+	},
+	capacity: config.otel.queryCapacity,
+	deadlineMs: config.otel.queryDeadlineMs,
+	readyCheck: (client) => client.ping(undefined),
+})
+
+type QueryClient = SupervisorClient<typeof QueryRpcs>
 
 export const TelemetryQueryLive = Layer.effect(
 	TelemetryStoreReadonly,
 	Effect.gen(function* () {
-		const scheduler = yield* Effect.acquireRelease(
-			Effect.sync(
-				() =>
-					new QueryScheduler({
-						group: QueryRpcs,
-						workerEntry: new URL("./telemetryQueryWorker.ts", import.meta.url),
-						environment: {
-							MOTEL_OTEL_DB_PATH: config.otel.databasePath,
-						},
-						capacity: config.otel.queryCapacity,
-						deadlineMs: config.otel.queryDeadlineMs,
-						readyCheck: (client) => Effect.runPromise(client.ping(undefined)),
-					}),
-			),
-			(scheduler) => Effect.promise(() => scheduler.close()),
-		)
+		const querySupervisor = yield* supervisor.tag
 		const run = <A>(
 			method: keyof TelemetryStoreReader,
 			op: (
 				client: QueryClient,
 			) => Effect.Effect<A, StoreBackend | RpcClientError | WorkerError>,
 		) =>
-			Effect.tryPromise({
-				try: (signal) => scheduler.execute(op, signal),
-				catch: (error) => {
-					if (error instanceof StoreBackend) return error
-					if (
-						error instanceof QueryOverloaded ||
-						error instanceof QueryDeadlineExceeded ||
-						error instanceof QueryUnavailable
-					)
-						return error
-					return new QueryUnavailable({ message: String(error) })
-				},
-			}).pipe(Effect.withSpan(`motel/TelemetryStore.${method}`))
+			querySupervisor
+				.submit(op)
+				.pipe(Effect.withSpan(`motel/TelemetryStore.${method}`))
 		return TelemetryStoreReadonly.of({
 			listServices: run("listServices", (client) =>
 				client.listServices(undefined),
@@ -113,4 +90,4 @@ export const TelemetryQueryLive = Layer.effect(
 				run("aiCallStats", (client) => client.aiCallStats({ input })),
 		})
 	}),
-)
+).pipe(Layer.provide(supervisor.layer))
