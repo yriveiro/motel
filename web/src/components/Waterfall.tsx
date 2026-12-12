@@ -298,7 +298,7 @@ export function Waterfall({
 	return (
 		<div
 			ref={scrollRef}
-			className="flex-1 overflow-auto min-w-0 outline-none"
+			className="flex-1 min-h-0 overflow-auto min-w-0 outline-none"
 			tabIndex={0}
 			role="application"
 			aria-label="Trace waterfall (use arrow keys to navigate spans)"
