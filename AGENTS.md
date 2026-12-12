@@ -16,18 +16,21 @@
 - Run the local server in the foreground (no daemon, no TUI): `bun run server`
 - Run tests: `bun run test`
 - Query services via CLI: `motel services`
-- Query traces via CLI: `motel traces <service> [limit]`
+- Query traces via CLI: `motel traces [service] [limit]`
+- Query one trace via CLI: `motel trace <trace-id>`
 - Query a span via CLI: `motel span <span-id>`
 - Query spans for one trace: `motel trace-spans <trace-id>`
 - Search spans via CLI: `motel search-spans [service] [operation] [parent=<operation>] [attr.key=value ...]`
-- Search traces via CLI: `motel search-traces <service> [operation] [attr.key=value ...]`
+- Search traces via CLI: `motel search-traces [service] [operation] [attr.key=value ...]`
 - Query trace stats via CLI: `motel trace-stats <groupBy> <agg> [service] [attr.key=value ...]`
-- Query logs via CLI: `motel logs <service>`
-- Search logs via CLI: `motel search-logs <service> [body] [attr.key=value ...]`
+- Query logs via CLI: `motel logs [service]`
+- Search logs via CLI: `motel search-logs [service] [body] [attr.key=value ...]`
 - Query log stats via CLI: `motel log-stats <groupBy> [service] [attr.key=value ...]`
 - Query logs for one trace: `motel trace-logs <trace-id>`
 - Query logs for one span: `motel span-logs <span-id>`
 - Query facets via CLI: `motel facets <traces|logs> <field>`
+- Print configured endpoints via CLI: `motel endpoints`
+- Run the MCP server over stdio: `motel mcp` (also `bun run mcp`; published as the `motel-mcp` bin)
 - Print Effect setup instructions: `bun run instructions`
 - Build the web UI: `bun run web:build`
 - Dev the web UI (with hot reload): `bun run web:dev`
@@ -100,11 +103,14 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `src/ui/useKeyboardNav.ts` centralises the keyboard handlers and
   cross-pane navigation state transitions.
 - `src/cli.ts` declares the telemetry query commands as Effect `Command` leaves exported as `queryCommands`.
+- `src/Mcp.ts` implements the MCP server (`motel mcp`, published as the `motel-mcp` bin) over stdio.
+- `src/Locator.ts` resolves which running instance to query (instance registry plus an `/api/health` handshake; `MOTEL_URL` forces a specific instance).
 - `src/Runtime.ts` wires the Effect runtime and the `effect/observability` OTLP trace and log exporters (JSON over Bun's HTTP client).
 - `src/LocalServer.ts` starts the local Bun OTLP/query server.
 - `src/HttpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
 - `src/HttpListPolicy.ts` owns list/search pagination metadata shaping and cursor mapping; `src/HttpApi.ts` owns the query bounds and decoding.
 - `src/HttpServer.ts` defines the runtime-neutral HTTP routes and handlers (`MotelHttpAppLive`) shared by the Bun and workerd adapters.
+- `src/Otlp.ts`, `src/OtlpHttp.ts`, and `src/OtlpProtobuf.ts` decode OTLP/HTTP JSON and protobuf exports and shape the ingest success/error responses.
 - `src/workerd.ts` is the workerd Durable Object collector adapter: it serves the neutral HTTP app over DO SQLite with alarm-driven retention.
 - `src/server.ts` runs the local server without the TUI.
 - `src/Instructions.ts` contains the copied setup instructions for other Effect apps.
@@ -112,10 +118,11 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `src/ServiceLifecycle.ts` routes start/status/stop/restart to the LaunchAgent when the runtime is the machine-global one, otherwise to the detached daemon, and always returns `DaemonStatus`.
 - `src/ServiceCommand.ts` parses and executes `motel service install|status|uninstall`, including the isolated-runtime refusal.
 - `src/StartupLifecycle.ts` holds the TUI startup helpers (daemon read/start, LaunchAgent-aware conflict inspection) so `StartupGate` never sees launchd types.
-- `src/services/TelemetryStore.ts` persists traces and logs in SQLite and exposes indexed queries through writer and read-only service identifiers.
-- `src/services/TelemetryStoreBun.ts` is the Bun adapter for the neutral store: it wires `@effect/sql-sqlite-bun` with the full Bun capability set.
-- `src/services/query/ReadonlyStoreBridge.ts` schedules read-only store calls through a bounded queue and a disposable subprocess containing `src/services/query/TelemetryQueryWorker.ts`. Deadlines and cancellation terminate that process to release synchronous SQLite readers; the HTTP server and TUI share this architecture.
-- `src/Config.ts` is the source of truth for ports and env-driven OTEL settings.
+- `src/Daemon.ts` owns the managed detached-daemon lifecycle (spawn, lock and instance registry under the runtime dir); `applyManagedDaemonEnv` is what the `tui` and `server` commands run before loading the app.
+- `src/services/telemetry/TelemetryStore.ts` persists traces and logs in SQLite and exposes indexed queries through writer and read-only service identifiers.
+- `src/services/telemetry/TelemetryStoreBun.ts` is the Bun adapter for the neutral store: it wires `@effect/sql-sqlite-bun` with the full Bun capability set.
+- `src/services/query/ReadonlyStoreBridge.ts` schedules read-only store calls through `src/services/query/QuerySupervisor.ts`: a bounded queue (`MOTEL_OTEL_QUERY_CAPACITY`) over Effect RPC (`src/services/query/QueryRpcs.ts`) running in a disposable worker subprocess (`src/services/query/TelemetryQueryWorker.ts`, `RpcServer` concurrency `1`). Deadline expiry kills and respawns the worker to release synchronous SQLite readers; ordinary caller cancellation of an active query abandons the caller and discards the result without killing the worker. The HTTP server and TUI share this architecture.
+- `src/ConfigLoader.ts` is the source of truth for env-driven OTEL settings, ports, and defaults; `src/Config.ts` re-exports the loaded config (`config`, `explicitServiceName`, `resolveOtelUrl`). `src/StatePaths.ts` resolves the state/runtime directory (`MOTEL_RUNTIME_DIR`, then XDG state).
 - `web/` is a Vite + React SPA for the browser-based UI (Tailwind CSS, `@effect/atom-react`, `AtomHttpApi`).
 - `web/src/api.ts` creates the typed `AtomHttpApi.Service` client from `src/HttpApi.ts`.
 - `web/src/pages/` contains route pages: TracesPage, TraceDetailPage, LogsPage, AiCallsPage.
@@ -123,11 +130,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - The server in `src/LocalServer.ts` serves `web/dist/` as static files with SPA fallback for non-API routes.
 
 ## Tests
-- `bun run test` runs the suite. Three kinds of tests live in the repo:
-  - `src/services/telemetry/Telemetry.test.ts` exercises the SQLite TelemetryStore with
-    OTLP payloads end-to-end.
-  - `src/ui/WaterfallNav.test.ts` unit-tests the pure collapse/expand
-    resolver (no UI).
+- `bun run test` runs the suite. Colocated `bun test` suites (`src/**/*.test.ts`, `web/src/pages/traceNavigation.test.ts`) cover the telemetry store and OTLP ingest (`src/services/telemetry/Telemetry.test.ts` exercises the SQLite TelemetryStore with OTLP payloads end-to-end), the HTTP API surface and list policy, config loading, daemon/LaunchAgent/service lifecycle, ingest, the query supervisor and RPCs, MCP, and pure UI modules (`src/ui/WaterfallNav.test.ts` unit-tests the pure collapse/expand resolver, no UI).
   - `src/ui/*.repro.test.ts` drive the real TUI under `tuistory` to
     reproduce regressions, using deterministic traces seeded into SQLite
     by child processes. `tuistory` is a pinned devDependency; when the
@@ -138,6 +141,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
     skipped unless the platform is darwin and `MOTEL_LAUNCHD_INTEGRATION=1`,
     skips (with the `launchctl` reason) when there is no GUI session, and
     never touches the user's `dev.motel.local-server` agent.
+  - `src/workerd.integration.test.ts` runs the real workerd Durable Object collector; it is skipped (`describe.skipIf`) when the workerd binary is absent.
 
 ## Effect Observability Guidance
 - Inspect the target repo’s existing Effect runtime and observability wiring before adding anything new.
@@ -162,8 +166,10 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `MOTEL_OTEL_EXPORTER_URL`: defaults to `http://127.0.0.1:27686/v1/traces`
 - `MOTEL_OTEL_LOGS_EXPORTER_URL`: defaults to `http://127.0.0.1:27686/v1/logs`
 - `MOTEL_OTEL_QUERY_URL`: defaults to `http://127.0.0.1:27686`
+- `MOTEL_OTEL_COLLECTOR_URL`: defaults to unset; used only as a fallback base URL when both `MOTEL_OTEL_BASE_URL` and `MOTEL_OTEL_QUERY_URL` are unset
 - `MOTEL_OTEL_DB_PATH`: defaults to `${XDG_STATE_HOME:-~/.local/state}/motel/telemetry.sqlite` (one shared DB per machine; daemon log + lock + instance registry live in the same directory)
-- `MOTEL_RUNTIME_DIR`: overrides the daemon log, lock, and instance-registry directory (primarily for isolated tests and custom managed instances). An isolated runtime (`MOTEL_RUNTIME_DIR` or `MOTEL_OTEL_*` overrides) never installs, uninstalls, or stops the machine-global LaunchAgent.
+- `MOTEL_RUNTIME_DIR`: overrides the daemon log, lock, and instance-registry directory (primarily for isolated tests and custom managed instances); when `MOTEL_OTEL_DB_PATH` is unset it also relocates the default telemetry DB path. An isolated runtime (`MOTEL_RUNTIME_DIR` or `MOTEL_OTEL_*` overrides) never installs, uninstalls, or stops the machine-global LaunchAgent.
+- `MOTEL_URL`: explicit URL of the motel instance to query (instance discovery for the MCP server and CLI); takes precedence over the instance registry and is health-handshaked before use. Set it when multiple instances are running and none matches the current working directory.
 - `MOTEL_OTEL_TRACE_LOOKBACK_MINUTES`: defaults to `1440` (24h)
 - `MOTEL_OTEL_TRACE_LIMIT`: defaults to `100`
 - `MOTEL_OTEL_LOG_LIMIT`: defaults to `80`
@@ -173,22 +179,25 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `MOTEL_OTEL_RETENTION_PASS_BUDGET_MS`: defaults to `500` (maximum writer time per retention pass)
 - `MOTEL_OTEL_MAX_BODY_MB`: defaults to `128` (maximum OTLP HTTP request body before and after decompression. Larger requests fail with a 400 `google.rpc.Status`.)
 - `MOTEL_OTEL_RETENTION_TRACE_BATCH`: defaults to `100` completed traces per cleanup pass
+- `MOTEL_OTEL_RETENTION_SPAN_BATCH`: defaults to `1000` spans per retention pass
 - `MOTEL_OTEL_RETENTION_LOG_BATCH`: defaults to `5000` logs per cleanup pass
+- `MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT`: defaults to `90` (low-water mark, in percent, for retention eviction)
 - `MOTEL_OTEL_QUERY_CAPACITY`: defaults to `8` outstanding queries per runtime (maximum `64`)
 - `MOTEL_OTEL_QUERY_DEADLINE_MS`: defaults to `5000` including queue and startup time (maximum `30000`)
 - `MOTEL_OTEL_RETENTION_INTERVAL_SECONDS`: defaults to `10`
+- `MOTEL_INGEST_DIAGNOSTICS_CHANNEL`: defaults to unset (set internally for the ingest worker's diagnostics channel)
 
 ## TUI Keys
 - `?`: toggle shortcut help
 - `j` / `k` or `up` / `down`: move trace or span selection
 - `h` / `left`: collapse current span, or step to parent
-- `l` / `right`: expand current span, or step to first child
+- `l` / `right`: expand current span, or step to first child (outside span navigation, toggle the service logs view)
 - `ctrl-n` / `ctrl-p`: switch traces while staying in the details area
 - `gg` / `home`: jump to the first trace or span
 - `G` / `end`: jump to the last trace or span
 - `ctrl-u` / `pageup`: page up
 - `ctrl-d` / `pagedown`: page down
-- `enter`: drill in one level (list → waterfall → span detail)
+- `enter`: drill in one level (list → waterfall → span detail); in the service logs view, jump to the selected log's trace
 - `esc`: back out one level
 - `tab`: toggle service logs view
 - `[` / `]`: switch services
@@ -199,11 +208,11 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
     - `:error` — restrict to traces with at least one failed span (client-side)
     - `:ai <query>` — FTS5-backed search against LLM prompt/response/tool content (`AI_FTS_KEYS`) across every span in the trace. Tokens are prefix-matched and implicitly AND'd. Debounced 250ms.
     - Modifiers compose: `/ :ai rate limit :error`
-  - **In the waterfall (L1/L2)** the input runs a client-side substring match against each span's operation name and tag values. Non-matching spans are dimmed; the filter bar shows the live match count. `enter` commits (dim persists while you navigate); `esc` clears.
+  - **In the waterfall (L1/L2)** the input runs a client-side substring match against each span's operation name and tag values. Non-matching spans are dimmed; the filter bar shows the live match count. `enter` commits (dim persists while you navigate); `esc` clears. `n` / `N` jump to the next / previous match.
 - `f`: open attribute filter picker (browse span-attribute keys → values for the current service; `backspace` walks back to keys; `esc` in the trace list clears the active filter)
 - `a`: pause or resume auto-refresh
 - `r`: refresh now
 - `c`: copy setup instructions for another Effect app
-- `o`: open selected trace in the browser
+- `o`: open selected trace in the browser (`O` opens the web UI)
 - `y`: copy selected trace or span id
-- `q`: quit
+- `q` / `ctrl-c`: quit
