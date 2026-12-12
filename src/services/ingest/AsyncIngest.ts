@@ -2,21 +2,21 @@ import { Cause, Effect, Layer, Schema, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
-import { config } from "../../config.js"
+import { config } from "../../Config.js"
 import {
 	IngestProgress,
 	setIngestProgress,
 	setIngestReadiness,
 	WriterEvent,
-} from "../telemetry/ingestReadiness.js"
+} from "../telemetry/IngestReadiness.js"
 import { AsyncIngest, type IngestClient } from "./AsyncIngestTag.ts"
-import { buildIngestWorkerProtocol } from "./ingestClient.js"
-import { IngestRpcs } from "./ingestRpc.ts"
+import { buildIngestWorkerProtocol } from "./IngestClient.js"
+import { IngestRpcs } from "./IngestRpc.ts"
 import {
 	type CachedClient,
 	isTransportFailure,
 	makeClientCache,
-} from "./rpcClientLifetime.js"
+} from "./RpcClientLifetime.js"
 
 export { AsyncIngest }
 
@@ -84,7 +84,7 @@ export const AsyncIngestLive = Layer.effect(
 		}
 		let latestWorker: Worker | undefined
 		const spawnWorker = () => {
-			const worker = new Worker(new URL("./ingestWorker.ts", import.meta.url), {
+			const worker = new Worker(new URL("./IngestWorker.ts", import.meta.url), {
 				env: {
 					...process.env,
 					MOTEL_INGEST_DIAGNOSTICS_CHANNEL: channelName,

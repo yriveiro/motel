@@ -17,12 +17,12 @@ import {
 	MotelHttpMaxBodySizeLive,
 	MotelHttpMiddleware,
 	MotelHttpTracerDisabledLive,
-} from "./httpServer.js"
-import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
+} from "./HttpServer.js"
+import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./Otlp.js"
 import { AsyncIngest } from "./services/ingest/AsyncIngestTag.js"
-import { IngestError } from "./services/ingest/ingestRpc.js"
-import { IngestProgress } from "./services/telemetry/ingestReadiness.js"
-import { neutralTelemetryStoreCapabilities } from "./services/telemetry/internals.js"
+import { IngestError } from "./services/ingest/IngestRpc.js"
+import { IngestProgress } from "./services/telemetry/IngestReadiness.js"
+import { neutralTelemetryStoreCapabilities } from "./services/telemetry/Internals.js"
 import {
 	makeTelemetryStoreLayer,
 	StoreOverBound,

@@ -2,7 +2,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { Effect, ManagedRuntime, References } from "effect"
-import type { OtlpTraceExportRequest } from "../src/otlp.js"
+import type { OtlpTraceExportRequest } from "../src/Otlp.js"
 
 type Sample = {
 	readonly elapsedMs: number

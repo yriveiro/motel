@@ -11,7 +11,7 @@ import {
 	LoadingState,
 	PageHeader,
 	RefreshButton,
-} from "../components/shared"
+} from "../components/Shared"
 import { formatDuration, formatRelativeTime, serviceColor } from "../format"
 import { useLivePolling } from "../useLivePolling"
 

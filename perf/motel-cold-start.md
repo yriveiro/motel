@@ -68,7 +68,7 @@ Interpretation:
 
 ## Files In Scope
 
-- `src/daemon.ts`
+- `src/Daemon.ts`
 - `src/index.tsx`
 - `src/App.tsx`
 - `src/ui/app/useTraceScreenData.ts`

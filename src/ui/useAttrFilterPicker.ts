@@ -5,13 +5,13 @@ import {
 	attrPickerModeAtom,
 	initialAttrFacetState,
 	selectedTraceServiceAtom,
-} from "./atoms.ts"
+} from "./Atoms.ts"
 import {
 	getCachedFacetKeys,
 	getCachedFacetValues,
 	refreshTraceAttributeKeys,
 	refreshTraceAttributeValues,
-} from "./loaders.ts"
+} from "./Loaders.ts"
 
 // Drive the picker's data state from (pickerMode, service, selectedKey).
 //
@@ -19,7 +19,7 @@ import {
 // module-level cache has instantly (no "loading…" flash), then kick off a
 // background revalidation. The first time we see a (service, key) tuple
 // we still show `loading` so the UI has something to say. The module-level
-// caches in `loaders.ts` mean a service-change pre-warm can fill the cache
+// caches in `Loaders.ts` mean a service-change pre-warm can fill the cache
 // before the user ever presses `f`.
 export const useAttrFilterPicker = (selectedKey: string | null) => {
 	const [pickerMode] = useAtom(attrPickerModeAtom)

@@ -9,7 +9,7 @@ import {
 	LoadingState,
 	PageHeader,
 	RefreshButton,
-} from "../components/shared"
+} from "../components/Shared"
 import { formatDuration, formatRelativeTime } from "../format"
 
 type AiCallsAtom = ReturnType<typeof MotelClient.query<"telemetry", "aiCalls">>

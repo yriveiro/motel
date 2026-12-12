@@ -2,16 +2,12 @@ import { useAtom } from "@effect/atom-react"
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/react"
 import { useCallback, useEffect, useMemo, useRef } from "react"
-import { startupBenchMark } from "./startupBench.js"
-import { AttrFilterModal } from "./ui/AttrFilterModal.tsx"
+import { startupBenchMark } from "./StartupBench.js"
 import {
 	chatDetailChunkIdAtom,
 	chatDetailScrollOffsetAtom,
 	selectedChatChunkIdAtom,
-} from "./ui/aiState.ts"
-import { TraceWorkspace } from "./ui/app/TraceWorkspace.tsx"
-import { useAppLayout } from "./ui/app/useAppLayout.ts"
-import { useTraceScreenData } from "./ui/app/useTraceScreenData.ts"
+} from "./ui/AiState.ts"
 import {
 	type AttrFacetState,
 	attrFacetStateAtom,
@@ -23,9 +19,13 @@ import {
 	selectedThemeAtom,
 	waterfallFilterModeAtom,
 	waterfallFilterTextAtom,
-} from "./ui/atoms.ts"
-import { formatTimestamp } from "./ui/format.ts"
-import { persistSelectedTheme } from "./ui/persistence.ts"
+} from "./ui/Atoms.ts"
+import { AttrFilterModal } from "./ui/AttrFilterModal.tsx"
+import { TraceWorkspace } from "./ui/app/TraceWorkspace.tsx"
+import { useAppLayout } from "./ui/app/useAppLayout.ts"
+import { useTraceScreenData } from "./ui/app/useTraceScreenData.ts"
+import { formatTimestamp } from "./ui/Format.ts"
+import { persistSelectedTheme } from "./ui/Persistence.ts"
 import {
 	Divider,
 	FooterHints,
@@ -33,12 +33,12 @@ import {
 	PlainLine,
 	SplitDivider,
 	TextLine,
-} from "./ui/primitives.tsx"
-import type { ThemeName } from "./ui/theme.ts"
-import { applyTheme, colors, SEPARATOR, themeLabel } from "./ui/theme.ts"
+} from "./ui/Primitives.tsx"
+import type { ThemeName } from "./ui/Theme.ts"
+import { applyTheme, colors, SEPARATOR, themeLabel } from "./ui/Theme.ts"
 import { useAttrFilterPicker } from "./ui/useAttrFilterPicker.ts"
 import { useKeyboardNav } from "./ui/useKeyboardNav.ts"
-import { getVisibleSpans } from "./ui/waterfallModel.ts"
+import { getVisibleSpans } from "./ui/WaterfallModel.ts"
 
 const NOTICE_TIMEOUT_MS = 2500
 

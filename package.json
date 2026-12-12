@@ -50,7 +50,7 @@
   ],
   "bin": {
     "motel": "src/motel.ts",
-    "motel-mcp": "src/mcp.ts"
+    "motel-mcp": "src/Mcp.ts"
   },
   "scripts": {
     "clear-motel-debug": "bun run skills/motel-debug/scripts/clear-motel-debug.ts",
@@ -64,7 +64,7 @@
     "service:uninstall": "bun run src/motel.ts service uninstall",
     "restart": "bun run src/motel.ts restart",
     "server": "bun run src/motel.ts server",
-    "mcp": "bun run src/mcp.ts",
+    "mcp": "bun run src/Mcp.ts",
     "test": "bun test",
     "cli": "bun run src/motel.ts",
     "instructions": "bun run src/motel.ts instructions",
@@ -79,7 +79,7 @@
     "log-stats": "bun run src/motel.ts log-stats",
     "web:dev": "bun run --cwd web dev --host",
     "web:build": "bun run --cwd web build",
-    "story:chat": "bun run src/storybook/aiChatStory.tsx",
+    "story:chat": "bun run src/storybook/AiChatStory.tsx",
     "bench:motel-cold-start": "bun run scripts/bench-motel-cold-start.ts",
     "bench:ingest-logs": "bun run scripts/bench-ingest-logs.ts",
     "bench:ingest-traces": "bun run scripts/bench-ingest-traces.ts",

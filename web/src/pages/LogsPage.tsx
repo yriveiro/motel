@@ -12,7 +12,7 @@ import {
 	PageContainer,
 	RefreshButton,
 	SearchInput,
-} from "../components/shared"
+} from "../components/Shared"
 
 const SEVERITIES = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"] as const
 

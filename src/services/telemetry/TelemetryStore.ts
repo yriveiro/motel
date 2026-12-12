@@ -12,25 +12,25 @@ import type {
 	TraceSpanEvent,
 	TraceSpanItem,
 	TraceSummaryItem,
-} from "../../domain.js"
+} from "../../Domain.js"
 import type {
 	OtlpLogExportRequest,
 	OtlpTraceExportRequest,
-} from "../../otlp.js"
-import { START_TIMEOUT_MS } from "../../timeouts.js"
-import { StoreBackend, StoreOverBound } from "./errors.ts"
-import type { TelemetryStoreOptions } from "./internals.ts"
-import { makeStoreInternalsLayer, StoreInternals } from "./internals.ts"
+} from "../../Otlp.js"
+import { START_TIMEOUT_MS } from "../../Timeouts.js"
+import { StoreBackend, StoreOverBound } from "./Errors.ts"
+import type { TelemetryStoreOptions } from "./Internals.ts"
+import { makeStoreInternalsLayer, StoreInternals } from "./Internals.ts"
 
-export { StoreBackend, StoreOverBound } from "./errors.ts"
+export { StoreBackend, StoreOverBound } from "./Errors.ts"
 
 import type {
 	QueryDeadlineExceeded,
 	QueryOverloaded,
 	QueryUnavailable,
-} from "../query/supervisorErrors.js"
-import { aiCallStats, getAiCall, searchAiCalls } from "./aiCalls.ts"
-import { ingestLogs, ingestTraces } from "./ingest.ts"
+} from "../query/SupervisorErrors.js"
+import { aiCallStats, getAiCall, searchAiCalls } from "./AiCalls.ts"
+import { ingestLogs, ingestTraces } from "./Ingest.ts"
 import {
 	getSpan,
 	getTrace,
@@ -47,13 +47,13 @@ import {
 	searchTraceSummaries,
 	searchTraces,
 	traceStats,
-} from "./readers.ts"
+} from "./Readers.ts"
 import {
 	cleanupExpired,
 	holdSizeBound,
 	makeRoom,
 	startRetentionLoops,
-} from "./retention.ts"
+} from "./Retention.ts"
 import type {
 	AiCallSearch,
 	AiCallStatsSearch,
@@ -64,8 +64,8 @@ import type {
 	TraceListOptions,
 	TraceSearch,
 	TraceStatsSearch,
-} from "./rowTypes.ts"
-import { backfillAttrFts } from "./searchIndex.ts"
+} from "./RowTypes.ts"
+import { backfillAttrFts } from "./SearchIndex.ts"
 
 export interface TelemetryStoreReader {
 	readonly listServices: Effect.Effect<readonly string[], TelemetryReaderError>

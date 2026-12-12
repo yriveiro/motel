@@ -1,14 +1,14 @@
 import { Console, Effect, Option, References, Schema } from "effect"
 import { Argument, Command } from "effect/cli"
-import { config } from "./config.js"
-import { parseSpanId, parseTraceId } from "./domain.js"
-import { SpanResponse } from "./httpApi.js"
-import { otelServerInstructions } from "./instructions.js"
+import { config } from "./Config.js"
+import { parseSpanId, parseTraceId } from "./Domain.js"
+import { SpanResponse } from "./HttpApi.js"
+import { otelServerInstructions } from "./Instructions.js"
 import {
 	attributeFiltersFromArgs,
 	isAttributeFilterToken,
-} from "./queryFilters.js"
-import { queryRuntime } from "./runtime.js"
+} from "./QueryFilters.js"
+import { queryRuntime } from "./Runtime.js"
 import { TelemetryStoreReadonly } from "./services/telemetry/TelemetryStore.js"
 
 const json = (value: unknown) => Console.log(JSON.stringify(value, null, 2))

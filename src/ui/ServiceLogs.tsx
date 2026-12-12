@@ -1,7 +1,7 @@
 import type { ScrollBoxRenderable } from "@opentui/core"
 import { useLayoutEffect, useRef } from "react"
-import type { LogItem } from "../domain.ts"
-import type { ServiceLogState } from "./atoms.ts"
+import type { LogItem } from "../Domain.ts"
+import type { ServiceLogState } from "./Atoms.ts"
 import {
 	fitCell,
 	formatLogTimestamp,
@@ -11,9 +11,9 @@ import {
 	relevantLogAttributes,
 	truncateText,
 	wrapTextLines,
-} from "./format.ts"
-import { Divider, PlainLine, TextLine } from "./primitives.tsx"
-import { colors, SEPARATOR } from "./theme.ts"
+} from "./Format.ts"
+import { Divider, PlainLine, TextLine } from "./Primitives.tsx"
+import { colors, SEPARATOR } from "./Theme.ts"
 
 export const ServiceLogsView = ({
 	serviceName,

@@ -1,13 +1,13 @@
-import type { LogItem, TraceItem, TraceSpanItem } from "../domain.ts"
-import { formatDuration, lifecycleLabel } from "./format.ts"
+import type { LogItem, TraceItem, TraceSpanItem } from "../Domain.ts"
+import { formatDuration, lifecycleLabel } from "./Format.ts"
 import {
 	AlignedHeaderLine,
 	Divider,
 	PlainLine,
 	TextLine,
-} from "./primitives.tsx"
+} from "./Primitives.tsx"
 import { SpanDetailView } from "./SpanDetail.tsx"
-import { colors, SEPARATOR } from "./theme.ts"
+import { colors, SEPARATOR } from "./Theme.ts"
 
 /**
  * Level-2 view: focused span. Renders a header matching

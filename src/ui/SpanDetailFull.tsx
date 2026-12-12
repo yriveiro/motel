@@ -1,6 +1,6 @@
 import { TextAttributes } from "@opentui/core"
 import type { ReactNode } from "react"
-import type { LogItem, TraceSpanItem } from "../domain.ts"
+import type { LogItem, TraceSpanItem } from "../Domain.ts"
 import {
 	formatDuration,
 	formatShortDate,
@@ -10,9 +10,9 @@ import {
 	relevantLogAttributes,
 	truncateText,
 	wrapTextLines,
-} from "./format.ts"
-import { BlankRow, PlainLine, TextLine } from "./primitives.tsx"
-import { colors, SEPARATOR } from "./theme.ts"
+} from "./Format.ts"
+import { BlankRow, PlainLine, TextLine } from "./Primitives.tsx"
+import { colors, SEPARATOR } from "./Theme.ts"
 
 type Line = ReactNode
 

@@ -10,9 +10,9 @@ const relativeImports = (source: string): string[] =>
 		.filter((line) => /^\s*import\s+(?:.*\s+from\s+)?["']\.{1,2}\//.test(line))
 
 describe("motel.ts import order", () => {
-	test("./registryEnvBootstrap.js is the first relative import", () => {
+	test("./RegistryEnvBootstrap.js is the first relative import", () => {
 		const imports = relativeImports(readFileSync(motelEntry, "utf8"))
 		expect(imports.length).toBeGreaterThan(0)
-		expect(imports[0]).toContain("./registryEnvBootstrap.js")
+		expect(imports[0]).toContain("./RegistryEnvBootstrap.js")
 	})
 })

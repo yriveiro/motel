@@ -1,6 +1,6 @@
 import { useMemo } from "react"
-import type { DetailView } from "../atoms.ts"
-import { fitCell } from "../format.ts"
+import type { DetailView } from "../Atoms.ts"
+import { fitCell } from "../Format.ts"
 
 interface UseAppLayoutInput {
 	readonly width: number | undefined
