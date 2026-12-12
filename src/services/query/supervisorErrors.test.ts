@@ -3,7 +3,7 @@ import {
 	QueryDeadlineExceeded,
 	QueryOverloaded,
 	QueryUnavailable,
-} from "./queryRpc.js"
+} from "./supervisorErrors.js"
 
 it("carries scheduler failures as tagged query errors", () => {
 	expect(new QueryOverloaded({ message: "full" }).message).toBe("full")

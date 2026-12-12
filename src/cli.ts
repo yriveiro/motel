@@ -8,7 +8,7 @@ import {
 	isAttributeFilterToken,
 } from "./queryFilters.js"
 import { queryRuntime } from "./runtime.js"
-import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
+import { TelemetryStoreReadonly } from "./services/telemetry/TelemetryStore.js"
 
 const json = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
 

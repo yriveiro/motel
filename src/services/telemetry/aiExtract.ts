@@ -5,9 +5,9 @@ import {
 	AI_TEXT_SEARCH_KEYS,
 	GEN_AI_MARKER_KEYS,
 } from "../../domain.js"
-import { jsonValues } from "./rowParsing.ts"
 import type { AiCallSearch, AiCallStatsSearch } from "./rowTypes.ts"
-import { toFtsMatchQuery } from "./sqlFragments.ts"
+import { toFtsMatchQuery } from "./searchClauses.ts"
+import { jsonValues } from "./storedRows.ts"
 
 export const parseAiOperation = (
 	operationName: string,

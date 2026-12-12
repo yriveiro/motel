@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import * as Atom from "effect/reactivity/Atom"
 import type { AiCallDetail, SpanId } from "../domain.ts"
 import { queryRuntime } from "../runtime.ts"
-import { TelemetryStoreReadonly } from "../services/TelemetryStore.ts"
+import { TelemetryStoreReadonly } from "../services/telemetry/TelemetryStore.ts"
 import type { LoadStatus } from "./atoms.ts"
 import { makeCachedLoader } from "./cachedLoader.ts"
 

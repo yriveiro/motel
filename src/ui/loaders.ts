@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { config } from "../config.ts"
 import type { TraceId } from "../domain.js"
 import { queryRuntime } from "../runtime.ts"
-import { TelemetryStoreReadonly } from "../services/TelemetryStore.ts"
+import { TelemetryStoreReadonly } from "../services/telemetry/TelemetryStore.ts"
 import { makeCachedLoader } from "./cachedLoader.ts"
 
 const pendingLoads = new Map<string, Promise<unknown>>()

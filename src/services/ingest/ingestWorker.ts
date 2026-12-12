@@ -1,7 +1,7 @@
 /**
  * Worker-thread entry point for OTLP ingest.
  *
- * Spawned by the main process via `new Worker(new URL("./telemetryWorker.ts", import.meta.url))`.
+ * Spawned by the main process via `new Worker(new URL("./ingestWorker.ts", import.meta.url))`.
  * This file runs inside a Bun Worker, so anything it imports is
  * evaluated in a FRESH module graph on the worker side. In particular
  * `TelemetryStoreWorkerLive` opens its own SQLite connection here — the main
@@ -18,15 +18,21 @@ import { BunRuntime } from "@effect/platform-bun"
 import * as BunWorkerRunner from "@effect/platform-bun/BunWorkerRunner"
 import { Cause, Effect, Layer } from "effect"
 import * as RpcServer from "effect/rpc/RpcServer"
-import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.ts"
-import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.js"
-import { IngestError, IngestRpcs } from "./ingestRpc.ts"
-import { logInvalidRequest } from "./rpcDiagnostics.ts"
+import type {
+	OtlpLogExportRequest,
+	OtlpTraceExportRequest,
+} from "../../otlp.ts"
+import {
+	WriterDiagnostics,
+	type WriterEvent,
+} from "../telemetry/ingestReadiness.js"
 import {
 	StoreOverBound,
 	TelemetryStore,
 	TelemetryStoreWorkerLive,
-} from "./TelemetryStore.ts"
+} from "../telemetry/TelemetryStore.ts"
+import { IngestError, IngestRpcs } from "./ingestRpc.ts"
+import { logInvalidRequest } from "./rpcDiagnostics.ts"
 
 // Wire the two RPC methods to the existing TelemetryStore service.
 // The store's ingest methods already carry their own Effect.fn spans,

@@ -5,35 +5,38 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Exit, Fiber, ManagedRuntime, References } from "effect"
 import { TestClock } from "effect/testing"
-import { parseSpanId, parseTraceId } from "./domain.js"
-import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
-import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
-import { logsFixture, traceFixture } from "./otlpProtobufFixtures.js"
+import { parseSpanId, parseTraceId } from "../../domain.js"
+import type {
+	OtlpLogExportRequest,
+	OtlpTraceExportRequest,
+} from "../../otlp.js"
+import { decodeProtobufLogs, decodeProtobufTraces } from "../../otlpProtobuf.js"
+import { logsFixture, traceFixture } from "../../otlpProtobufFixtures.js"
 import {
 	attributeContainsFiltersFromArgs,
 	attributeFiltersFromArgs,
 	isAttributeContainsToken,
 	isAttributeFilterToken,
-} from "./queryFilters.js"
-import { listServicesSql } from "./services/telemetry/sqlFragments.ts"
+} from "../../queryFilters.js"
+import { listServicesSql } from "./searchClauses.ts"
 
 describe("motel telemetry store", () => {
 	const tempDir = mkdtempSync(join(tmpdir(), "motel-test-"))
 	const dbPath = join(tempDir, "telemetry.sqlite")
 	const previousDatabasePath = process.env.MOTEL_OTEL_DB_PATH
 	const previousRetentionHours = process.env.MOTEL_OTEL_RETENTION_HOURS
-	let storeRuntime: Awaited<typeof import("./runtime.ts")>["storeRuntime"]
+	let storeRuntime: Awaited<typeof import("../../runtime.ts")>["storeRuntime"]
 	let TelemetryStore: Awaited<
-		typeof import("./services/TelemetryStore.ts")
+		typeof import("./TelemetryStore.ts")
 	>["TelemetryStore"]
 	let makeTelemetryStoreLayer: Awaited<
-		typeof import("./services/TelemetryStore.ts")
+		typeof import("./TelemetryStore.ts")
 	>["makeTelemetryStoreLayer"]
 	let queryWorkerBootstrapSchedule: Awaited<
-		typeof import("./services/TelemetryStore.ts")
+		typeof import("./TelemetryStore.ts")
 	>["queryWorkerBootstrapSchedule"]
 	let motelOpenApiSpec: Awaited<
-		typeof import("./httpApi.ts")
+		typeof import("../../httpApi.ts")
 	>["motelOpenApiSpec"]
 
 	beforeAll(async () => {
@@ -44,8 +47,8 @@ describe("motel telemetry store", () => {
 			TelemetryStore,
 			queryWorkerBootstrapSchedule,
 			makeTelemetryStoreLayer,
-		} = await import(`./services/TelemetryStore.ts${suffix}`))
-		;({ motelOpenApiSpec } = await import(`./httpApi.ts${suffix}`))
+		} = await import(`./TelemetryStore.ts${suffix}`))
+		;({ motelOpenApiSpec } = await import(`../../httpApi.ts${suffix}`))
 		// Build the store here with an explicit path. Importing runtime.ts would
 		// reuse a config.js cached by an earlier test file, whose database path
 		// differs, and the schema would land in the wrong file.
@@ -762,7 +765,7 @@ describe("motel telemetry store", () => {
 			cmd: [
 				process.execPath,
 				"-e",
-				`const { Effect } = await import('effect'); const { storeRuntime } = await import('./src/runtime.ts'); const { TelemetryStore } = await import('./src/services/TelemetryStore.ts'); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await storeRuntime.dispose()`,
+				`const { Effect } = await import('effect'); const { storeRuntime } = await import('./src/runtime.ts'); const { TelemetryStore } = await import('./src/services/telemetry/TelemetryStore.ts'); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await storeRuntime.dispose()`,
 			],
 			cwd: process.cwd(),
 			env: { ...process.env, MOTEL_OTEL_DB_PATH: legacyPath },
@@ -791,7 +794,7 @@ describe("motel telemetry store", () => {
 		const seedScript = `
 			const { Effect } = await import('effect')
 			const { storeRuntime } = await import('./src/runtime.ts')
-			const { TelemetryStore } = await import('./src/services/TelemetryStore.ts')
+			const { TelemetryStore } = await import('./src/services/telemetry/TelemetryStore.ts')
 			await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.ingestTraces({ resourceSpans: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: 'historical-fts' } }] }, scopeSpans: [{ spans: [{ traceId: 'historical-trace', spanId: 'historical-span', name: 'ai.generateText', startTimeUnixNano: '1', endTimeUnixNano: '2', attributes: [{ key: 'ai.response.text', value: { stringValue: 'historical-backfill-token' } }] }] }] }] })))
 			await storeRuntime.dispose()
 		`
@@ -817,7 +820,7 @@ describe("motel telemetry store", () => {
 			cmd: [
 				process.execPath,
 				"-e",
-				`const { Effect } = await import('effect'); const { storeRuntime } = await import('./src/runtime.ts'); const { TelemetryStore } = await import('./src/services/TelemetryStore.ts'); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await Bun.sleep(500); await storeRuntime.dispose()`,
+				`const { Effect } = await import('effect'); const { storeRuntime } = await import('./src/runtime.ts'); const { TelemetryStore } = await import('./src/services/telemetry/TelemetryStore.ts'); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await Bun.sleep(500); await storeRuntime.dispose()`,
 			],
 			cwd: process.cwd(),
 			env: { ...process.env, MOTEL_OTEL_DB_PATH: historicalPath },
@@ -885,7 +888,7 @@ describe("motel telemetry store", () => {
 		const script = `
 			const { Effect, ManagedRuntime } = await import("effect")
 			const { storeRuntime } = await import("./src/runtime.ts")
-			const { TelemetryStore, TelemetryStoreReadonly } = await import("./src/services/TelemetryStore.ts")
+			const { TelemetryStore, TelemetryStoreReadonly } = await import("./src/services/telemetry/TelemetryStore.ts")
 			await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.ingestTraces({
 				resourceSpans: [{
 					resource: { attributes: [{ key: "service.name", value: { stringValue: "worker-repro" } }] },
@@ -896,8 +899,8 @@ describe("motel telemetry store", () => {
 				}],
 			})))
 			await storeRuntime.dispose()
-			const { TelemetryQueryLive } = await import("./src/services/query/TelemetryQuery.ts")
-			const queryRuntime = ManagedRuntime.make(TelemetryQueryLive)
+			const { ReadonlyStoreBridgeLive } = await import("./src/services/query/readonlyStoreBridge.ts")
+			const queryRuntime = ManagedRuntime.make(ReadonlyStoreBridgeLive)
 			try {
 				const trace = await queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, (store) => store.getTrace("shared-trace")))
 				if (trace?.spans.length !== 2) throw new Error("Expected two spans")
@@ -924,7 +927,7 @@ describe("motel telemetry store", () => {
 		const script = `
 			const { Effect, ManagedRuntime } = await import("effect")
 			const { storeRuntime } = await import("./src/runtime.ts")
-			const { TelemetryStore, TelemetryStoreReadonly } = await import("./src/services/TelemetryStore.ts")
+			const { TelemetryStore, TelemetryStoreReadonly } = await import("./src/services/telemetry/TelemetryStore.ts")
 			const nowMs = Date.now()
 			const nanos = (ms) => String(BigInt(ms) * 1_000_000n)
 			await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.ingestTraces({
@@ -945,8 +948,8 @@ describe("motel telemetry store", () => {
 				}],
 			})))
 			await storeRuntime.dispose()
-			const { TelemetryQueryLive } = await import("./src/services/query/TelemetryQuery.ts")
-			const queryRuntime = ManagedRuntime.make(TelemetryQueryLive)
+			const { ReadonlyStoreBridgeLive } = await import("./src/services/query/readonlyStoreBridge.ts")
+			const queryRuntime = ManagedRuntime.make(ReadonlyStoreBridgeLive)
 			const run = (write) => queryRuntime.runPromise(Effect.flatMap(TelemetryStoreReadonly, write))
 			try {
 				const services = await run((store) => store.listServices)

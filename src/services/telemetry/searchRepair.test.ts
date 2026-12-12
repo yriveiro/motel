@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, ManagedRuntime, References } from "effect"
-import { AI_FTS_KEYS, parseSpanId, parseTraceId } from "../domain.js"
+import { AI_FTS_KEYS, parseSpanId, parseTraceId } from "../../domain.js"
 
 const directory = mkdtempSync(join(tmpdir(), "motel-search-repair-"))
 const databasePath = join(directory, "telemetry.sqlite")

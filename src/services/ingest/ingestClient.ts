@@ -4,7 +4,7 @@ import * as RpcClient from "effect/rpc/RpcClient"
 import { CloseTimeout } from "effect/workers/Worker"
 
 const defaultSpawn = () =>
-	new Worker(new URL("./telemetryWorker.ts", import.meta.url))
+	new Worker(new URL("./ingestWorker.ts", import.meta.url))
 
 export const makeHandshakeSpawner = <W extends EventTarget>(spawn: () => W) => {
 	let handshake = Latch.makeUnsafe(true)

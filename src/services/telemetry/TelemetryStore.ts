@@ -14,24 +14,25 @@ import type {
 	TraceSpanEvent,
 	TraceSpanItem,
 	TraceSummaryItem,
-} from "../domain.js"
-import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "../otlp.js"
-import { START_TIMEOUT_MS } from "../timeouts.js"
-import { StoreBackend, StoreOverBound } from "./telemetry/errors.ts"
-import {
-	makeStoreInternalsLayer,
-	StoreInternals,
-} from "./telemetry/internals.ts"
+} from "../../domain.js"
+import type {
+	OtlpLogExportRequest,
+	OtlpTraceExportRequest,
+} from "../../otlp.js"
+import { START_TIMEOUT_MS } from "../../timeouts.js"
+import { StoreBackend, StoreOverBound } from "./errors.ts"
+import type { TelemetryStoreOptions } from "./internals.ts"
+import { makeStoreInternalsLayer, StoreInternals } from "./internals.ts"
 
-export { StoreBackend, StoreOverBound } from "./telemetry/errors.ts"
+export { StoreBackend, StoreOverBound } from "./errors.ts"
 
 import type {
 	QueryDeadlineExceeded,
 	QueryOverloaded,
 	QueryUnavailable,
-} from "./query/queryRpc.js"
-import { aiCallStats, getAiCall, searchAiCalls } from "./telemetry/aiCalls.ts"
-import { ingestLogs, ingestTraces } from "./telemetry/ingest.ts"
+} from "../query/supervisorErrors.js"
+import { aiCallStats, getAiCall, searchAiCalls } from "./aiCalls.ts"
+import { ingestLogs, ingestTraces } from "./ingest.ts"
 import {
 	getSpan,
 	getTrace,
@@ -48,13 +49,13 @@ import {
 	searchTraceSummaries,
 	searchTraces,
 	traceStats,
-} from "./telemetry/readers.ts"
+} from "./readers.ts"
 import {
 	cleanupExpired,
 	holdSizeBound,
 	makeRoom,
 	startRetentionLoops,
-} from "./telemetry/retention.ts"
+} from "./retention.ts"
 import type {
 	AiCallSearch,
 	AiCallStatsSearch,
@@ -65,8 +66,8 @@ import type {
 	TraceListOptions,
 	TraceSearch,
 	TraceStatsSearch,
-} from "./telemetry/rowTypes.ts"
-import { backfillAttrFts } from "./telemetry/searchIndex.ts"
+} from "./rowTypes.ts"
+import { backfillAttrFts } from "./searchIndex.ts"
 
 // Read-only surface of the telemetry store. Pulled out so a readonly
 // SQLite connection (TUI / HTTP query handlers) can be expressed as a
@@ -170,34 +171,6 @@ export type TelemetryReaderError =
 	| QueryOverloaded
 	| QueryDeadlineExceeded
 	| QueryUnavailable
-
-/**
- * How this TelemetryStore instance behaves:
- *
- * - `readonly` — opens the SQLite connection read-only and skips every
- *   DDL/DML initialisation. Use this from the TUI (and anywhere else
- *   that only queries); it avoids the "database is locked" race that
- *   happens when a TUI process races a daemon's writer for the schema
- *   pragmas on startup. Writes through the service interface become
- *   runtime errors — but readers don't call them.
- *
- * - `runRetention` — fork the background cleanup loop (age + size cap
- *   eviction, WAL checkpoint). Only one process should own this at a
- *   time. The ingest worker owns it; the HTTP thread and TUI skip it.
- */
-export interface TelemetryStoreOptions {
-	readonly readonly: boolean
-	readonly runRetention: boolean
-	readonly databasePath?: string
-	/** Overrides `MOTEL_OTEL_MAX_DB_SIZE_MB` for embedded uses and tests. */
-	readonly maxDbSizeBytes?: number
-	/** Overrides `MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT` for embedded uses. */
-	readonly evictionLowWaterPercent?: number
-	/** Overrides `MOTEL_OTEL_MAX_SPANS` for embedded uses and tests. */
-	readonly maxSpans?: number
-	/** Overrides `MOTEL_OTEL_RETENTION_PASS_BUDGET_MS` for embedded uses and tests. */
-	readonly retentionPassBudgetMs?: number
-}
 
 const makeTelemetryStoreEffect = (opts: TelemetryStoreOptions) =>
 	Effect.gen(function* () {

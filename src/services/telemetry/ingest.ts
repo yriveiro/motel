@@ -19,14 +19,40 @@ import {
 	stringifyValue,
 } from "../../otlp.ts"
 import { StoreOverBound } from "./errors.ts"
+
+export const insertSpanSql = `
+	INSERT INTO spans (
+		trace_id, span_id, parent_span_id, service_name, scope_name, operation_name, kind,
+		start_time_ms, end_time_ms, duration_ms, status, attributes_json, resource_json, events_json
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(trace_id, span_id) DO UPDATE SET
+		parent_span_id = excluded.parent_span_id,
+		service_name = excluded.service_name,
+		scope_name = excluded.scope_name,
+		operation_name = excluded.operation_name,
+		kind = excluded.kind,
+		start_time_ms = excluded.start_time_ms,
+		end_time_ms = excluded.end_time_ms,
+		duration_ms = excluded.duration_ms,
+		status = excluded.status,
+		attributes_json = excluded.attributes_json,
+		resource_json = excluded.resource_json,
+		events_json = excluded.events_json
+`
+
+export const insertLogSql = `
+	INSERT INTO logs (
+		trace_id, span_id, service_name, scope_name, severity_text, timestamp_ms, body, attributes_json, resource_json
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
 import { StoreInternals } from "./internals.ts"
-import { holdSizeBoundAfterExport, makeRoomUnsafe } from "./retention.ts"
-import { sameStoredSpan, storedSpanColumns } from "./rowParsing.ts"
 import {
-	insertLogSql,
-	insertSpanSql,
+	holdSizeBoundAfterExport,
+	makeRoomUnsafe,
 	upsertTraceSummarySql,
-} from "./sqlFragments.ts"
+} from "./retention.ts"
+import { sameStoredSpan, storedSpanColumns } from "./storedRows.ts"
 
 export const deleteSpanAttributesFor = (traceId: TraceId, spanId: SpanId) =>
 	Effect.gen(function* () {

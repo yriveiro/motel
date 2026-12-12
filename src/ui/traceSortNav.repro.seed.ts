@@ -5,7 +5,7 @@
 
 import { Effect } from "effect"
 import { storeRuntime } from "../runtime.ts"
-import { TelemetryStore } from "../services/TelemetryStore.ts"
+import { TelemetryStore } from "../services/telemetry/TelemetryStore.ts"
 
 const SERVICE_NAME = "sort-nav-repro"
 const base = BigInt(Date.now()) * 1_000_000n

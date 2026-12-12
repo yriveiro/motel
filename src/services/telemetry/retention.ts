@@ -1,13 +1,24 @@
 import { Cause, Clock, Effect, Exit, Schedule } from "effect"
 import { config } from "../../config.js"
+import { StoreInternals } from "./internals.ts"
 import {
 	planSizeBatch,
 	type TraceAge,
 	takeTracesBySpanBudget,
-} from "../retentionBatch.js"
-import { StoreInternals } from "./internals.ts"
-import { jsonValues } from "./rowParsing.ts"
-import { upsertTraceSummarySql } from "./sqlFragments.ts"
+} from "./retentionBatch.js"
+import { jsonValues, TRACE_SUMMARY_SELECT_SQL } from "./storedRows.ts"
+
+export const upsertTraceSummarySql = `
+	INSERT OR REPLACE INTO trace_summaries (
+		trace_id, service_name, root_operation_name, started_at_ms, ended_at_ms, active_span_count, duration_ms, span_count, error_count
+	)
+	SELECT trace_id, service_name, root_operation_name, started_at_ms, ended_at_ms, active_span_count, duration_ms, span_count, error_count
+	FROM (
+		${TRACE_SUMMARY_SELECT_SQL}
+		WHERE trace_id = ?
+		GROUP BY trace_id
+	)
+`
 
 export const reconcileTraceSummaries = Effect.gen(function* () {
 	const { sqlClient, queryRows, execute } = yield* StoreInternals

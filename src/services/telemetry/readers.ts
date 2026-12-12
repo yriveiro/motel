@@ -17,21 +17,6 @@ import {
 	firstAttrNumber,
 } from "./aiExtract.ts"
 import { StoreInternals } from "./internals.ts"
-import {
-	ATTRIBUTE_KEY_SAMPLE_TRACES,
-	buildSpanItem,
-	buildSpanItems,
-	buildTrace,
-	FACET_VALUE_MAX_LEN,
-	jsonPairs,
-	jsonValues,
-	matchesAttributeContains,
-	matchesAttributes,
-	parseLogRow,
-	parseSpanRow,
-	parseSummaryRow,
-	TRACE_SUMMARY_SELECT_SQL,
-} from "./rowParsing.ts"
 import type {
 	AiCallStatsSearch,
 	FacetSearch,
@@ -51,7 +36,22 @@ import {
 	listServicesSql,
 	percentile,
 	toFtsMatchQuery,
-} from "./sqlFragments.ts"
+} from "./searchClauses.ts"
+import {
+	ATTRIBUTE_KEY_SAMPLE_TRACES,
+	buildSpanItem,
+	buildSpanItems,
+	buildTrace,
+	FACET_VALUE_MAX_LEN,
+	jsonPairs,
+	jsonValues,
+	matchesAttributeContains,
+	matchesAttributes,
+	parseLogRow,
+	parseSpanRow,
+	parseSummaryRow,
+	TRACE_SUMMARY_SELECT_SQL,
+} from "./storedRows.ts"
 
 export const listServices = Effect.fn("motel/TelemetryStore.listServices")(
 	function* () {

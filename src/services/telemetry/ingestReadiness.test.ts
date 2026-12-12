@@ -4,13 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
-import { createDaemonManager } from "./daemon.js"
+import { createDaemonManager } from "../../daemon.js"
 import {
 	getIngestReadiness,
 	IngestProgress,
 	type IngestReadiness,
 	setIngestReadiness,
-} from "./services/ingestReadiness.js"
+} from "./ingestReadiness.js"
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 

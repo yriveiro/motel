@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { Duration, Effect, Exit, Scope } from "effect"
 import { CloseTimeout } from "effect/workers/Worker"
-import { makeHandshakeSpawner } from "./ingestWorker.js"
+import { makeHandshakeSpawner } from "./ingestClient.js"
 
 const makeFakeWorker = () => {
 	const worker = new EventTarget()

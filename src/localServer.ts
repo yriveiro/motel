@@ -15,7 +15,11 @@ import {
 	type SpanId,
 	type TraceId,
 } from "./domain.js"
-import { MotelHttpApi, NotFoundError } from "./httpApi.js"
+import {
+	MotelHttpApi,
+	NotFoundError,
+	type QueryFailureResponse,
+} from "./httpApi.js"
 import {
 	listMeta,
 	logCursorArgs,
@@ -51,19 +55,19 @@ import {
 	removeRegistryEntry,
 	writeRegistryEntry,
 } from "./registry.js"
-import { AsyncIngest, AsyncIngestLive } from "./services/AsyncIngest.js"
-import { getIngestReadiness } from "./services/ingestReadiness.js"
-import { IngestError } from "./services/ingestRpc.js"
+import { AsyncIngest, AsyncIngestLive } from "./services/ingest/AsyncIngest.js"
+import { IngestError } from "./services/ingest/ingestRpc.js"
+import { ReadonlyStoreBridgeLive } from "./services/query/readonlyStoreBridge.js"
 import {
 	QueryDeadlineExceeded,
 	QueryOverloaded,
 	QueryUnavailable,
-} from "./services/query/queryRpc.js"
-import { TelemetryQueryLive } from "./services/query/TelemetryQuery.js"
+} from "./services/query/supervisorErrors.js"
+import { getIngestReadiness } from "./services/telemetry/ingestReadiness.js"
 import {
 	StoreBackend,
 	TelemetryStoreReadonly,
-} from "./services/TelemetryStore.js"
+} from "./services/telemetry/TelemetryStore.js"
 
 // Set by the RegistryLayer acquisition once the Bun socket has bound.
 // Both /api/health and the registry entry read from here so they agree
@@ -104,14 +108,7 @@ const healthPayload = () => ({
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error)
 
-type QueryFailurePayload = {
-	readonly error: string
-	readonly code:
-		| "QUERY_OVERLOADED"
-		| "QUERY_UNAVAILABLE"
-		| "QUERY_DEADLINE"
-		| "STORE_BACKEND"
-}
+type QueryFailurePayload = QueryFailureResponse
 const queryErrorResponse = (error: unknown): QueryFailurePayload | null => {
 	const message = error instanceof Error ? error.message : String(error)
 	if (error instanceof QueryOverloaded)
@@ -855,7 +852,7 @@ export const ServerLive = HttpRouter.serve(AppRoutesLive, {
 }).pipe(
 	Layer.provide(ingestTracerExclusionsLive),
 	Layer.provideMerge(AsyncIngestLive),
-	Layer.provideMerge(TelemetryQueryLive),
+	Layer.provideMerge(ReadonlyStoreBridgeLive),
 	Layer.provideMerge(bunHttpServerLive),
 	Layer.provide(maxBodySizeLive),
 )

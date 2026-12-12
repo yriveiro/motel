@@ -96,7 +96,7 @@ const prepareDatabase = async (dir: string) => {
 	const script = `
 		const { Effect } = await import("effect")
 		const { storeRuntime } = await import(${JSON.stringify(path.join(repoRoot, "src/runtime.ts"))})
-		const { TelemetryStore } = await import(${JSON.stringify(path.join(repoRoot, "src/services/TelemetryStore.ts"))})
+		const { TelemetryStore } = await import(${JSON.stringify(path.join(repoRoot, "src/services/telemetry/TelemetryStore.ts"))})
 		await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices))
 		await storeRuntime.dispose()
 	`

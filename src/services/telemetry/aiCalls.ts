@@ -22,20 +22,20 @@ import {
 	parseAiOperation,
 } from "./aiExtract.ts"
 import { StoreInternals } from "./internals.ts"
-import {
-	EMPTY_RECORD,
-	jsonPairs,
-	jsonValues,
-	parseLogRow,
-	parseRecord,
-} from "./rowParsing.ts"
 import type {
 	AiCallSearch,
 	AiCallStatsSearch,
 	LogRow,
 	SpanRow,
 } from "./rowTypes.ts"
-import { percentile, toFtsMatchQuery } from "./sqlFragments.ts"
+import { percentile, toFtsMatchQuery } from "./searchClauses.ts"
+import {
+	EMPTY_RECORD,
+	jsonPairs,
+	jsonValues,
+	parseLogRow,
+	parseRecord,
+} from "./storedRows.ts"
 
 // ---------------------------------------------------------------------------
 // AI Call queries

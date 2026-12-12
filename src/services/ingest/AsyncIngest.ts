@@ -21,16 +21,16 @@ import { Cause, Context, Effect, Layer, Schema, Scope } from "effect"
 import * as RpcClient from "effect/rpc/RpcClient"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
-import { config } from "../config.js"
+import { config } from "../../config.js"
 import {
 	IngestProgress,
 	type IngestReadiness,
 	setIngestProgress,
 	setIngestReadiness,
 	WriterEvent,
-} from "./ingestReadiness.js"
+} from "../telemetry/ingestReadiness.js"
+import { buildIngestWorkerProtocol } from "./ingestClient.js"
 import { IngestRpcs } from "./ingestRpc.ts"
-import { buildIngestWorkerProtocol } from "./ingestWorker.js"
 import {
 	type CachedClient,
 	isTransportFailure,
@@ -116,15 +116,12 @@ export const AsyncIngestLive = Layer.effect(
 		}
 		let latestWorker: Worker | undefined
 		const spawnWorker = () => {
-			const worker = new Worker(
-				new URL("./telemetryWorker.ts", import.meta.url),
-				{
-					env: {
-						...process.env,
-						MOTEL_INGEST_DIAGNOSTICS_CHANNEL: channelName,
-					},
+			const worker = new Worker(new URL("./ingestWorker.ts", import.meta.url), {
+				env: {
+					...process.env,
+					MOTEL_INGEST_DIAGNOSTICS_CHANNEL: channelName,
 				},
-			)
+			})
 			latestWorker = worker
 			const failIfLatest = () => {
 				if (latestWorker === worker) progress.fail()

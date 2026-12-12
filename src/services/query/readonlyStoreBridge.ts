@@ -2,8 +2,11 @@ import { Effect, Layer } from "effect"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { config } from "../../config.js"
-import type { StoreBackend, TelemetryStoreReader } from "../TelemetryStore.js"
-import { TelemetryStoreReadonly } from "../TelemetryStore.js"
+import type {
+	StoreBackend,
+	TelemetryStoreReader,
+} from "../telemetry/TelemetryStore.js"
+import { TelemetryStoreReadonly } from "../telemetry/TelemetryStore.js"
 import {
 	makeQuerySupervisor,
 	type SupervisorClient,
@@ -23,7 +26,7 @@ const supervisor = makeQuerySupervisor({
 
 type QueryClient = SupervisorClient<typeof QueryRpcs>
 
-export const TelemetryQueryLive = Layer.effect(
+export const ReadonlyStoreBridgeLive = Layer.effect(
 	TelemetryStoreReadonly,
 	Effect.gen(function* () {
 		const querySupervisor = yield* supervisor.tag

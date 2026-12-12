@@ -15,8 +15,7 @@ import * as Semaphore from "effect/Semaphore"
 import type { SqlClient } from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
 import { config } from "../../config.js"
-import { WriterDiagnostics, type WriterEvent } from "../ingestReadiness.ts"
-import type { TelemetryStoreOptions } from "../TelemetryStore.ts"
+import { WriterDiagnostics, type WriterEvent } from "./ingestReadiness.ts"
 import {
 	initializeSearchIndexes,
 	queryFirstRow,
@@ -26,6 +25,34 @@ import {
 	type SearchReadiness,
 	searchIndexLayout,
 } from "./searchIndex.ts"
+
+/**
+ * How this TelemetryStore instance behaves:
+ *
+ * - `readonly` — opens the SQLite connection read-only and skips every
+ *   DDL/DML initialisation. Use this from the TUI (and anywhere else
+ *   that only queries); it avoids the "database is locked" race that
+ *   happens when a TUI process races a daemon's writer for the schema
+ *   pragmas on startup. Writes through the service interface become
+ *   runtime errors — but readers don't call them.
+ *
+ * - `runRetention` — fork the background cleanup loop (age + size cap
+ *   eviction, WAL checkpoint). Only one process should own this at a
+ *   time. The ingest worker owns it; the HTTP thread and TUI skip it.
+ */
+export interface TelemetryStoreOptions {
+	readonly readonly: boolean
+	readonly runRetention: boolean
+	readonly databasePath?: string
+	/** Overrides `MOTEL_OTEL_MAX_DB_SIZE_MB` for embedded uses and tests. */
+	readonly maxDbSizeBytes?: number
+	/** Overrides `MOTEL_OTEL_EVICTION_LOW_WATER_PERCENT` for embedded uses. */
+	readonly evictionLowWaterPercent?: number
+	/** Overrides `MOTEL_OTEL_MAX_SPANS` for embedded uses and tests. */
+	readonly maxSpans?: number
+	/** Overrides `MOTEL_OTEL_RETENTION_PASS_BUDGET_MS` for embedded uses and tests. */
+	readonly retentionPassBudgetMs?: number
+}
 
 export interface StoreInternals {
 	readonly sqlClient: SqlClient

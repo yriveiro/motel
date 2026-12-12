@@ -19,9 +19,12 @@ import {
 	TraceSpanStatus,
 	TraceSummaryItem,
 } from "./domain.js"
-import { IngestReadiness, IngestState } from "./services/ingestReadiness.js"
+import {
+	IngestReadiness,
+	IngestState,
+} from "./services/telemetry/ingestReadiness.js"
 
-const Cursor = Schema.Union([
+export const Cursor = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("trace"),
 		startedAt: Schema.Number,
@@ -62,6 +65,8 @@ const QueryFailures = [
 		code: Schema.Literal("STORE_BACKEND"),
 	}).pipe(HttpApiSchema.status(500)),
 ] as const
+
+export type QueryFailureResponse = (typeof QueryFailures)[number]["Type"]
 const Meta = Schema.Struct({
 	limit: Schema.Number,
 	lookback: Schema.String,

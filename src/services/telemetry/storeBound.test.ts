@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Exit, ManagedRuntime, References } from "effect"
-import type { OtlpLogExportRequest } from "../otlp.js"
+import type { OtlpLogExportRequest } from "../../otlp.js"
 
 const directory = mkdtempSync(join(tmpdir(), "motel-bound-"))
 

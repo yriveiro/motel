@@ -7,7 +7,7 @@ import {
 	type TelemetryReaderError,
 	TelemetryStoreQueryWorkerLive,
 	TelemetryStoreReadonly,
-} from "../TelemetryStore.js"
+} from "../telemetry/TelemetryStore.js"
 import { QueryRpcs } from "./queryRpcs.ts"
 
 const handlers = QueryRpcs.toLayer(

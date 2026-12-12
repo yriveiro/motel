@@ -4,10 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, ManagedRuntime, References } from "effect"
-import { parseSpanId, parseTraceId } from "./domain.js"
-import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
+import { parseSpanId, parseTraceId } from "../../domain.js"
+import type {
+	OtlpLogExportRequest,
+	OtlpTraceExportRequest,
+} from "../../otlp.js"
 
-type StoreModule = Awaited<typeof import("./services/TelemetryStore.ts")>
+type StoreModule = Awaited<typeof import("./TelemetryStore.ts")>
 type Store = StoreModule["TelemetryStore"]["Service"]
 
 const MIB = 1024 * 1024
@@ -134,7 +137,7 @@ describe("search indexes", () => {
 		})
 
 	beforeAll(async () => {
-		mod = await import(`./services/TelemetryStore.ts?search=${Date.now()}`)
+		mod = await import(`./TelemetryStore.ts?search=${Date.now()}`)
 	})
 
 	afterEach(async () => {

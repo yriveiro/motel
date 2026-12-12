@@ -16,7 +16,7 @@ import {
 import {
 	IngestReadiness,
 	type IngestState,
-} from "./services/ingestReadiness.js"
+} from "./services/telemetry/ingestReadiness.js"
 import { START_TIMEOUT_MS } from "./timeouts.js"
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dir, "..")

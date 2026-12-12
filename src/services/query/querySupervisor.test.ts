@@ -4,14 +4,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Cause, Effect, Exit, Fiber, ManagedRuntime } from "effect"
-import { StoreBackend } from "../TelemetryStore.ts"
+import { StoreBackend } from "../telemetry/TelemetryStore.ts"
 import { makeQuerySupervisor, type SupervisorFor } from "./QuerySupervisor.ts"
+import { QuerySchedulerTestGroup } from "./querySchedulerTestGroup.ts"
 import {
 	QueryDeadlineExceeded,
 	QueryOverloaded,
 	QueryUnavailable,
-} from "./queryRpc.ts"
-import { QuerySchedulerTestGroup } from "./querySchedulerTestGroup.ts"
+} from "./supervisorErrors.ts"
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const checkpointPassive = (db: Database) => {

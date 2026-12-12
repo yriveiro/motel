@@ -1,8 +1,7 @@
 import type { LogItem, TraceSummaryItem } from "./domain.js"
+import type { Cursor } from "./httpApi.js"
 
-type CursorShape =
-	| { readonly kind: "trace"; readonly startedAt: number; readonly id: string }
-	| { readonly kind: "log"; readonly timestamp: number; readonly id: string }
+type CursorShape = typeof Cursor.Type
 
 export const traceCursorArgs = (cursor: CursorShape | null) =>
 	cursor?.kind === "trace"
