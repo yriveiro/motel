@@ -802,54 +802,53 @@ const RegistryLayer = Layer.effectDiscard(
  * rebind conflicts (the registry-based adoption path in daemon.ts is the
  * primary protection, but this covers a raw `bun src/server.ts` restart).
  */
-export const ServerLive = HttpRouter.serve(
-	Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer).pipe(
-		Layer.provide(HttpRouter.cors({})),
-	),
-	{
-		// Decompress gzip and deflate request bodies before the OTLP readers
-		// run. Other codings get a 415, and the decompressed output uses the
-		// same configured body limit as the compressed input.
-		middleware: (effect) =>
-			HttpMiddleware.decompression({
-				maxDecompressedSize: ByteSize.mebibytes(config.otel.maxBodySizeMb),
-			})(HttpMiddleware.tracer(effect)),
+const AppRoutesLive = Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer).pipe(
+	Layer.provide(HttpRouter.cors({})),
+)
+
+// OTLP ingest paths are NOT traced by the middleware, otherwise
+// MOTEL_OTEL_ENABLED creates a feedback loop: every outbound span
+// POSTs to /v1/traces, the tracer emits a span for that POST, which
+// POSTs again on the next flush. This also shaves ~1 KB of header
+// attributes off every ingest request that would have been written
+// to the spans table as noise.
+const ingestTracerExclusionsLive = HttpMiddleware.layerTracerDisabledForUrls([
+	"/api/health",
+	"/api/readiness",
+	"/v1/traces",
+	"/v1/logs",
+])
+
+// The telemetry worker owns ingest, migrations, and bounded maintenance.
+// Readonly subprocesses keep native SQLite calls off the HTTP event loop and
+// can be terminated on deadline without retiring the ingestion worker.
+const bunHttpServerLive = BunHttpServer.layer({
+	port: config.otel.port,
+	hostname: config.otel.host,
+	idleTimeout: Math.ceil(config.otel.queryDeadlineMs / 1000) + 5,
+	reusePort: true,
+	routes: {
+		"/api/health": () => Response.json(healthPayload()),
 	},
-).pipe(
-	// OTLP ingest paths are NOT traced by the middleware, otherwise
-	// MOTEL_OTEL_ENABLED creates a feedback loop: every outbound span
-	// POSTs to /v1/traces, the tracer emits a span for that POST, which
-	// POSTs again on the next flush. This also shaves ~1 KB of header
-	// attributes off every ingest request that would have been written
-	// to the spans table as noise.
-	Layer.provide(
-		HttpMiddleware.layerTracerDisabledForUrls([
-			"/api/health",
-			"/api/readiness",
-			"/v1/traces",
-			"/v1/logs",
-		]),
-	),
-	// The telemetry worker owns ingest, migrations, and bounded maintenance.
-	// Readonly subprocesses keep native SQLite calls off the HTTP event loop and
-	// can be terminated on deadline without retiring the ingestion worker.
+})
+
+const maxBodySizeLive = Layer.succeed(
+	HttpIncomingMessage.MaxBodySize,
+	ByteSize.mebibytes(config.otel.maxBodySizeMb),
+)
+
+export const ServerLive = HttpRouter.serve(AppRoutesLive, {
+	// Decompress gzip and deflate request bodies before the OTLP readers
+	// run. Other codings get a 415, and the decompressed output uses the
+	// same configured body limit as the compressed input.
+	middleware: (effect) =>
+		HttpMiddleware.decompression({
+			maxDecompressedSize: ByteSize.mebibytes(config.otel.maxBodySizeMb),
+		})(HttpMiddleware.tracer(effect)),
+}).pipe(
+	Layer.provide(ingestTracerExclusionsLive),
 	Layer.provideMerge(AsyncIngestLive),
 	Layer.provideMerge(TelemetryQueryLive),
-	Layer.provideMerge(
-		BunHttpServer.layer({
-			port: config.otel.port,
-			hostname: config.otel.host,
-			idleTimeout: Math.ceil(config.otel.queryDeadlineMs / 1000) + 5,
-			reusePort: true,
-			routes: {
-				"/api/health": () => Response.json(healthPayload()),
-			},
-		}),
-	),
-	Layer.provide(
-		Layer.succeed(
-			HttpIncomingMessage.MaxBodySize,
-			ByteSize.mebibytes(config.otel.maxBodySizeMb),
-		),
-	),
+	Layer.provideMerge(bunHttpServerLive),
+	Layer.provide(maxBodySizeLive),
 )

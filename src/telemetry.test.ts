@@ -14,6 +14,7 @@ import {
 	isAttributeContainsToken,
 	isAttributeFilterToken,
 } from "./queryFilters.js"
+import { listServicesSql } from "./services/telemetry/sqlFragments.ts"
 
 describe("motel telemetry store", () => {
 	const tempDir = mkdtempSync(join(tmpdir(), "motel-test-"))
@@ -30,9 +31,6 @@ describe("motel telemetry store", () => {
 	let queryWorkerBootstrapSchedule: Awaited<
 		typeof import("./services/TelemetryStore.ts")
 	>["queryWorkerBootstrapSchedule"]
-	let listServicesSql: Awaited<
-		typeof import("./services/TelemetryStore.ts")
-	>["listServicesSql"]
 	let motelOpenApiSpec: Awaited<
 		typeof import("./httpApi.ts")
 	>["motelOpenApiSpec"]
@@ -45,7 +43,6 @@ describe("motel telemetry store", () => {
 			TelemetryStore,
 			queryWorkerBootstrapSchedule,
 			makeTelemetryStoreLayer,
-			listServicesSql,
 		} = await import(`./services/TelemetryStore.ts${suffix}`))
 		;({ motelOpenApiSpec } = await import(`./httpApi.ts${suffix}`))
 		// Build the store here with an explicit path. Importing runtime.ts would

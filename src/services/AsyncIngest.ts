@@ -133,22 +133,20 @@ export const AsyncIngestLive = Layer.effect(
 			worker.addEventListener("close", failIfLatest)
 			return worker
 		}
+		const makeClient = (clientScope: Scope.Closeable) => {
+			const protocolLayer = Layer.effectContext(
+				buildIngestWorkerProtocol(clientScope, spawnWorker),
+			).pipe(Layer.provide(ingestConnectionHooks))
+			return RpcClient.make(IngestRpcs).pipe(
+				Effect.provide(protocolLayer),
+				Effect.provideService(Scope.Scope, clientScope),
+			)
+		}
 		const { get: getClient, recycle: recycleClient } = yield* makeClientCache<
 			IngestClient,
 			RpcClientError | WorkerError,
 			never
-		>((clientScope) =>
-			Effect.gen(function* () {
-				const protocolContext = yield* buildIngestWorkerProtocol(
-					clientScope,
-					spawnWorker,
-				).pipe(Effect.provide(ingestConnectionHooks))
-				return yield* RpcClient.make(IngestRpcs).pipe(
-					Effect.provide(protocolContext),
-					Effect.provideService(Scope.Scope, clientScope),
-				)
-			}),
-		)
+		>(makeClient)
 		const markReady = Effect.sync(() => setIngestReadiness("ready"))
 		const markFailed = Effect.sync(() => setIngestReadiness("failed"))
 		const failClient = (entry: CachedClient<IngestClient>) =>
