@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { Health } from "./httpApi.js"
 
 export const LockPayload = Schema.Struct({
 	pid: Schema.Number,
@@ -7,19 +8,8 @@ export const LockPayload = Schema.Struct({
 })
 export type LockPayload = typeof LockPayload.Type
 
-export const HealthPayload = Schema.Struct({
-	ok: Schema.Boolean,
-	service: Schema.String,
-	databasePath: Schema.String,
-	pid: Schema.Number,
-	url: Schema.String,
-	workdir: Schema.String,
-	startedAt: Schema.String,
-	version: Schema.String,
-	instanceId: Schema.optional(Schema.String),
-	ingest: Schema.optional(Schema.Literals(["starting", "ready", "failed"])),
-})
-export type HealthPayload = typeof HealthPayload.Type
+export const HealthPayload = Health
+export type HealthPayload = typeof Health.Type
 
 export const RegistryEntry = Schema.Struct({
 	pid: Schema.Number,

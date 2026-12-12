@@ -1,3 +1,5 @@
+import { canonicalizeOtlpId } from "./domain.js"
+
 export interface OtlpAnyValue {
 	readonly stringValue?: string
 	readonly boolValue?: boolean
@@ -103,6 +105,39 @@ export interface OtlpLogExportRequest {
 	readonly resourceLogs?: readonly OtlpResourceLogs[]
 }
 
+export const isRecordValue = (
+	value: unknown,
+): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
+export const isOtlpTraceExportPayload = (
+	value: unknown,
+): value is OtlpTraceExportRequest => {
+	if (!isRecordValue(value)) return false
+	const { resourceSpans } = value
+	if (resourceSpans === undefined) return true
+	if (!Array.isArray(resourceSpans)) return false
+	return resourceSpans.every(
+		(entry) =>
+			isRecordValue(entry) &&
+			(entry.scopeSpans === undefined || Array.isArray(entry.scopeSpans)),
+	)
+}
+
+export const isOtlpLogExportPayload = (
+	value: unknown,
+): value is OtlpLogExportRequest => {
+	if (!isRecordValue(value)) return false
+	const { resourceLogs } = value
+	if (resourceLogs === undefined) return true
+	if (!Array.isArray(resourceLogs)) return false
+	return resourceLogs.every(
+		(entry) =>
+			isRecordValue(entry) &&
+			(entry.scopeLogs === undefined || Array.isArray(entry.scopeLogs)),
+	)
+}
+
 export const parseAnyValue = (value: OtlpAnyValue | undefined): unknown => {
 	if (!value) return null
 	if (value.stringValue !== undefined) return value.stringValue
@@ -177,24 +212,4 @@ export const spanKindLabel = (kind: number | undefined): string | null => {
 export const spanStatusLabel = (code: number | undefined): "ok" | "error" =>
 	code === 2 ? "error" : "ok"
 
-/** Normalize OTLP hex or canonical base64 binary IDs to lowercase hex. */
-export const normalizeOtlpBinaryId = (
-	value: string | null | undefined,
-	expectedBytes: 8 | 16,
-): string | null => {
-	if (!value) return null
-	const expectedHexLength = expectedBytes * 2
-	if (value.length === expectedHexLength && /^[0-9a-f]+$/.test(value))
-		return value
-	if (value.length === expectedHexLength && /^[0-9a-fA-F]+$/.test(value))
-		return value.toLowerCase()
-	try {
-		const bytes = Buffer.from(value, "base64")
-		if (bytes.length === expectedBytes && bytes.toString("base64") === value) {
-			return bytes.toString("hex")
-		}
-	} catch {
-		// Preserve non-standard human-readable IDs used by local fixtures and custom exporters.
-	}
-	return value
-}
+export const normalizeOtlpBinaryId = canonicalizeOtlpId

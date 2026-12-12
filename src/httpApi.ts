@@ -11,15 +11,20 @@ import {
 	AiCallSummary,
 	FacetItem,
 	LogItem,
+	SpanId,
 	SpanItem,
 	StatsItem,
+	TraceId,
 	TraceItem,
 	TraceSpanStatus,
 	TraceSummaryItem,
 } from "./domain.js"
-import { IngestReadiness, IngestState } from "./services/ingestReadiness.js"
+import {
+	IngestReadiness,
+	IngestState,
+} from "./services/telemetry/ingestReadiness.js"
 
-const Cursor = Schema.Union([
+export const Cursor = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("trace"),
 		startedAt: Schema.Number,
@@ -55,7 +60,13 @@ const QueryFailures = [
 		error: Schema.String,
 		code: Schema.Literal("QUERY_DEADLINE"),
 	}).pipe(HttpApiSchema.status(504)),
+	Schema.Struct({
+		error: Schema.String,
+		code: Schema.Literal("STORE_BACKEND"),
+	}).pipe(HttpApiSchema.status(500)),
 ] as const
+
+export type QueryFailureResponse = (typeof QueryFailures)[number]["Type"]
 const Meta = Schema.Struct({
 	limit: Schema.Number,
 	lookback: Schema.String,
@@ -64,8 +75,8 @@ const Meta = Schema.Struct({
 	nextCursor: Schema.NullOr(CursorFromBase64),
 }).annotate({ identifier: "ListMeta" })
 
-const ServiceList = Schema.Struct({ data: Schema.Array(Schema.String) })
-const Health = Schema.Struct({
+export const ServiceList = Schema.Struct({ data: Schema.Array(Schema.String) })
+export const Health = Schema.Struct({
 	ok: Schema.Boolean,
 	service: Schema.String.pipe(
 		Schema.annotateKey({
@@ -106,10 +117,10 @@ const Health = Schema.Struct({
 				"Managed-daemon instance nonce used for readiness and safe shutdown identity checks.",
 		}),
 	),
-	ingest: IngestState.pipe(
+	ingest: Schema.optionalKey(IngestState).pipe(
 		Schema.annotateKey({
 			description:
-				"Cached ingest readiness. 'ready' means the worker can take the SQLite write lock. 'starting' means the startup probe has not finished. 'failed' means the last probe or ingest failed.",
+				"Cached ingest readiness. 'ready' means the worker can take the SQLite write lock. 'starting' means the startup probe has not finished. 'failed' means the last probe or ingest failed. Absent on pre-readiness daemon builds.",
 		}),
 	),
 })
@@ -180,7 +191,7 @@ const OtlpIngestError = [
 	OtlpStatusProtobufAliasInternal,
 	OtlpUnsupportedMediaType,
 ] as const
-const DocIndex = Schema.Struct({
+export const DocIndex = Schema.Struct({
 	docs: Schema.Array(
 		Schema.Struct({
 			name: Schema.String.pipe(
@@ -197,27 +208,30 @@ const DocIndex = Schema.Struct({
 		}),
 	),
 }).annotate({ identifier: "DocIndex" })
-const PlainText = Schema.String.pipe(HttpApiSchema.asText())
-const TraceSummaryList = Schema.Struct({
+export const PlainText = Schema.String.pipe(HttpApiSchema.asText())
+export const TraceSummaryList = Schema.Struct({
 	data: Schema.Array(TraceSummaryItem),
 	meta: Meta,
 })
-const SpanResponse = Schema.Struct({ data: SpanItem })
-const SpanList = Schema.Struct({ data: Schema.Array(SpanItem) })
-const PaginatedSpanList = Schema.Struct({
+export const SpanResponse = Schema.Struct({ data: SpanItem })
+export const SpanList = Schema.Struct({ data: Schema.Array(SpanItem) })
+export const PaginatedSpanList = Schema.Struct({
 	data: Schema.Array(SpanItem),
 	meta: Meta,
 })
-const TraceResponse = Schema.Struct({ data: TraceItem })
-const LogList = Schema.Struct({ data: Schema.Array(LogItem), meta: Meta })
-const FacetList = Schema.Struct({ data: Schema.Array(FacetItem) })
-const StatList = Schema.Struct({ data: Schema.Array(StatsItem) })
+export const TraceResponse = Schema.Struct({ data: TraceItem })
+export const LogList = Schema.Struct({
+	data: Schema.Array(LogItem),
+	meta: Meta,
+})
+export const FacetList = Schema.Struct({ data: Schema.Array(FacetItem) })
+export const StatList = Schema.Struct({ data: Schema.Array(StatsItem) })
 
-const AiCallList = Schema.Struct({
+export const AiCallList = Schema.Struct({
 	data: Schema.Array(AiCallSummary),
 	meta: Meta,
 })
-const AiCallDetailResponse = Schema.Struct({ data: AiCallDetail })
+export const AiCallDetailResponse = Schema.Struct({ data: AiCallDetail })
 
 const clampLookback = Duration.clamp({
 	minimum: Duration.seconds(1),
@@ -453,7 +467,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 
 				HttpApiEndpoint.get("trace", "/api/traces/:traceId", {
 					params: {
-						traceId: Schema.String.pipe(
+						traceId: TraceId.pipe(
 							Schema.annotateKey({
 								description: "Full 32-character hex trace ID",
 							}),
@@ -470,7 +484,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 
 				HttpApiEndpoint.get("traceLogs", "/api/traces/:traceId/logs", {
 					params: {
-						traceId: Schema.String.pipe(
+						traceId: TraceId.pipe(
 							Schema.annotateKey({
 								description: "Full 32-character hex trace ID",
 							}),
@@ -492,7 +506,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 
 				HttpApiEndpoint.get("traceSpans", "/api/traces/:traceId/spans", {
 					params: {
-						traceId: Schema.String.pipe(
+						traceId: TraceId.pipe(
 							Schema.annotateKey({
 								description: "Full 32-character hex trace ID",
 							}),
@@ -509,7 +523,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 
 				HttpApiEndpoint.get("span", "/api/spans/:spanId", {
 					params: {
-						spanId: Schema.String.pipe(
+						spanId: SpanId.pipe(
 							Schema.annotateKey({
 								description: "Full 16-character hex span ID",
 							}),
@@ -526,7 +540,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 
 				HttpApiEndpoint.get("spanLogs", "/api/spans/:spanId/logs", {
 					params: {
-						spanId: Schema.String.pipe(
+						spanId: SpanId.pipe(
 							Schema.annotateKey({
 								description: "Full 16-character hex span ID",
 							}),
@@ -549,7 +563,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 				HttpApiEndpoint.get("searchSpans", "/api/spans/search", {
 					query: {
 						service: ServiceParam,
-						traceId: Schema.optionalKey(Schema.String).pipe(
+						traceId: Schema.optionalKey(TraceId).pipe(
 							Schema.annotateKey({
 								description: "Scope search to a single trace",
 							}),
@@ -592,10 +606,10 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 									"Filter by log severity: TRACE, DEBUG, INFO, WARN, ERROR, FATAL (case-insensitive)",
 							}),
 						),
-						traceId: Schema.optionalKey(Schema.String).pipe(
+						traceId: Schema.optionalKey(TraceId).pipe(
 							Schema.annotateKey({ description: "Filter logs by trace ID" }),
 						),
-						spanId: Schema.optionalKey(Schema.String).pipe(
+						spanId: Schema.optionalKey(SpanId).pipe(
 							Schema.annotateKey({ description: "Filter logs by span ID" }),
 						),
 						body: Schema.optionalKey(Schema.String).pipe(
@@ -626,8 +640,8 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 									"Filter by log severity: TRACE, DEBUG, INFO, WARN, ERROR, FATAL (case-insensitive)",
 							}),
 						),
-						traceId: Schema.optionalKey(Schema.String),
-						spanId: Schema.optionalKey(Schema.String),
+						traceId: Schema.optionalKey(TraceId),
+						spanId: Schema.optionalKey(SpanId),
 						body: Schema.optionalKey(Schema.String),
 						lookback: LookbackParam,
 						limit: LogLimitParam,
@@ -652,8 +666,8 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 						),
 						agg: Schema.Literals(["count"]),
 						service: ServiceParam,
-						traceId: Schema.optionalKey(Schema.String),
-						spanId: Schema.optionalKey(Schema.String),
+						traceId: Schema.optionalKey(TraceId),
+						spanId: Schema.optionalKey(SpanId),
 						body: Schema.optionalKey(Schema.String),
 						lookback: LookbackParam,
 						limit: LogLimitParam,
@@ -729,7 +743,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 				HttpApiEndpoint.get("aiCalls", "/api/ai/calls", {
 					query: {
 						service: ServiceParam,
-						traceId: Schema.optionalKey(Schema.String),
+						traceId: Schema.optionalKey(TraceId),
 						sessionId: Schema.optionalKey(Schema.String).pipe(
 							Schema.annotateKey({
 								description: "Filter by ai.telemetry.metadata.sessionId",
@@ -779,7 +793,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 
 				HttpApiEndpoint.get("aiCall", "/api/ai/calls/:spanId", {
 					params: {
-						spanId: Schema.String.pipe(
+						spanId: SpanId.pipe(
 							Schema.annotateKey({ description: "The span ID of the AI call" }),
 						),
 					},
@@ -815,7 +829,7 @@ export const MotelHttpApi = HttpApi.make("MotelTelemetry")
 							Schema.annotateKey({ description: "Aggregation function" }),
 						),
 						service: ServiceParam,
-						traceId: Schema.optionalKey(Schema.String),
+						traceId: Schema.optionalKey(TraceId),
 						sessionId: Schema.optionalKey(Schema.String),
 						functionId: Schema.optionalKey(Schema.String),
 						provider: Schema.optionalKey(Schema.String),

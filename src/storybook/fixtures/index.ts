@@ -4,7 +4,12 @@
 // over real captures — they exercise renderer cases deliberately and
 // don't leak session content into the repo.
 
-import type { AiCallDetail, TraceSpanItem } from "../../domain.ts"
+import {
+	type AiCallDetail,
+	parseSpanId,
+	parseTraceId,
+	type TraceSpanItem,
+} from "../../domain.ts"
 
 export interface ChatFixture {
 	readonly id: string
@@ -16,7 +21,7 @@ export interface ChatFixture {
 export const makeSpan = (
 	overrides: Partial<TraceSpanItem> = {},
 ): TraceSpanItem => ({
-	spanId: "fixture-span-0000",
+	spanId: parseSpanId("fixture-span-0000"),
 	parentSpanId: null,
 	operationName: "ai.streamText",
 	serviceName: "storybook",
@@ -41,8 +46,8 @@ export const makeSpan = (
 export const makeDetail = (
 	overrides: Partial<AiCallDetail> = {},
 ): AiCallDetail => ({
-	traceId: "fixture-trace-0000",
-	spanId: "fixture-span-0000",
+	traceId: parseTraceId("fixture-trace-0000"),
+	spanId: parseSpanId("fixture-span-0000"),
 	operation: "streamText",
 	service: "storybook",
 	functionId: "story.demo",

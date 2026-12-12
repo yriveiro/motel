@@ -58,3 +58,31 @@ test("HTTP overload and deadline responses are typed and leave ingestion usable"
 		rmSync(root, { recursive: true, force: true })
 	}
 }, 15000)
+
+test("HTTP store backend failures are typed 500 responses", async () => {
+	const root = mkdtempSync(join(tmpdir(), "motel-query-http-store-"))
+	const port = 38000 + Math.floor(Math.random() * 1000)
+	const databasePath = join(root, "db.sqlite")
+	const manager = createDaemonManager({
+		runtimeDir: root,
+		databasePath,
+		port,
+	})
+	try {
+		await Effect.runPromise(manager.ensure)
+		const { Database } = await import("bun:sqlite")
+		const db = new Database(databasePath)
+		try {
+			db.exec("DROP TABLE spans")
+		} finally {
+			db.close()
+		}
+		const response = await fetch(`http://127.0.0.1:${port}/api/services`)
+		const body = (await response.json()) as { code: string }
+		expect(response.status).toBe(500)
+		expect(body.code).toBe("STORE_BACKEND")
+	} finally {
+		await Effect.runPromise(manager.stop)
+		rmSync(root, { recursive: true, force: true })
+	}
+}, 15000)

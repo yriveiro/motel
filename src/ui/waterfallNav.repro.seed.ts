@@ -11,7 +11,7 @@
 
 import { Effect } from "effect"
 import { storeRuntime } from "../runtime.ts"
-import { TelemetryStore } from "../services/TelemetryStore.ts"
+import { TelemetryStore } from "../services/telemetry/TelemetryStore.ts"
 
 const SERVICE_NAME = "waterfall-repro"
 const TRACE_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

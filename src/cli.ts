@@ -1,13 +1,15 @@
-import { Console, Effect, Option, References } from "effect"
+import { Console, Effect, Option, References, Schema } from "effect"
 import { Argument, Command } from "effect/cli"
 import { config } from "./config.js"
+import { parseSpanId, parseTraceId } from "./domain.js"
+import { SpanResponse } from "./httpApi.js"
 import { otelServerInstructions } from "./instructions.js"
 import {
 	attributeFiltersFromArgs,
 	isAttributeFilterToken,
 } from "./queryFilters.js"
 import { queryRuntime } from "./runtime.js"
-import { TelemetryStoreReadonly } from "./services/TelemetryStore.js"
+import { TelemetryStoreReadonly } from "./services/telemetry/TelemetryStore.js"
 
 const json = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
 
@@ -65,7 +67,7 @@ const trace = Command.make(
 	({ traceId }) =>
 		query(
 			Effect.flatMap(TelemetryStoreReadonly, (store) =>
-				store.getTrace(traceId),
+				store.getTrace(parseTraceId(traceId)),
 			),
 		),
 ).pipe(Command.withDescription("Get one trace"))
@@ -76,11 +78,22 @@ const span = Command.make(
 		spanId: Argument.String("span-id"),
 	},
 	({ spanId }) =>
-		Effect.promise(() =>
-			fetch(
-				`${config.otel.queryUrl}/api/spans/${encodeURIComponent(spanId)}`,
-			).then((response) => response.json()),
-		).pipe(Effect.andThen(json)),
+		Effect.gen(function* () {
+			const body: unknown = yield* Effect.promise(() =>
+				fetch(
+					`${config.otel.queryUrl}/api/spans/${encodeURIComponent(spanId)}`,
+				).then((response) => response.json()),
+			)
+			const decoded = yield* Schema.decodeUnknownEffect(SpanResponse)(
+				body,
+			).pipe(
+				Effect.mapError(
+					(error) =>
+						new Error(`failed to decode span response: ${String(error)}`),
+				),
+			)
+			return yield* json(decoded)
+		}),
 ).pipe(Command.withDescription("Get one span"))
 
 const traceSpans = Command.make(
@@ -91,7 +104,7 @@ const traceSpans = Command.make(
 	({ traceId }) =>
 		query(
 			Effect.flatMap(TelemetryStoreReadonly, (store) =>
-				store.listTraceSpans(traceId),
+				store.listTraceSpans(parseTraceId(traceId)),
 			),
 		),
 ).pipe(Command.withDescription("List spans in one trace"))
@@ -283,7 +296,7 @@ const traceLogs = Command.make(
 	({ traceId }) =>
 		query(
 			Effect.flatMap(TelemetryStoreReadonly, (store) =>
-				store.listTraceLogs(traceId),
+				store.listTraceLogs(parseTraceId(traceId)),
 			),
 		),
 ).pipe(Command.withDescription("List logs for one trace"))
@@ -297,7 +310,7 @@ const spanLogs = Command.make(
 		query(
 			Effect.flatMap(TelemetryStoreReadonly, (store) =>
 				store.searchLogs({
-					spanId,
+					spanId: parseSpanId(spanId),
 					limit: config.otel.logFetchLimit,
 				}),
 			),

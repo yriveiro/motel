@@ -1,4 +1,20 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Schema } from "effect"
+import type { SpanId, TraceId } from "./domain.js"
+import {
+	AiCallDetailResponse,
+	AiCallList,
+	DocIndex,
+	FacetList,
+	Health,
+	LogList,
+	PaginatedSpanList,
+	ServiceList,
+	SpanList,
+	SpanResponse,
+	StatList,
+	TraceResponse,
+	TraceSummaryList,
+} from "./httpApi.js"
 import { Locator } from "./locator.js"
 
 export class MotelHttpError extends Error {
@@ -61,7 +77,7 @@ export type SearchTracesInput = {
 
 export type SearchSpansInput = {
 	readonly service?: string
-	readonly traceId?: string
+	readonly traceId?: TraceId
 	readonly operation?: string
 	readonly parentOperation?: string
 	readonly status?: "ok" | "error"
@@ -76,8 +92,8 @@ export type SearchSpansInput = {
 export type SearchLogsInput = {
 	readonly service?: string
 	readonly severity?: string
-	readonly traceId?: string
-	readonly spanId?: string
+	readonly traceId?: TraceId
+	readonly spanId?: SpanId
 	readonly body?: string
 	readonly lookback?: string
 	readonly limit?: number
@@ -101,8 +117,8 @@ export type TraceStatsInput = {
 export type LogStatsInput = {
 	readonly groupBy: string
 	readonly service?: string
-	readonly traceId?: string
-	readonly spanId?: string
+	readonly traceId?: TraceId
+	readonly spanId?: SpanId
 	readonly body?: string
 	readonly lookback?: string
 	readonly limit?: number
@@ -126,7 +142,7 @@ export type TraceLogOptions = {
 
 export type AiCallSearchInput = {
 	readonly service?: string
-	readonly traceId?: string
+	readonly traceId?: TraceId
 	readonly sessionId?: string
 	readonly functionId?: string
 	readonly provider?: string
@@ -148,7 +164,7 @@ export type AiCallStatsInput = {
 		| "total_input_tokens"
 		| "total_output_tokens"
 	readonly service?: string
-	readonly traceId?: string
+	readonly traceId?: TraceId
 	readonly sessionId?: string
 	readonly functionId?: string
 	readonly provider?: string
@@ -165,49 +181,51 @@ export class MotelClient extends Context.Service<
 	{
 		readonly searchTraces: (
 			input: SearchTracesInput,
-		) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof TraceSummaryList.Type, MotelHttpError>
 		readonly searchSpans: (
 			input: SearchSpansInput,
-		) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof PaginatedSpanList.Type, MotelHttpError>
 		readonly getTrace: (
-			traceId: string,
-		) => Effect.Effect<unknown, MotelHttpError>
+			traceId: TraceId,
+		) => Effect.Effect<typeof TraceResponse.Type, MotelHttpError>
 		readonly getTraceSpans: (
-			traceId: string,
-		) => Effect.Effect<unknown, MotelHttpError>
+			traceId: TraceId,
+		) => Effect.Effect<typeof SpanList.Type, MotelHttpError>
 		readonly getTraceLogs: (
-			traceId: string,
+			traceId: TraceId,
 			options: TraceLogOptions,
-		) => Effect.Effect<unknown, MotelHttpError>
-		readonly getSpan: (spanId: string) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof LogList.Type, MotelHttpError>
+		readonly getSpan: (
+			spanId: SpanId,
+		) => Effect.Effect<typeof SpanResponse.Type, MotelHttpError>
 		readonly getSpanLogs: (
-			spanId: string,
+			spanId: SpanId,
 			options: TraceLogOptions,
-		) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof LogList.Type, MotelHttpError>
 		readonly searchLogs: (
 			input: SearchLogsInput,
-		) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof LogList.Type, MotelHttpError>
 		readonly searchAiCalls: (
 			input: AiCallSearchInput,
-		) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof AiCallList.Type, MotelHttpError>
 		readonly getAiCall: (
-			spanId: string,
-		) => Effect.Effect<unknown, MotelHttpError>
+			spanId: SpanId,
+		) => Effect.Effect<typeof AiCallDetailResponse.Type, MotelHttpError>
 		readonly aiCallStats: (
 			input: AiCallStatsInput,
-		) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof StatList.Type, MotelHttpError>
 		readonly traceStats: (
 			input: TraceStatsInput,
-		) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof StatList.Type, MotelHttpError>
 		readonly logStats: (
 			input: LogStatsInput,
-		) => Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof StatList.Type, MotelHttpError>
 		readonly facets: (
 			input: FacetsInput,
-		) => Effect.Effect<unknown, MotelHttpError>
-		readonly services: Effect.Effect<unknown, MotelHttpError>
-		readonly health: Effect.Effect<unknown, MotelHttpError>
-		readonly docs: Effect.Effect<unknown, MotelHttpError>
+		) => Effect.Effect<typeof FacetList.Type, MotelHttpError>
+		readonly services: Effect.Effect<typeof ServiceList.Type, MotelHttpError>
+		readonly health: Effect.Effect<typeof Health.Type, MotelHttpError>
+		readonly docs: Effect.Effect<typeof DocIndex.Type, MotelHttpError>
 		readonly getDoc: (name: string) => Effect.Effect<string, MotelHttpError>
 		readonly openapi: Effect.Effect<unknown, MotelHttpError>
 	}
@@ -218,12 +236,13 @@ export const MotelClientLive = Layer.effect(
 	Effect.gen(function* () {
 		const locator = yield* Locator
 
-		const get = <A = unknown>(
+		const get = <A>(
+			schema: Schema.Schema<A>,
 			path: string,
 			query?: Query,
 			attributes?: AttributeFilters,
 			attributeContains?: AttributeFilters,
-		) =>
+		): Effect.Effect<A, MotelHttpError> =>
 			Effect.gen(function* () {
 				const { url } = yield* Effect.mapError(
 					locator.resolve,
@@ -234,17 +253,15 @@ export const MotelClientLive = Layer.effect(
 					attributes,
 					attributeContains,
 				)
-				return yield* Effect.tryPromise({
+				const result = yield* Effect.tryPromise({
 					try: async () => {
 						const res = await fetch(target, {
 							signal: AbortSignal.timeout(5000),
 						})
-						const body = (await res
+						const body: unknown = await res
 							.json()
-							.catch(() => ({ error: "invalid json" }))) as A
-						if (!res.ok)
-							throw new MotelHttpError(res.status, JSON.stringify(body))
-						return body
+							.catch(() => ({ error: "invalid json" }))
+						return { ok: res.ok, status: res.status, body }
 					},
 					catch: (err) =>
 						err instanceof MotelHttpError
@@ -255,11 +272,27 @@ export const MotelClientLive = Layer.effect(
 						err.status === 0 ? locator.invalidate : Effect.void,
 					),
 				)
+				if (!result.ok)
+					return yield* Effect.fail(
+						new MotelHttpError(result.status, JSON.stringify(result.body)),
+					)
+				return yield* (
+					Schema.decodeUnknownEffect(schema)(result.body) as Effect.Effect<
+						A,
+						unknown,
+						never
+					>
+				).pipe(
+					Effect.mapError(
+						(err) => new MotelHttpError(result.status, String(err)),
+					),
+				)
 			})
 
 		return {
 			searchTraces: (input) =>
 				get(
+					TraceSummaryList,
 					"/api/traces/search",
 					{
 						service: input.service,
@@ -276,6 +309,7 @@ export const MotelClientLive = Layer.effect(
 
 			searchSpans: (input) =>
 				get(
+					PaginatedSpanList,
 					"/api/spans/search",
 					{
 						service: input.service,
@@ -292,22 +326,24 @@ export const MotelClientLive = Layer.effect(
 					input.attributeContains,
 				),
 
-			getTrace: (traceId) => get(`/api/traces/${encodeURIComponent(traceId)}`),
+			getTrace: (traceId) =>
+				get(TraceResponse, `/api/traces/${encodeURIComponent(traceId)}`),
 
 			getTraceSpans: (traceId) =>
-				get(`/api/traces/${encodeURIComponent(traceId)}/spans`),
+				get(SpanList, `/api/traces/${encodeURIComponent(traceId)}/spans`),
 
 			getTraceLogs: (traceId, options) =>
-				get(`/api/traces/${encodeURIComponent(traceId)}/logs`, {
+				get(LogList, `/api/traces/${encodeURIComponent(traceId)}/logs`, {
 					lookback: options.lookback,
 					limit: options.limit,
 					cursor: options.cursor,
 				}),
 
-			getSpan: (spanId) => get(`/api/spans/${encodeURIComponent(spanId)}`),
+			getSpan: (spanId) =>
+				get(SpanResponse, `/api/spans/${encodeURIComponent(spanId)}`),
 
 			getSpanLogs: (spanId, options) =>
-				get(`/api/spans/${encodeURIComponent(spanId)}/logs`, {
+				get(LogList, `/api/spans/${encodeURIComponent(spanId)}/logs`, {
 					lookback: options.lookback,
 					limit: options.limit,
 					cursor: options.cursor,
@@ -315,6 +351,7 @@ export const MotelClientLive = Layer.effect(
 
 			searchLogs: (input) =>
 				get(
+					LogList,
 					"/api/logs/search",
 					{
 						service: input.service,
@@ -331,7 +368,7 @@ export const MotelClientLive = Layer.effect(
 				),
 
 			searchAiCalls: (input) =>
-				get("/api/ai/calls", {
+				get(AiCallList, "/api/ai/calls", {
 					service: input.service,
 					traceId: input.traceId,
 					sessionId: input.sessionId,
@@ -346,10 +383,14 @@ export const MotelClientLive = Layer.effect(
 					limit: input.limit,
 				}),
 
-			getAiCall: (spanId) => get(`/api/ai/calls/${encodeURIComponent(spanId)}`),
+			getAiCall: (spanId) =>
+				get(
+					AiCallDetailResponse,
+					`/api/ai/calls/${encodeURIComponent(spanId)}`,
+				),
 
 			aiCallStats: (input) =>
-				get("/api/ai/stats", {
+				get(StatList, "/api/ai/stats", {
 					groupBy: input.groupBy,
 					agg: input.agg,
 					service: input.service,
@@ -367,6 +408,7 @@ export const MotelClientLive = Layer.effect(
 
 			traceStats: (input) =>
 				get(
+					StatList,
 					"/api/traces/stats",
 					{
 						groupBy: input.groupBy,
@@ -383,6 +425,7 @@ export const MotelClientLive = Layer.effect(
 
 			logStats: (input) =>
 				get(
+					StatList,
 					"/api/logs/stats",
 					{
 						groupBy: input.groupBy,
@@ -398,7 +441,7 @@ export const MotelClientLive = Layer.effect(
 				),
 
 			facets: (input) =>
-				get("/api/facets", {
+				get(FacetList, "/api/facets", {
 					type: input.type,
 					field: input.field,
 					key: input.key,
@@ -407,11 +450,11 @@ export const MotelClientLive = Layer.effect(
 					limit: input.limit,
 				}),
 
-			services: get("/api/services"),
+			services: get(ServiceList, "/api/services"),
 
-			health: get("/api/health"),
+			health: get(Health, "/api/health"),
 
-			docs: get("/api/docs"),
+			docs: get(DocIndex, "/api/docs"),
 
 			getDoc: (name) =>
 				Effect.gen(function* () {
@@ -442,7 +485,7 @@ export const MotelClientLive = Layer.effect(
 					)
 				}),
 
-			openapi: get("/openapi.json"),
+			openapi: get(Schema.Unknown, "/openapi.json"),
 		}
 	}),
 )

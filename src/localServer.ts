@@ -18,12 +18,10 @@ import {
 	removeRegistryEntry,
 	writeRegistryEntry,
 } from "./registry.js"
-import { AsyncIngestLive } from "./services/AsyncIngest.js"
-import { getIngestReadiness } from "./services/ingestReadiness.js"
-import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
+import { AsyncIngestLive } from "./services/ingest/AsyncIngest.js"
+import { ReadonlyStoreBridgeLive } from "./services/query/readonlyStoreBridge.js"
+import { getIngestReadiness } from "./services/telemetry/ingestReadiness.js"
 
-// Set by RegistryLayer acquisition once the socket has bound, so
-// /api/health and the registry entry agree on one listen timestamp.
 let serverStartedAt: string = new Date().toISOString()
 
 const healthPayload = (): MotelHealthPayload => ({
@@ -53,10 +51,6 @@ const StaticLayer = HttpStaticServer.layer({
 	spa: true,
 })
 
-// The entry is published after BunHttpServer.layer binds the socket
-// (scope acquisition order) and removed on scope release, so a bind
-// failure never leaves a zombie entry and a graceful shutdown cleans
-// up alongside the server stop.
 const RegistryLayer = Layer.effectDiscard(
 	Effect.acquireRelease(
 		Effect.sync(() => {
@@ -94,7 +88,7 @@ export const ServerLive = HttpRouter.serve(
 ).pipe(
 	Layer.provide(MotelHttpTracerDisabledLive),
 	Layer.provideMerge(AsyncIngestLive),
-	Layer.provideMerge(TelemetryQueryLive),
+	Layer.provideMerge(ReadonlyStoreBridgeLive),
 	Layer.provideMerge(
 		BunHttpServer.layer({
 			port: config.otel.port,

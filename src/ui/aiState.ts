@@ -1,8 +1,8 @@
 import { Effect } from "effect"
 import * as Atom from "effect/reactivity/Atom"
-import type { AiCallDetail } from "../domain.ts"
+import type { AiCallDetail, SpanId } from "../domain.ts"
 import { queryRuntime } from "../runtime.ts"
-import { TelemetryStoreReadonly } from "../services/TelemetryStore.ts"
+import { TelemetryStoreReadonly } from "../services/telemetry/TelemetryStore.ts"
 import type { LoadStatus } from "./atoms.ts"
 import { makeCachedLoader } from "./cachedLoader.ts"
 
@@ -27,7 +27,7 @@ export const chatDetailScrollOffsetAtom = Atom.make(0).pipe(Atom.keepAlive)
 
 export interface AiCallDetailState {
 	readonly status: LoadStatus
-	readonly spanId: string | null
+	readonly spanId: SpanId | null
 	readonly data: AiCallDetail | null
 	readonly error: string | null
 }
@@ -43,7 +43,7 @@ export const aiCallDetailStateAtom = Atom.make(initialAiCallDetailState).pipe(
 	Atom.keepAlive,
 )
 
-export const loadAiCallDetail = (spanId: string) =>
+export const loadAiCallDetail = (spanId: SpanId) =>
 	queryRuntime.runPromise(
 		Effect.flatMap(TelemetryStoreReadonly, (service) =>
 			service.getAiCall(spanId),
@@ -54,16 +54,16 @@ export const loadAiCallDetail = (spanId: string) =>
 // we don't want to re-hit SQLite every time j/k moves the selection
 // between adjacent AI spans. Cleared alongside the other per-refresh
 // caches in `useTraceScreenData`.
-const aiCallDetailLoader = makeCachedLoader<string, AiCallDetail | null>({
+const aiCallDetailLoader = makeCachedLoader<SpanId, AiCallDetail | null>({
 	load: loadAiCallDetail,
 })
 
 export const getCachedAiCallDetail = (
-	spanId: string,
+	spanId: SpanId,
 ): AiCallDetail | null | undefined => aiCallDetailLoader.get(spanId)
 
 export const ensureAiCallDetail = (
-	spanId: string,
+	spanId: SpanId,
 ): Promise<AiCallDetail | null> => aiCallDetailLoader.ensure(spanId)
 
 export const invalidateAiCallDetailCache = () => {

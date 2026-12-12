@@ -9,7 +9,7 @@
 
 import { Effect } from "effect"
 import { storeRuntime } from "../runtime.ts"
-import { TelemetryStore } from "../services/TelemetryStore.ts"
+import { TelemetryStore } from "../services/telemetry/TelemetryStore.ts"
 
 const LOG_ONLY_SERVICE = "aaa-logs-only"
 const TRACE_SERVICE = "zzz-traces"

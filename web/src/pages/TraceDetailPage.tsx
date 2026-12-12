@@ -3,6 +3,7 @@ import type { LogItem, TraceItem } from "@motel/domain"
 import { AsyncResult } from "effect/reactivity"
 import { memo, useEffect, useMemo, useState } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
+import { parseTraceId } from "../../../src/domain.js"
 
 import { defaultLookback, MotelClient, queryRetention } from "../api"
 import { LogTable } from "../components/LogTable"
@@ -20,7 +21,8 @@ import { formatDuration, formatTimestamp, serviceColor } from "../format"
 import { useLivePolling } from "../useLivePolling"
 
 export function TraceDetailPage() {
-	const { traceId = "" } = useParams<{ traceId: string }>()
+	const { traceId: rawTraceId = "" } = useParams<{ traceId: string }>()
+	const traceId = parseTraceId(rawTraceId)
 
 	const traceAtom = useMemo(
 		() =>
@@ -151,12 +153,12 @@ const TraceContent = memo(
 
 		const selectSpan = (spanId: string | null) => {
 			setSelectedSpanId(spanId)
+			setActiveTab("waterfall")
 			const next = new URLSearchParams(searchParams)
 			if (spanId) next.set("span", spanId)
 			else next.delete("span")
 			next.delete("log")
-			if (activeTab === "logs") next.set("tab", "logs")
-			else next.delete("tab")
+			next.delete("tab")
 			setSearchParams(next, { replace: true })
 		}
 
@@ -274,7 +276,7 @@ const TraceContent = memo(
 				<div className="flex flex-1 overflow-hidden w-full min-h-0">
 					{activeTab === "waterfall" ? (
 						<div className="flex flex-col flex-1 min-w-0 min-h-0">
-							<div className="flex-1 min-h-0">
+							<div className="flex flex-col flex-1 min-h-0">
 								<Waterfall
 									key={trace.startedAt.getTime()}
 									spans={trace.spans}

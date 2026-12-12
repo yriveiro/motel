@@ -2,9 +2,26 @@
 import { BunRuntime, BunStdio } from "@effect/platform-bun"
 import { Effect, Layer, Logger, Schema } from "effect"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
-import { TraceSpanStatus } from "./domain.js"
+import { parseSpanId, parseTraceId, TraceSpanStatus } from "./domain.js"
 import { Locator, LocatorLive } from "./locator.js"
 import { MotelClient, MotelClientLive } from "./motelClient.js"
+
+const ToolErrorResult = Schema.Struct({ error: Schema.String })
+
+import {
+	AiCallDetailResponse,
+	AiCallList,
+	DocIndex,
+	FacetList,
+	LogList,
+	PaginatedSpanList,
+	ServiceList,
+	SpanList,
+	SpanResponse,
+	StatList,
+	TraceResponse,
+	TraceSummaryList,
+} from "./httpApi.js"
 import { MOTEL_VERSION } from "./registry.js"
 
 const Attributes = Schema.optional(
@@ -81,7 +98,7 @@ const ServicesTool = Tool.make("motel_services", {
 	description:
 		"List every OTel service name that has emitted traces or logs recently. Use this to discover what's being observed before narrowing down with motel_search_traces or motel_search_logs.",
 	parameters: Tool.EmptyParams,
-	success: Schema.Unknown,
+	success: Schema.Union([ServiceList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const FacetsTool = Tool.make("motel_facets", {
@@ -98,7 +115,7 @@ const FacetsTool = Tool.make("motel_facets", {
 		lookback: Lookback,
 		limit: Limit,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([FacetList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const SearchTracesTool = Tool.make("motel_search_traces", {
@@ -122,7 +139,7 @@ const SearchTracesTool = Tool.make("motel_search_traces", {
 		limit: Limit,
 		cursor: Cursor,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([TraceSummaryList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const GetTraceTool = Tool.make("motel_get_trace", {
@@ -133,7 +150,7 @@ const GetTraceTool = Tool.make("motel_get_trace", {
 			description: "Full 32-character hex trace ID.",
 		}),
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([TraceResponse, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const GetTraceLogsTool = Tool.make("motel_get_trace_logs", {
@@ -147,7 +164,7 @@ const GetTraceLogsTool = Tool.make("motel_get_trace_logs", {
 		limit: Limit,
 		cursor: Cursor,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([LogList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const GetTraceSpansTool = Tool.make("motel_get_trace_spans", {
@@ -158,7 +175,7 @@ const GetTraceSpansTool = Tool.make("motel_get_trace_spans", {
 			description: "Full 32-character hex trace ID.",
 		}),
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([SpanList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const SearchSpansTool = Tool.make("motel_search_spans", {
@@ -199,7 +216,7 @@ const SearchSpansTool = Tool.make("motel_search_spans", {
 		lookback: Lookback,
 		limit: Limit,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([PaginatedSpanList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const GetSpanTool = Tool.make("motel_get_span", {
@@ -210,7 +227,7 @@ const GetSpanTool = Tool.make("motel_get_span", {
 			description: "Full 16-character hex span ID.",
 		}),
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([SpanResponse, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const GetSpanLogsTool = Tool.make("motel_get_span_logs", {
@@ -224,7 +241,7 @@ const GetSpanLogsTool = Tool.make("motel_get_span_logs", {
 		limit: Limit,
 		cursor: Cursor,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([LogList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const SearchLogsTool = Tool.make("motel_search_logs", {
@@ -250,7 +267,7 @@ const SearchLogsTool = Tool.make("motel_search_logs", {
 		limit: Limit,
 		cursor: Cursor,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([LogList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const SearchAiCallsTool = Tool.make("motel_search_ai_calls", {
@@ -299,7 +316,7 @@ const SearchAiCallsTool = Tool.make("motel_search_ai_calls", {
 		lookback: Lookback,
 		limit: Limit,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([AiCallList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const GetAiCallTool = Tool.make("motel_get_ai_call", {
@@ -310,7 +327,7 @@ const GetAiCallTool = Tool.make("motel_get_ai_call", {
 			description: "The span ID of the AI call.",
 		}),
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([AiCallDetailResponse, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const AiStatsTool = Tool.make("motel_ai_stats", {
@@ -343,14 +360,14 @@ const AiStatsTool = Tool.make("motel_ai_stats", {
 		lookback: Lookback,
 		limit: Limit,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([StatList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const DocsIndexTool = Tool.make("motel_docs_index", {
 	description:
 		"List the documentation pages bundled with motel, such as the debug workflow and Effect guide. Use this before motel_get_doc if you are unsure which docs are available.",
 	parameters: Tool.EmptyParams,
-	success: Schema.Unknown,
+	success: Schema.Union([DocIndex, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const GetDocTool = Tool.make("motel_get_doc", {
@@ -393,7 +410,7 @@ const TraceStatsTool = Tool.make("motel_traces_stats", {
 		lookback: Lookback,
 		limit: Limit,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([StatList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const LogStatsTool = Tool.make("motel_logs_stats", {
@@ -412,7 +429,7 @@ const LogStatsTool = Tool.make("motel_logs_stats", {
 		lookback: Lookback,
 		limit: Limit,
 	}),
-	success: Schema.Unknown,
+	success: Schema.Union([StatList, ToolErrorResult]),
 }).annotate(Tool.Readonly, true)
 
 const MotelToolkit = Toolkit.make(
@@ -439,8 +456,8 @@ const MotelToolkit = Toolkit.make(
 
 const asResult = <A>(effect: Effect.Effect<A, { readonly message: string }>) =>
 	Effect.match(effect, {
-		onFailure: (err) => ({ error: err.message }) as unknown,
-		onSuccess: (value) => value as unknown,
+		onFailure: (err) => ({ error: err.message }),
+		onSuccess: (value) => value,
 	})
 
 const ToolHandlers = MotelToolkit.toLayer(
@@ -472,32 +489,75 @@ const ToolHandlers = MotelToolkit.toLayer(
 
 			motel_search_traces: (input) => asResult(client.searchTraces(input)),
 
-			motel_get_trace: ({ traceId }) => asResult(client.getTrace(traceId)),
+			motel_get_trace: ({ traceId }) =>
+				asResult(client.getTrace(parseTraceId(traceId))),
 
 			motel_get_trace_logs: ({ traceId, lookback, limit, cursor }) =>
-				asResult(client.getTraceLogs(traceId, { lookback, limit, cursor })),
+				asResult(
+					client.getTraceLogs(parseTraceId(traceId), {
+						lookback,
+						limit,
+						cursor,
+					}),
+				),
 
 			motel_get_trace_spans: ({ traceId }) =>
-				asResult(client.getTraceSpans(traceId)),
+				asResult(client.getTraceSpans(parseTraceId(traceId))),
 
-			motel_search_spans: (input) => asResult(client.searchSpans(input)),
+			motel_search_spans: (input) =>
+				asResult(
+					client.searchSpans({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+					}),
+				),
 
-			motel_get_span: ({ spanId }) => asResult(client.getSpan(spanId)),
+			motel_get_span: ({ spanId }) =>
+				asResult(client.getSpan(parseSpanId(spanId))),
 
 			motel_get_span_logs: ({ spanId, lookback, limit, cursor }) =>
-				asResult(client.getSpanLogs(spanId, { lookback, limit, cursor })),
+				asResult(
+					client.getSpanLogs(parseSpanId(spanId), { lookback, limit, cursor }),
+				),
 
-			motel_search_logs: (input) => asResult(client.searchLogs(input)),
+			motel_search_logs: (input) =>
+				asResult(
+					client.searchLogs({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+						spanId: input.spanId ? parseSpanId(input.spanId) : undefined,
+					}),
+				),
 
-			motel_search_ai_calls: (input) => asResult(client.searchAiCalls(input)),
+			motel_search_ai_calls: (input) =>
+				asResult(
+					client.searchAiCalls({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+					}),
+				),
 
-			motel_get_ai_call: ({ spanId }) => asResult(client.getAiCall(spanId)),
+			motel_get_ai_call: ({ spanId }) =>
+				asResult(client.getAiCall(parseSpanId(spanId))),
 
-			motel_ai_stats: (input) => asResult(client.aiCallStats(input)),
+			motel_ai_stats: (input) =>
+				asResult(
+					client.aiCallStats({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+					}),
+				),
 
 			motel_traces_stats: (input) => asResult(client.traceStats(input)),
 
-			motel_logs_stats: (input) => asResult(client.logStats(input)),
+			motel_logs_stats: (input) =>
+				asResult(
+					client.logStats({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+						spanId: input.spanId ? parseSpanId(input.spanId) : undefined,
+					}),
+				),
 
 			motel_docs_index: () => asResult(client.docs),
 

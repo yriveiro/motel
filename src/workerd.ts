@@ -19,16 +19,16 @@ import {
 	MotelHttpTracerDisabledLive,
 } from "./httpServer.js"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
-import { AsyncIngest } from "./services/AsyncIngestTag.js"
-import { IngestProgress } from "./services/ingestReadiness.js"
-import { IngestError } from "./services/ingestRpc.js"
+import { AsyncIngest } from "./services/ingest/AsyncIngestTag.js"
+import { IngestError } from "./services/ingest/ingestRpc.js"
+import { IngestProgress } from "./services/telemetry/ingestReadiness.js"
+import { neutralTelemetryStoreCapabilities } from "./services/telemetry/internals.js"
 import {
 	makeTelemetryStoreLayer,
-	neutralTelemetryStoreCapabilities,
 	StoreOverBound,
 	TelemetryStore,
 	TelemetryStoreReadonly,
-} from "./services/TelemetryStore.js"
+} from "./services/telemetry/TelemetryStore.js"
 
 declare const __MOTEL_DEBUG_DOC_TEXT__: string
 declare const __MOTEL_EFFECT_DOC_TEXT__: string

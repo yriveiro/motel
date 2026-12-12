@@ -1,7 +1,12 @@
 import { useAtom, useAtomSet } from "@effect/atom-react"
 import { Cause, Effect, Schedule } from "effect"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import type { LogItem, TraceItem, TraceSummaryItem } from "../../domain.ts"
+import type {
+	LogItem,
+	TraceId,
+	TraceItem,
+	TraceSummaryItem,
+} from "../../domain.ts"
 import { isAiSpan } from "../../domain.ts"
 import { buildChunks, type Chunk } from "../aiChatModel.ts"
 import {
@@ -330,7 +335,7 @@ export const useTraceScreenData = () => {
 	selectedTraceRef.current = selectedTraceId
 
 	const warmTraceDetail = useCallback(
-		(traceId: string, hydrateSelection: boolean) => {
+		(traceId: TraceId, hydrateSelection: boolean) => {
 			const cached = traceDetailCacheRef.current.get(traceId)
 			if (cached) {
 				if (hydrateSelection && selectedTraceRef.current === traceId) {
@@ -414,7 +419,7 @@ export const useTraceScreenData = () => {
 	)
 
 	const warmTraceLogs = useCallback(
-		(traceId: string, hydrateSelection: boolean) => {
+		(traceId: TraceId, hydrateSelection: boolean) => {
 			const cached = traceLogCacheRef.current.get(traceId)
 			if (cached) {
 				if (hydrateSelection && selectedTraceRef.current === traceId) {

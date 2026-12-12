@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { isRecordValue } from "./otlp.js"
 import { encodeProtobufStatus } from "./otlpProtobuf.js"
 
 export type OtlpEncodingKind = "json" | "protobuf"
@@ -39,22 +40,17 @@ const invalid = (message: string): OtlpPayload<never> => ({
 const decodeJsonPayload = <T>(
 	text: string,
 	invalidMessage: string,
+	guard: (value: unknown) => value is T,
 ): OtlpPayload<T> => {
 	if (text.trim() === "") {
 		return { _tag: "payload", payload: {} as T, bytes: 0 }
 	}
 	try {
 		const parsed: unknown = JSON.parse(text)
-		if (
-			parsed === null ||
-			typeof parsed !== "object" ||
-			Array.isArray(parsed)
-		) {
-			return invalid(invalidMessage)
-		}
+		if (!guard(parsed)) return invalid(invalidMessage)
 		return {
 			_tag: "payload",
-			payload: parsed as T,
+			payload: parsed,
 			bytes: new TextEncoder().encode(text).byteLength,
 		}
 	} catch {
@@ -85,6 +81,7 @@ export const readOtlpPayload = <T>(
 	encoding: OtlpEncoding,
 	decodeProtobuf: (bytes: Uint8Array) => T,
 	invalidMessage: string,
+	guard?: (value: unknown) => value is T,
 ): Effect.Effect<OtlpPayload<T>> => {
 	return encoding.kind === "protobuf"
 		? Effect.match(request.arrayBuffer, {
@@ -103,7 +100,12 @@ export const readOtlpPayload = <T>(
 			})
 		: Effect.match(request.text, {
 				onFailure: () => invalid(invalidMessage),
-				onSuccess: (text) => decodeJsonPayload(text, invalidMessage),
+				onSuccess: (text) =>
+					decodeJsonPayload(
+						text,
+						invalidMessage,
+						guard ?? ((value: unknown): value is T => isRecordValue(value)),
+					),
 			})
 }
 

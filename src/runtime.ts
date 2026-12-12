@@ -2,8 +2,8 @@ import { BunHttpClient } from "@effect/platform-bun"
 import { Layer, ManagedRuntime } from "effect"
 import { OtlpLogger, OtlpSerialization, OtlpTracer } from "effect/observability"
 import { config } from "./config.js"
-import { TelemetryQueryLive } from "./services/TelemetryQuery.js"
-import { TelemetryStoreLive } from "./services/TelemetryStoreBun.js"
+import { ReadonlyStoreBridgeLive } from "./services/query/readonlyStoreBridge.js"
+import { TelemetryStoreLive } from "./services/telemetry/TelemetryStoreBun.js"
 
 const telemetryResource = {
 	serviceName: config.otel.serviceName,
@@ -33,15 +33,9 @@ const telemetryLayer = Layer.mergeAll(
 	),
 )
 
-// TUI-side runtime is readonly — a daemon/worker writer owns the DB
-// lock while ingests are in flight, and trying to grab the write lock
-// for schema init on startup causes "database is locked" on bun dev.
 const QueryRuntimeLive = config.otel.enabled
-	? Layer.mergeAll(TelemetryQueryLive, telemetryLayer)
-	: TelemetryQueryLive
+	? Layer.mergeAll(ReadonlyStoreBridgeLive, telemetryLayer)
+	: ReadonlyStoreBridgeLive
 
 export const queryRuntime = ManagedRuntime.make(QueryRuntimeLive)
-// `storeRuntime` is the full writer runtime, exposed for the telemetry
-// test suite (and any future tooling that needs the ingest side). The
-// TUI itself only consumes `queryRuntime`, which is readonly.
 export const storeRuntime = ManagedRuntime.make(TelemetryStoreLive)
