@@ -1,4 +1,3 @@
-import { statSync } from "node:fs"
 import { dirname } from "node:path"
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
 import { SqliteClient } from "@effect/sql-sqlite-bun"
@@ -14,7 +13,6 @@ import {
 	Layer,
 	Schedule,
 	Schema,
-	Scope,
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import * as Semaphore from "effect/Semaphore"
@@ -4088,101 +4086,6 @@ export const TelemetryStoreLive = makeTelemetryStoreLayer({
  * schema migrations, FTS backfill, retention, and page reclamation.
  */
 export const TelemetryStoreWorkerLive = TelemetryStoreLive
-
-const fileIdentity = (path: string): string | null => {
-	try {
-		const stat = statSync(path)
-		return `${stat.dev}:${stat.ino}`
-	} catch {
-		return null
-	}
-}
-
-/**
- * Read-only instance for query-only processes (currently the TUI and
- * HTTP query handlers). Skips every DDL/DML statement at startup so
- * the connection can be opened while a writer is mid-transaction
- * without racing for the write lock. Provided as TelemetryStoreReadonly
- * — a distinct service identifier so it can coexist with the writer
- * TelemetryStore in the same runtime.
- *
- * Follows the file: once the database at the configured path is replaced
- * (`motel reset`), the next call reopens it. A connection left on the
- * deleted file fails with "disk I/O error" and pins its disk space until
- * the process exits.
- */
-export const TelemetryStoreReadonlyLive = Layer.effect(
-	TelemetryStoreReadonly,
-	Effect.gen(function* () {
-		const layer = Layer.effect(
-			TelemetryStoreReadonly,
-			makeTelemetryStoreEffect({ readonly: true, runRetention: false }),
-		).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
-		const open = Effect.gen(function* () {
-			const identity = fileIdentity(config.otel.databasePath)
-			const scope = yield* Scope.make()
-			const memoMap = yield* Layer.makeMemoMap
-			const context = yield* Layer.buildWithMemoMap(layer, memoMap, scope).pipe(
-				Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
-			)
-			return {
-				identity,
-				scope,
-				store: Context.get(context, TelemetryStoreReadonly),
-			}
-		})
-
-		let current = yield* open
-		yield* Effect.addFinalizer(() => Scope.close(current.scope, Exit.void))
-		const reopenLock = yield* Semaphore.make(1)
-
-		const isCurrent = () => {
-			const identity = fileIdentity(config.otel.databasePath)
-			return identity === null || identity === current.identity
-		}
-		const currentStore = Effect.suspend(() =>
-			isCurrent()
-				? Effect.succeed(current.store)
-				: reopenLock.withPermits(1)(
-						Effect.suspend(() => {
-							if (isCurrent()) return Effect.succeed(current.store)
-							return Effect.gen(function* () {
-								const previous = current
-								current = yield* open
-								yield* Scope.close(previous.scope, Exit.void)
-								return current.store
-							})
-						}),
-					),
-		)
-
-		type Store = TelemetryStoreReadonly["Service"]
-		const delegate = (key: keyof Store): unknown => {
-			if (Effect.isEffect(current.store[key])) {
-				return Effect.flatMap(
-					currentStore,
-					(store) => store[key] as Effect.Effect<unknown, unknown>,
-				)
-			}
-			return (...args: ReadonlyArray<unknown>) =>
-				Effect.flatMap(currentStore, (store) =>
-					(
-						store[key] as (
-							...args: ReadonlyArray<unknown>
-						) => Effect.Effect<unknown, unknown>
-					)(...args),
-				)
-		}
-		return TelemetryStoreReadonly.of(
-			Object.fromEntries(
-				(Object.keys(current.store) as Array<keyof Store>).map((key) => [
-					key,
-					delegate(key),
-				]),
-			) as unknown as Store,
-		)
-	}),
-).pipe(Layer.provide(BunFileSystem.layer), Layer.provide(Reactivity.layer))
 
 export const queryWorkerBootstrapSchedule = Schedule.spaced("50 millis").pipe(
 	Schedule.upTo({ duration: START_TIMEOUT_MS }),
