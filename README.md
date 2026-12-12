@@ -196,7 +196,7 @@ inspection. Outstanding counts/bytes describe awaiting callers, not durable queu
 client cancellation cannot undo a SQLite commit. Empty probes do not advance `lastCommitAt`.
 Maintenance reports its oldest active operation, duration, and outcome without telemetry payloads.
 
-Run `bun scripts/bench-shared-daemon.ts` for an isolated reduced-cap mixed workload, or add
+Run `bun bench/shared-daemon.ts` for an isolated reduced-cap mixed workload, or add
 `--1gib` for the representative capacity profile. Both create and remove their own database,
 include a held reader, and report request latency percentiles, failures, and database/WAL size.
 They never benchmark the shared machine-global database.

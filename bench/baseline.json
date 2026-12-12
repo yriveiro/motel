@@ -1,0 +1,108 @@
+{
+  "generatedAt": "2026-12-12T12:06:54.011Z",
+  "commit": "ed9204feece9dfe3303b3b8451b1e372327442e6",
+  "platform": "darwin/arm64",
+  "bunVersion": "1.4.5",
+  "benches": {
+    "ingest-traces": {
+      "bench": "ingest-traces",
+      "metric": "ingest_traces_ms",
+      "medianMs": 665.899,
+      "madMs": 17.365999999999985,
+      "meanMs": 764.2158,
+      "bestMs": 648.533,
+      "worstMs": 1150.216,
+      "samples": [
+        699.849,
+        1150.216,
+        665.899,
+        648.533,
+        656.582
+      ],
+      "metrics": {
+        "ingest_traces_ms": 665.899,
+        "ingest_traces_mad_ms": 17.365999999999985,
+        "ingest_traces_inserted_spans": 6400,
+        "ingest_traces_seeded_traces": 100,
+        "ingest_traces_spans_per_trace": 64
+      },
+      "config": {
+        "traces": 100,
+        "spansPerTrace": 64,
+        "warmups": 1,
+        "iterations": 5
+      },
+      "commit": "ed9204feece9dfe3303b3b8451b1e372327442e6",
+      "timestamp": "2026-12-12T12:06:48.565Z",
+      "platform": "darwin/arm64",
+      "bunVersion": "1.4.5"
+    },
+    "ingest-logs": {
+      "bench": "ingest-logs",
+      "metric": "ingest_logs_ms",
+      "medianMs": 442.324,
+      "madMs": 9.408000000000015,
+      "meanMs": 445.3702,
+      "bestMs": 432.916,
+      "worstMs": 464.631,
+      "samples": [
+        442.324,
+        432.916,
+        434.25,
+        452.73,
+        464.631
+      ],
+      "metrics": {
+        "ingest_logs_ms": 442.324,
+        "ingest_logs_mad_ms": 9.408000000000015,
+        "ingest_logs_inserted_logs": 8000,
+        "ingest_logs_seeded_logs": 8000
+      },
+      "config": {
+        "logs": 8000,
+        "warmups": 1,
+        "iterations": 5
+      },
+      "commit": "ed9204feece9dfe3303b3b8451b1e372327442e6",
+      "timestamp": "2026-12-12T12:06:52.500Z",
+      "platform": "darwin/arm64",
+      "bunVersion": "1.4.5"
+    },
+    "search-spans": {
+      "bench": "search-spans",
+      "metric": "search_spans_ms",
+      "medianMs": 6.85004200000003,
+      "madMs": 1.5862090000000535,
+      "meanMs": 7.294279714285689,
+      "bestMs": 5.120957999999973,
+      "worstMs": 9.832458000000088,
+      "samples": [
+        9.595624999999927,
+        6.126666999999998,
+        9.832458000000088,
+        5.120957999999973,
+        6.85004200000003,
+        5.263832999999977,
+        8.27037499999983
+      ],
+      "metrics": {
+        "search_spans_ms": 6.85004200000003,
+        "search_spans_mad_ms": 1.5862090000000535,
+        "search_spans_results": 100,
+        "search_spans_seeded_traces": 250,
+        "search_spans_seeded_spans_per_trace": 48
+      },
+      "config": {
+        "traces": 250,
+        "spansPerTrace": 48,
+        "warmups": 1,
+        "iterations": 7,
+        "batchSize": 25
+      },
+      "commit": "ed9204feece9dfe3303b3b8451b1e372327442e6",
+      "timestamp": "2026-12-12T12:06:53.979Z",
+      "platform": "darwin/arm64",
+      "bunVersion": "1.4.5"
+    }
+  }
+}

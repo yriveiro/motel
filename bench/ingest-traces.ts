@@ -3,40 +3,25 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { Effect, ManagedRuntime, References } from "effect"
 import type { OtlpTraceExportRequest } from "../src/Otlp.js"
+import {
+	makeBenchResult,
+	parseNumberArg,
+	parseStringArg,
+	printSummary,
+	summarize,
+	writeBenchResult,
+} from "./lib.ts"
 
 type Sample = {
 	readonly elapsedMs: number
 	readonly insertedSpans: number
 }
 
-const parseNumberArg = (name: string, fallback: number) => {
-	const index = process.argv.indexOf(name)
-	if (index === -1) return fallback
-	const value = Number(process.argv[index + 1])
-	return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
-}
-
-const mean = (values: readonly number[]) =>
-	values.reduce((sum, value) => sum + value, 0) / values.length
-
-const median = (values: readonly number[]) => {
-	const sorted = [...values].sort((a, b) => a - b)
-	const middle = Math.floor(sorted.length / 2)
-	return sorted.length % 2 === 0
-		? (sorted[middle - 1]! + sorted[middle]!) / 2
-		: sorted[middle]!
-}
-
-const mad = (values: readonly number[]) => {
-	const center = median(values)
-	const deviations = values.map((value) => Math.abs(value - center))
-	return median(deviations)
-}
-
 const traces = parseNumberArg("--traces", 100)
 const spansPerTrace = parseNumberArg("--spans-per-trace", 64)
 const warmups = parseNumberArg("--warmups", 1)
 const iterations = parseNumberArg("--iterations", 5)
+const outPath = parseStringArg("--out")
 const childRun = process.argv.includes("--child")
 const childSeed = parseNumberArg("--seed", 0)
 
@@ -150,10 +135,14 @@ const makePayload = (seed: number): OtlpTraceExportRequest => {
 const loadRuntime = async (dbPath: string) => {
 	process.env.MOTEL_OTEL_DB_PATH = dbPath
 	process.env.MOTEL_OTEL_RETENTION_HOURS = "24"
-	const suffix = `?bench=${Date.now()}-${Math.random().toString(36).slice(2)}`
-	const storeModule = await import(`../src/services/TelemetryStore.ts${suffix}`)
+	const bunModule = await import(
+		"../src/services/telemetry/TelemetryStoreBun.ts"
+	)
+	const storeModule = await import(
+		"../src/services/telemetry/TelemetryStore.ts"
+	)
 	return {
-		storeRuntime: ManagedRuntime.make(storeModule.TelemetryStoreWorkerLive),
+		storeRuntime: ManagedRuntime.make(bunModule.TelemetryStoreWorkerLive),
 		TelemetryStore: storeModule.TelemetryStore,
 	}
 }
@@ -186,23 +175,6 @@ const runOne = async (seed: number): Promise<Sample> => {
 	}
 }
 
-const summarize = (label: string, values: readonly number[]) => {
-	const bestMs = Math.min(...values)
-	const worstMs = Math.max(...values)
-	const medianMs = median(values)
-	const meanMs = mean(values)
-	const madMs = mad(values)
-
-	console.log(`${label}:`)
-	console.log(`  median ${medianMs.toFixed(1)}ms`)
-	console.log(`  mean   ${meanMs.toFixed(1)}ms`)
-	console.log(`  best   ${bestMs.toFixed(1)}ms`)
-	console.log(`  worst  ${worstMs.toFixed(1)}ms`)
-	console.log(`  mad    ${madMs.toFixed(1)}ms`)
-
-	return { bestMs, worstMs, medianMs, meanMs, madMs }
-}
-
 const repoRoot = path.resolve(import.meta.dir, "..")
 
 const childMetricPattern = /^CHILD\s+(\d+(?:\.\d+)?)\s+(\d+)$/m
@@ -212,7 +184,7 @@ const runChild = async (seed: number): Promise<Sample> => {
 		cmd: [
 			process.execPath,
 			"run",
-			path.join(repoRoot, "scripts/bench-ingest-traces.ts"),
+			path.join(repoRoot, "bench/ingest-traces.ts"),
 			"--child",
 			"--seed",
 			String(seed),
@@ -274,10 +246,8 @@ const main = async () => {
 	}
 
 	const measured = samples.slice(warmups)
-	const elapsed = summarize(
-		"ingestTraces",
-		measured.map((sample) => sample.elapsedMs),
-	)
+	const elapsed = summarize(measured.map((sample) => sample.elapsedMs))
+	printSummary("ingestTraces", elapsed)
 	const insertedSpans = measured[0]?.insertedSpans ?? 0
 
 	console.log("")
@@ -286,6 +256,27 @@ const main = async () => {
 	console.log(`METRIC ingest_traces_inserted_spans=${insertedSpans}`)
 	console.log(`METRIC ingest_traces_seeded_traces=${traces}`)
 	console.log(`METRIC ingest_traces_spans_per_trace=${spansPerTrace}`)
+	writeBenchResult(
+		makeBenchResult({
+			bench: "ingest-traces",
+			metric: "ingest_traces_ms",
+			stats: elapsed,
+			metrics: {
+				ingest_traces_ms: elapsed.medianMs,
+				ingest_traces_mad_ms: elapsed.madMs,
+				ingest_traces_inserted_spans: insertedSpans,
+				ingest_traces_seeded_traces: traces,
+				ingest_traces_spans_per_trace: spansPerTrace,
+			},
+			config: {
+				traces,
+				spansPerTrace,
+				warmups,
+				iterations,
+			},
+		}),
+		outPath,
+	)
 }
 
 await main()

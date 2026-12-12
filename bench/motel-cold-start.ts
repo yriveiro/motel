@@ -3,6 +3,14 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { Effect } from "effect"
 import { createDaemonManager } from "../src/Daemon.js"
+import {
+	makeBenchResult,
+	parseNumberArg,
+	parseStringArg,
+	printSummary,
+	summarize,
+	writeBenchResult,
+} from "./lib.ts"
 
 type Sample = {
 	readonly totalMs: number
@@ -14,33 +22,9 @@ type Sample = {
 const repoRoot = path.resolve(import.meta.dir, "..")
 const paintMarkers = ["MOTEL", "TRACES", "TRACE DETAILS"]
 
-const parseNumberArg = (name: string, fallback: number) => {
-	const index = process.argv.indexOf(name)
-	if (index === -1) return fallback
-	const value = Number(process.argv[index + 1])
-	return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
-}
-
 const randomPort = () => 32000 + Math.floor(Math.random() * 10000)
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-const mean = (values: readonly number[]) =>
-	values.reduce((sum, value) => sum + value, 0) / values.length
-
-const median = (values: readonly number[]) => {
-	const sorted = [...values].sort((a, b) => a - b)
-	const middle = Math.floor(sorted.length / 2)
-	return sorted.length % 2 === 0
-		? (sorted[middle - 1]! + sorted[middle]!) / 2
-		: sorted[middle]!
-}
-
-const mad = (values: readonly number[]) => {
-	const center = median(values)
-	const deviations = values.map((value) => Math.abs(value - center))
-	return median(deviations)
-}
 
 const isAlive = (pid: number) => {
 	try {
@@ -130,6 +114,7 @@ const runOne = async (): Promise<Sample> => {
 		MOTEL_OTEL_LOGS_EXPORTER_URL: `http://127.0.0.1:${port}/v1/logs`,
 		MOTEL_OTEL_PORT: String(port),
 		MOTEL_OTEL_DB_PATH: databasePath,
+		MOTEL_RUNTIME_DIR: runtimeDir,
 	}
 
 	const startedAt = performance.now()
@@ -149,7 +134,7 @@ const runOne = async (): Promise<Sample> => {
 			stderr: "ignore",
 		})
 
-		await waitForPaint(logPath, tuiProc.pid, 5_000)
+		await waitForPaint(logPath, tuiProc.pid, 25_000)
 		const phases = parseStartupPhases(readText(logPath))
 
 		const totalMs = performance.now() - startedAt
@@ -168,30 +153,94 @@ const runOne = async (): Promise<Sample> => {
 
 const warmups = parseNumberArg("--warmups", 1)
 const iterations = parseNumberArg("--iterations", 5)
-
-const summarize = (label: string, values: readonly number[]) => {
-	const bestMs = Math.min(...values)
-	const worstMs = Math.max(...values)
-	const medianMs = median(values)
-	const meanMs = mean(values)
-	const madMs = mad(values)
-
-	console.log(`${label}:`)
-	console.log(`  median ${medianMs.toFixed(1)}ms`)
-	console.log(`  mean   ${meanMs.toFixed(1)}ms`)
-	console.log(`  best   ${bestMs.toFixed(1)}ms`)
-	console.log(`  worst  ${worstMs.toFixed(1)}ms`)
-	console.log(`  mad    ${madMs.toFixed(1)}ms`)
-
-	return { bestMs, worstMs, medianMs, meanMs, madMs }
-}
+const outPath = parseStringArg("--out")
 
 const summarizePhase = (label: string, samples: readonly Sample[]) => {
 	const values = samples
 		.map((sample) => sample.phases[label])
 		.filter((value): value is number => Number.isFinite(value))
 	if (values.length === 0) return null
-	return summarize(label, values)
+	const stats = summarize(values)
+	printSummary(label, stats)
+	return stats
+}
+
+const summarizeAndPrint = (label: string, values: readonly number[]) => {
+	const stats = summarize(values)
+	printSummary(label, stats)
+	return stats
+}
+
+type Stats = ReturnType<typeof summarize>
+
+const emitResult = (args: {
+	readonly total: Stats
+	readonly daemon: Stats
+	readonly tui: Stats
+	readonly renderer: Stats | null
+	readonly renderCalled: Stats | null
+	readonly appRendered: Stats | null
+	readonly appReady: Stats | null
+}) => {
+	writeBenchResult(
+		makeBenchResult({
+			bench: "motel-cold-start",
+			metric: "motel_cold_start_ms",
+			stats: args.total,
+			metrics: {
+				motel_cold_start_ms: args.total.medianMs,
+				motel_cold_start_mad_ms: args.total.madMs,
+				motel_daemon_phase_ms: args.daemon.medianMs,
+				motel_tui_phase_ms: args.tui.medianMs,
+				...(args.renderer
+					? { motel_renderer_ready_ms: args.renderer.medianMs }
+					: {}),
+				...(args.renderCalled
+					? { motel_root_render_called_ms: args.renderCalled.medianMs }
+					: {}),
+				...(args.appRendered
+					? { motel_app_render_started_ms: args.appRendered.medianMs }
+					: {}),
+				...(args.appReady
+					? { motel_app_render_ready_ms: args.appReady.medianMs }
+					: {}),
+			},
+			config: { warmups, iterations },
+		}),
+		outPath,
+	)
+}
+
+const printMetrics = (args: {
+	readonly total: Stats
+	readonly daemon: Stats
+	readonly tui: Stats
+	readonly renderer: Stats | null
+	readonly renderCalled: Stats | null
+	readonly appRendered: Stats | null
+	readonly appReady: Stats | null
+}) => {
+	console.log("")
+	console.log(`METRIC motel_cold_start_ms=${args.total.medianMs.toFixed(3)}`)
+	console.log(`METRIC motel_cold_start_mad_ms=${args.total.madMs.toFixed(3)}`)
+	console.log(`METRIC motel_daemon_phase_ms=${args.daemon.medianMs.toFixed(3)}`)
+	console.log(`METRIC motel_tui_phase_ms=${args.tui.medianMs.toFixed(3)}`)
+	if (args.renderer)
+		console.log(
+			`METRIC motel_renderer_ready_ms=${args.renderer.medianMs.toFixed(3)}`,
+		)
+	if (args.renderCalled)
+		console.log(
+			`METRIC motel_root_render_called_ms=${args.renderCalled.medianMs.toFixed(3)}`,
+		)
+	if (args.appRendered)
+		console.log(
+			`METRIC motel_app_render_started_ms=${args.appRendered.medianMs.toFixed(3)}`,
+		)
+	if (args.appReady)
+		console.log(
+			`METRIC motel_app_render_ready_ms=${args.appReady.medianMs.toFixed(3)}`,
+		)
 }
 
 const main = async () => {
@@ -211,15 +260,15 @@ const main = async () => {
 	}
 
 	const measured = samples.slice(warmups)
-	const total = summarize(
+	const total = summarizeAndPrint(
 		"total",
 		measured.map((sample) => sample.totalMs),
 	)
-	const daemon = summarize(
+	const daemon = summarizeAndPrint(
 		"daemon",
 		measured.map((sample) => sample.daemonMs),
 	)
-	const tui = summarize(
+	const tui = summarizeAndPrint(
 		"tui",
 		measured.map((sample) => sample.tuiMs),
 	)
@@ -228,27 +277,24 @@ const main = async () => {
 	const appRendered = summarizePhase("app_render_started", measured)
 	const appReady = summarizePhase("app_render_ready", measured)
 
-	console.log("")
-	console.log(`METRIC motel_cold_start_ms=${total.medianMs.toFixed(3)}`)
-	console.log(`METRIC motel_cold_start_mad_ms=${total.madMs.toFixed(3)}`)
-	console.log(`METRIC motel_daemon_phase_ms=${daemon.medianMs.toFixed(3)}`)
-	console.log(`METRIC motel_tui_phase_ms=${tui.medianMs.toFixed(3)}`)
-	if (renderer)
-		console.log(
-			`METRIC motel_renderer_ready_ms=${renderer.medianMs.toFixed(3)}`,
-		)
-	if (renderCalled)
-		console.log(
-			`METRIC motel_root_render_called_ms=${renderCalled.medianMs.toFixed(3)}`,
-		)
-	if (appRendered)
-		console.log(
-			`METRIC motel_app_render_started_ms=${appRendered.medianMs.toFixed(3)}`,
-		)
-	if (appReady)
-		console.log(
-			`METRIC motel_app_render_ready_ms=${appReady.medianMs.toFixed(3)}`,
-		)
+	printMetrics({
+		total,
+		daemon,
+		tui,
+		renderer,
+		renderCalled,
+		appRendered,
+		appReady,
+	})
+	emitResult({
+		total,
+		daemon,
+		tui,
+		renderer,
+		renderCalled,
+		appRendered,
+		appReady,
+	})
 }
 
 await main()

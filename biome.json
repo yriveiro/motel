@@ -68,6 +68,12 @@
   },
   "overrides": [
     {
+      "includes": ["bench/baseline.json"],
+      "formatter": {
+        "enabled": false
+      }
+    },
+    {
       "includes": ["src/ui/**"],
       "linter": {
         "rules": {

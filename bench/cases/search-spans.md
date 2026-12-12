@@ -1,5 +1,7 @@
 # Search Spans
 
+> Status: gated in CI by `bench:gate` (same-runner A/B vs base). Gate threshold: delta over 20% and over 1ms with separated MAD intervals. See [bench/README.md](../README.md). Numbers below are historical investigation notes (2026-04-18, machine unspecified in the original record). They are not a gate baseline.
+
 ## Goal
 
 Reduce `TelemetryStore.searchSpans` latency on datasets with many traces and many spans per trace.
@@ -34,7 +36,7 @@ This stresses the current search path that:
 ## Files In Scope
 
 - `src/services/TelemetryStore.ts`
-- `scripts/bench-search-spans.ts`
+- `bench/search-spans.ts`
 
 ## Likely Hypothesis
 

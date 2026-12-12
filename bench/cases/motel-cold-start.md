@@ -1,5 +1,9 @@
 # Motel Cold Start
 
+> Status: not in the PR gate. Runs as a nightly macOS advisory job and on manual dispatch. Include it in an explicit A/B with `--bench motel-cold-start` when a startup claim needs testing. See [bench/README.md](../README.md). Numbers below are historical investigation notes (2026-04-18). They are not a gate baseline.
+>
+> Framework note (2026-12-12): the bench now passes `MOTEL_RUNTIME_DIR` to the TUI for full isolation, and the first-paint timeout is 25s. On the current trunk the TUI spends about 5s in the startup gate before first paint in this isolated setup. Renderer ready is ~44ms. App render started is ~5.1s. Totals therefore measure seconds, not the historical ~500ms. The old 5s timeout cut the run off inside that gate wait. Investigating the 5s gate wait is startup work, not harness work.
+
 ## Goal
 
 Reduce full `motel` cold start time for the user-visible path, not just daemon readiness.
