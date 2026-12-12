@@ -1,4 +1,4 @@
-import { FilterBar } from "../primitives.tsx"
+import { FilterBar } from "../Primitives.tsx"
 import {
 	TraceListBody,
 	TraceListHeader,

@@ -17,12 +17,12 @@ import type { RpcClientError } from "effect/rpc/RpcClientError"
 import type * as RpcGroup from "effect/rpc/RpcGroup"
 import type { WorkerError } from "effect/workers/WorkerError"
 import { StoreBackend } from "../telemetry/TelemetryStore.ts"
-import { makeQueryStdioProtocol, type StdioProc } from "./queryStdioProtocol.ts"
+import { makeQueryStdioProtocol, type StdioProc } from "./QueryStdioProtocol.ts"
 import {
 	QueryDeadlineExceeded,
 	QueryOverloaded,
 	QueryUnavailable,
-} from "./supervisorErrors.js"
+} from "./SupervisorErrors.js"
 
 export type SupervisorError =
 	| QueryOverloaded

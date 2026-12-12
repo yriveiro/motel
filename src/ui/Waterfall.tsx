@@ -4,17 +4,17 @@ import {
 	type LogItem,
 	type TraceItem,
 	type TraceSpanItem,
-} from "../domain.ts"
+} from "../Domain.ts"
 import {
 	formatDuration,
 	lifecycleLabel,
 	splitDuration,
 	truncateText,
-} from "./format.ts"
-import { BlankRow, TextLine } from "./primitives.tsx"
-import { colors, waterfallColors } from "./theme.ts"
+} from "./Format.ts"
+import { BlankRow, TextLine } from "./Primitives.tsx"
+import { colors, waterfallColors } from "./Theme.ts"
 
-export { getVisibleSpans } from "./waterfallModel.ts"
+export { getVisibleSpans } from "./WaterfallModel.ts"
 
 import {
 	buildTreePrefix,
@@ -23,7 +23,7 @@ import {
 	getWaterfallSuffixMetrics,
 	spanPreviewEntries,
 	type WaterfallSuffixMetrics,
-} from "./waterfallModel.ts"
+} from "./WaterfallModel.ts"
 
 const PARTIAL_BLOCKS = [
 	"",

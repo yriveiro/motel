@@ -1,6 +1,6 @@
 import { RGBA, TextAttributes } from "@opentui/core"
 import { useLayoutEffect, useMemo, useState } from "react"
-import { isAiSpan, type TraceSpanItem } from "../domain.ts"
+import { isAiSpan, type TraceSpanItem } from "../Domain.ts"
 import {
 	buildChatListRows,
 	type ChatListRow,
@@ -8,17 +8,17 @@ import {
 	chunkDetailTitle,
 	type Role,
 	renderChunkDetailLines,
-} from "./aiChatModel.ts"
-import type { AiCallDetailState } from "./aiState.ts"
-import { formatDuration, truncateText } from "./format.ts"
+} from "./AiChatModel.ts"
+import type { AiCallDetailState } from "./AiState.ts"
+import { formatDuration, truncateText } from "./Format.ts"
 import {
 	AlignedHeaderLine,
 	BlankRow,
 	Divider,
 	PlainLine,
 	TextLine,
-} from "./primitives.tsx"
-import { colors, SEPARATOR } from "./theme.ts"
+} from "./Primitives.tsx"
+import { colors, SEPARATOR } from "./Theme.ts"
 
 export const AI_CHAT_HEADER_ROWS = 4
 

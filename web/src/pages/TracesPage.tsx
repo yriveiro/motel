@@ -11,8 +11,8 @@ import {
 	LoadingState,
 	PageHeader,
 	RefreshButton,
-} from "../components/shared"
-import { formatDuration, formatRelativeTime, serviceColor } from "../format"
+} from "../components/Shared"
+import { formatDuration, formatRelativeTime, serviceColor } from "../Format"
 import { useLivePolling } from "../useLivePolling"
 
 type TracesAtom = ReturnType<typeof MotelClient.query<"telemetry", "traces">>

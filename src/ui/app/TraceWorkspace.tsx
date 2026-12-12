@@ -3,30 +3,30 @@ import {
 	type LogItem,
 	type TraceItem,
 	type TraceSummaryItem,
-} from "../../domain.ts"
+} from "../../Domain.ts"
+import type { Chunk } from "../AiChatModel.ts"
 import { AiChatView } from "../AiChatView.tsx"
-import type { Chunk } from "../aiChatModel.ts"
-import type { AiCallDetailState } from "../aiState.ts"
+import type { AiCallDetailState } from "../AiState.ts"
 import type {
 	DetailView,
 	LogState,
 	ServiceLogState,
 	TraceDetailState,
-} from "../atoms.ts"
-import { formatShortDate, formatTimestamp } from "../format.ts"
+} from "../Atoms.ts"
+import { formatShortDate, formatTimestamp } from "../Format.ts"
 import {
 	AlignedHeaderLine,
 	BlankRow,
 	Divider,
 	SeparatorColumn,
 	TextLine,
-} from "../primitives.tsx"
+} from "../Primitives.tsx"
 import { ServiceLogsView } from "../ServiceLogs.tsx"
 import { SpanContentView } from "../SpanContentView.tsx"
 import { SpanDetailPane } from "../SpanDetailPane.tsx"
+import { colors, SEPARATOR } from "../Theme.ts"
 import { TraceDetailsPane } from "../TraceDetailsPane.tsx"
 import type { TraceListProps } from "../TraceList.tsx"
-import { colors, SEPARATOR } from "../theme.ts"
 import { TraceListPane } from "./TraceListPane.tsx"
 import type { AppLayout } from "./useAppLayout.ts"
 

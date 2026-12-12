@@ -1,8 +1,8 @@
 import { RGBA, TextAttributes } from "@opentui/core"
-import type { AttrFacetState, AttrPickerMode } from "./atoms.ts"
-import { fitCell, truncateText } from "./format.ts"
-import { BlankRow, TextLine } from "./primitives.tsx"
-import { colors } from "./theme.ts"
+import type { AttrFacetState, AttrPickerMode } from "./Atoms.ts"
+import { fitCell, truncateText } from "./Format.ts"
+import { BlankRow, TextLine } from "./Primitives.tsx"
+import { colors } from "./Theme.ts"
 
 export interface AttrFilterModalProps {
 	readonly width: number

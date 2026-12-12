@@ -9,7 +9,7 @@ import {
 	parseSpanId,
 	parseTraceId,
 	type TraceSpanItem,
-} from "../../domain.ts"
+} from "../../Domain.ts"
 
 export interface ChatFixture {
 	readonly id: string

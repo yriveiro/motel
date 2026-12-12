@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
-import { createDaemonManager } from "../src/daemon.ts"
+import { createDaemonManager } from "../src/Daemon.ts"
 
 const representative = process.argv.includes("--1gib")
 const capMb = representative ? 1024 : 16

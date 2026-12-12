@@ -1,13 +1,12 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react"
-import type { LogItem, TraceItem } from "@motel/domain"
+import type { LogItem, TraceItem } from "@motel/Domain"
 import { AsyncResult } from "effect/reactivity"
 import { memo, useEffect, useMemo, useState } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
-import { parseTraceId } from "../../../src/domain.js"
+import { parseTraceId } from "../../../src/Domain.js"
 
 import { defaultLookback, MotelClient, queryRetention } from "../api"
 import { LogTable } from "../components/LogTable"
-import { SpanDetailPanel } from "../components/SpanDetail"
 import {
 	EmptyState,
 	LiveBadge,
@@ -15,9 +14,10 @@ import {
 	PageContainer,
 	RefreshButton,
 	TabButton,
-} from "../components/shared"
+} from "../components/Shared"
+import { SpanDetailPanel } from "../components/SpanDetail"
 import { Waterfall } from "../components/Waterfall"
-import { formatDuration, formatTimestamp, serviceColor } from "../format"
+import { formatDuration, formatTimestamp, serviceColor } from "../Format"
 import { useLivePolling } from "../useLivePolling"
 import {
 	selectSpanParams,

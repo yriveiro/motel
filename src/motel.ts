@@ -1,18 +1,18 @@
 #!/usr/bin/env bun
 
-import "./registryEnvBootstrap.js"
+import "./RegistryEnvBootstrap.js"
 
 import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { Console, Effect, Layer } from "effect"
 import { CliError, CliOutput, Command, Flag } from "effect/cli"
 import packageJson from "../package.json" with { type: "json" }
 import { queryCommands } from "./cli.js"
-import { applyManagedDaemonEnv } from "./daemon.js"
+import { applyManagedDaemonEnv } from "./Daemon.js"
 import {
 	runServiceCommand,
 	type ServiceCommandResult,
-} from "./serviceCommand.js"
-import { createMotelLifecycle } from "./serviceLifecycle.js"
+} from "./ServiceCommand.js"
+import { createMotelLifecycle } from "./ServiceLifecycle.js"
 
 const json = (value: unknown) => Console.log(JSON.stringify(value, null, 2))
 
@@ -99,7 +99,7 @@ const server = Command.make("server", {}, () =>
 ).pipe(Command.withDescription("Run the telemetry server in the foreground"))
 
 const mcp = Command.make("mcp", {}, () =>
-	Effect.promise(() => import("./mcp.js")),
+	Effect.promise(() => import("./Mcp.js")),
 ).pipe(Command.withDescription("Run the Motel MCP server over stdio"))
 
 const motel = Command.make("motel", {}, () =>

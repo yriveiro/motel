@@ -1,15 +1,15 @@
 import { TextAttributes } from "@opentui/core"
 import { useMemo } from "react"
-import { isAiSpan, type TraceSpanItem } from "../domain.ts"
-import { formatDuration, lifecycleLabel, wrapTextLines } from "./format.ts"
+import { isAiSpan, type TraceSpanItem } from "../Domain.ts"
+import { formatDuration, lifecycleLabel, wrapTextLines } from "./Format.ts"
 import {
 	AlignedHeaderLine,
 	BlankRow,
 	Divider,
 	PlainLine,
 	TextLine,
-} from "./primitives.tsx"
-import { colors, SEPARATOR } from "./theme.ts"
+} from "./Primitives.tsx"
+import { colors, SEPARATOR } from "./Theme.ts"
 
 /** Header above the attribute list: "SPAN CONTENT" + status/duration strip. */
 export const SPAN_CONTENT_HEADER_ROWS = 4

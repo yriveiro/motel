@@ -12,11 +12,11 @@ import {
 } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import { SqlClient } from "effect/sql/SqlClient"
-import { config } from "../../config.js"
+import { config } from "../../Config.js"
 import {
 	bunTelemetryStoreCapabilities,
 	type TelemetryStoreOptions,
-} from "./internals.ts"
+} from "./Internals.ts"
 import {
 	makeTelemetryStoreLayer,
 	queryWorkerBootstrapSchedule,
@@ -24,7 +24,7 @@ import {
 	TelemetryStoreReadonly,
 } from "./TelemetryStore.js"
 
-export type { TelemetryStoreOptions } from "./internals.ts"
+export type { TelemetryStoreOptions } from "./Internals.ts"
 export type { TelemetryStoreReader } from "./TelemetryStore.ts"
 export { queryWorkerBootstrapSchedule, TelemetryStore, TelemetryStoreReadonly }
 

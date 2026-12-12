@@ -74,7 +74,7 @@ try {
 		"skills/motel-debug/SKILL.md",
 		"skills/motel-debug/references/effect.md",
 		"src/motel.ts",
-		"src/mcp.ts",
+		"src/Mcp.ts",
 		"web/dist/index.html",
 	]) {
 		if (!included.has(required))
@@ -127,7 +127,7 @@ try {
 		[
 			"bun",
 			"-e",
-			`const { Effect } = await import("effect"); const { storeRuntime } = await import(${JSON.stringify(path.join(installedRoot, "src", "runtime.ts"))}); const { TelemetryStore } = await import(${JSON.stringify(path.join(installedRoot, "src", "services", "TelemetryStore.ts"))}); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await storeRuntime.dispose()`,
+			`const { Effect } = await import("effect"); const { storeRuntime } = await import(${JSON.stringify(path.join(installedRoot, "src", "Runtime.ts"))}); const { TelemetryStore } = await import(${JSON.stringify(path.join(installedRoot, "src", "services", "TelemetryStore.ts"))}); await storeRuntime.runPromise(Effect.flatMap(TelemetryStore, (store) => store.listServices)); await storeRuntime.dispose()`,
 		],
 		consumerDir,
 		{ env: runtimeEnv },
@@ -149,7 +149,7 @@ try {
 		[
 			"bun",
 			"-e",
-			`import { MOTEL_VERSION } from ${JSON.stringify(path.join(installedRoot, "src", "registry.ts"))}; console.log(MOTEL_VERSION)`,
+			`import { MOTEL_VERSION } from ${JSON.stringify(path.join(installedRoot, "src", "Registry.ts"))}; console.log(MOTEL_VERSION)`,
 		],
 		consumerDir,
 	)

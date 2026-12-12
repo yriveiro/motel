@@ -1,7 +1,7 @@
 import { TextAttributes } from "@opentui/core"
 import { useLayoutEffect, useRef, useState } from "react"
-import type { TraceSummaryItem } from "../domain.ts"
-import type { LoadStatus } from "./atoms.ts"
+import type { TraceSummaryItem } from "../Domain.ts"
+import type { LoadStatus } from "./Atoms.ts"
 import {
 	fitCell,
 	formatDuration,
@@ -10,9 +10,9 @@ import {
 	traceIndicator,
 	traceIndicatorColor,
 	traceRowId,
-} from "./format.ts"
-import { BlankRow, PlainLine, TextLine } from "./primitives.tsx"
-import { colors } from "./theme.ts"
+} from "./Format.ts"
+import { BlankRow, PlainLine, TextLine } from "./Primitives.tsx"
+import { colors } from "./Theme.ts"
 
 const getTraceRowLayout = (contentWidth: number) => {
 	const stateWidth = 1

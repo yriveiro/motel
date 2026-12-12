@@ -6,9 +6,9 @@ import type {
 	TraceId,
 	TraceItem,
 	TraceSummaryItem,
-} from "../../domain.ts"
-import { isAiSpan } from "../../domain.ts"
-import { buildChunks, type Chunk } from "../aiChatModel.ts"
+} from "../../Domain.ts"
+import { isAiSpan } from "../../Domain.ts"
+import { buildChunks, type Chunk } from "../AiChatModel.ts"
 import {
 	aiCallDetailStateAtom,
 	chatDetailChunkIdAtom,
@@ -18,7 +18,7 @@ import {
 	initialAiCallDetailState,
 	invalidateAiCallDetailCache,
 	selectedChatChunkIdAtom,
-} from "../aiState.ts"
+} from "../AiState.ts"
 import {
 	activeAttrKeyAtom,
 	activeAttrValueAtom,
@@ -43,8 +43,8 @@ import {
 	traceDetailStateAtom,
 	traceSortAtom,
 	traceStateAtom,
-} from "../atoms.ts"
-import { parseFilterText } from "../filterParser.ts"
+} from "../Atoms.ts"
+import { parseFilterText } from "../FilterParser.ts"
 import {
 	ensureTraceAttributeKeys,
 	ensureTraceAttributeValues,
@@ -54,9 +54,9 @@ import {
 	loadTraceDetail,
 	loadTraceLogs,
 	loadTraceServices,
-} from "../loaders.ts"
-import { persistSelectedService } from "../persistence.ts"
-import { getVisibleSpans } from "../waterfallModel.ts"
+} from "../Loaders.ts"
+import { persistSelectedService } from "../Persistence.ts"
+import { getVisibleSpans } from "../WaterfallModel.ts"
 
 const clampSelectionIndex = (index: number, length: number) => {
 	if (length === 0) return 0

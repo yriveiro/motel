@@ -3,7 +3,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import packageJson from "../package.json" with { type: "json" }
-import { runProcess } from "./testProcess.js"
+import { runProcess } from "./TestProcess.js"
 
 const repoRoot = path.resolve(import.meta.dir, "..")
 const expectedVersion = `${packageJson.version}\n`
@@ -132,7 +132,7 @@ describe("motel executable contract", () => {
 			"src/motel.ts",
 			"mcp",
 		])
-		await assertMcpStartsCleanly([process.execPath, "run", "src/mcp.ts"])
+		await assertMcpStartsCleanly([process.execPath, "run", "src/Mcp.ts"])
 	})
 
 	test("keeps the foreground server alive until a signal", async () => {

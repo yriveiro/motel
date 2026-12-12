@@ -1,8 +1,8 @@
-import type { LogItem } from "@motel/domain"
+import type { LogItem } from "@motel/Domain"
 import { Fragment, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import { formatTimestamp, serviceColor } from "../format"
-import { ServiceBadge, SeverityBadge } from "./shared"
+import { formatTimestamp, serviceColor } from "../Format"
+import { ServiceBadge, SeverityBadge } from "./Shared"
 
 interface Props {
 	logs: ReadonlyArray<LogItem>

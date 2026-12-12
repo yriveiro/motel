@@ -92,7 +92,7 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
   selected row's visual position across auto-refresh shifts, and snaps
   the window to follow selection that moves off-screen.
 - `src/ui/Waterfall.tsx` renders the waterfall timeline with a
-  virtualised scroll viewport; `src/ui/waterfallNav.ts` is the pure
+  virtualised scroll viewport; `src/ui/WaterfallNav.ts` is the pure
   collapse/expand/walk resolver (unit-tested).
 - `src/ui/TraceDetailsPane.tsx` is the L1 body: header + waterfall.
 - `src/ui/SpanDetailPane.tsx` is the L2 body; renders
@@ -100,40 +100,40 @@ The repo is wired up with `@effect/language-service` as a `tsconfig.json` `plugi
 - `src/ui/useKeyboardNav.ts` centralises the keyboard handlers and
   cross-pane navigation state transitions.
 - `src/cli.ts` declares the telemetry query commands as Effect `Command` leaves exported as `queryCommands`.
-- `src/runtime.ts` wires the Effect runtime and the `effect/observability` OTLP trace and log exporters (JSON over Bun's HTTP client).
-- `src/localServer.ts` starts the local Bun OTLP/query server.
-- `src/httpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
-- `src/httpListPolicy.ts` owns list/search pagination metadata shaping and cursor mapping; `src/httpApi.ts` owns the query bounds and decoding.
-- `src/httpServer.ts` defines the runtime-neutral HTTP routes and handlers (`MotelHttpAppLive`) shared by the Bun and workerd adapters.
+- `src/Runtime.ts` wires the Effect runtime and the `effect/observability` OTLP trace and log exporters (JSON over Bun's HTTP client).
+- `src/LocalServer.ts` starts the local Bun OTLP/query server.
+- `src/HttpApi.ts` defines the typed Effect HttpApi surface and OpenAPI spec for the local server.
+- `src/HttpListPolicy.ts` owns list/search pagination metadata shaping and cursor mapping; `src/HttpApi.ts` owns the query bounds and decoding.
+- `src/HttpServer.ts` defines the runtime-neutral HTTP routes and handlers (`MotelHttpAppLive`) shared by the Bun and workerd adapters.
 - `src/workerd.ts` is the workerd Durable Object collector adapter: it serves the neutral HTTP app over DO SQLite with alarm-driven retention.
 - `src/server.ts` runs the local server without the TUI.
-- `src/instructions.ts` contains the copied setup instructions for other Effect apps.
-- `src/launchAgent.ts` is the macOS LaunchAgent adapter: it builds the spec, renders the plist, and runs the fail-closed launchctl state machine behind `createLaunchAgentManager`.
-- `src/serviceLifecycle.ts` routes start/status/stop/restart to the LaunchAgent when the runtime is the machine-global one, otherwise to the detached daemon, and always returns `DaemonStatus`.
-- `src/serviceCommand.ts` parses and executes `motel service install|status|uninstall`, including the isolated-runtime refusal.
-- `src/startupLifecycle.ts` holds the TUI startup helpers (daemon read/start, LaunchAgent-aware conflict inspection) so `StartupGate` never sees launchd types.
+- `src/Instructions.ts` contains the copied setup instructions for other Effect apps.
+- `src/LaunchAgent.ts` is the macOS LaunchAgent adapter: it builds the spec, renders the plist, and runs the fail-closed launchctl state machine behind `createLaunchAgentManager`.
+- `src/ServiceLifecycle.ts` routes start/status/stop/restart to the LaunchAgent when the runtime is the machine-global one, otherwise to the detached daemon, and always returns `DaemonStatus`.
+- `src/ServiceCommand.ts` parses and executes `motel service install|status|uninstall`, including the isolated-runtime refusal.
+- `src/StartupLifecycle.ts` holds the TUI startup helpers (daemon read/start, LaunchAgent-aware conflict inspection) so `StartupGate` never sees launchd types.
 - `src/services/TelemetryStore.ts` persists traces and logs in SQLite and exposes indexed queries through writer and read-only service identifiers.
 - `src/services/TelemetryStoreBun.ts` is the Bun adapter for the neutral store: it wires `@effect/sql-sqlite-bun` with the full Bun capability set.
-- `src/services/TelemetryQuery.ts` schedules read-only store calls through a bounded queue and a disposable subprocess containing `src/services/telemetryQueryWorker.ts`. Deadlines and cancellation terminate that process to release synchronous SQLite readers; the HTTP server and TUI share this architecture.
-- `src/config.ts` is the source of truth for ports and env-driven OTEL settings.
+- `src/services/query/ReadonlyStoreBridge.ts` schedules read-only store calls through a bounded queue and a disposable subprocess containing `src/services/query/TelemetryQueryWorker.ts`. Deadlines and cancellation terminate that process to release synchronous SQLite readers; the HTTP server and TUI share this architecture.
+- `src/Config.ts` is the source of truth for ports and env-driven OTEL settings.
 - `web/` is a Vite + React SPA for the browser-based UI (Tailwind CSS, `@effect/atom-react`, `AtomHttpApi`).
-- `web/src/api.ts` creates the typed `AtomHttpApi.Service` client from `src/httpApi.ts`.
+- `web/src/api.ts` creates the typed `AtomHttpApi.Service` client from `src/HttpApi.ts`.
 - `web/src/pages/` contains route pages: TracesPage, TraceDetailPage, LogsPage, AiCallsPage.
 - `web/src/components/` contains Waterfall and SpanDetail components.
-- The server in `src/localServer.ts` serves `web/dist/` as static files with SPA fallback for non-API routes.
+- The server in `src/LocalServer.ts` serves `web/dist/` as static files with SPA fallback for non-API routes.
 
 ## Tests
 - `bun run test` runs the suite. Three kinds of tests live in the repo:
-  - `src/telemetry.test.ts` exercises the SQLite TelemetryStore with
+  - `src/services/telemetry/Telemetry.test.ts` exercises the SQLite TelemetryStore with
     OTLP payloads end-to-end.
-  - `src/ui/waterfallNav.test.ts` unit-tests the pure collapse/expand
+  - `src/ui/WaterfallNav.test.ts` unit-tests the pure collapse/expand
     resolver (no UI).
   - `src/ui/*.repro.test.ts` drive the real TUI under `tuistory` to
     reproduce regressions, using deterministic traces seeded into SQLite
     by child processes. `tuistory` is a pinned devDependency; when the
     binary is absent the suites report as skipped, with the reason, instead
     of passing without running.
-  - `src/launchAgent.integration.test.ts` drives real launchd with a unique
+  - `src/LaunchAgent.integration.test.ts` drives real launchd with a unique
     `dev.motel.test-<uuid>` label and a temp plist under `mkdtemp`. It is
     skipped unless the platform is darwin and `MOTEL_LAUNCHD_INTEGRATION=1`,
     skips (with the `launchctl` reason) when there is no GUI session, and

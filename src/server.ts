@@ -1,6 +1,6 @@
 import { BunRuntime } from "@effect/platform-bun"
 import { Layer } from "effect"
-import { ServerLive } from "./localServer.js"
+import { ServerLive } from "./LocalServer.js"
 
 // `BunRuntime.runMain` installs signal handlers that interrupt the root
 // fiber on SIGINT/SIGTERM; `Layer.launch` holds the scope open until

@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, ManagedRuntime } from "effect"
-import { decodeProtobufLogs, decodeProtobufTraces } from "../../otlpProtobuf.js"
-import { logsFixture, traceFixture } from "../../otlpProtobufFixtures.js"
+import { decodeProtobufLogs, decodeProtobufTraces } from "../../OtlpProtobuf.js"
+import { logsFixture, traceFixture } from "../../OtlpProtobufFixtures.js"
 import { AsyncIngest, AsyncIngestLive } from "./AsyncIngest.js"
 
 describe("AsyncIngest", () => {

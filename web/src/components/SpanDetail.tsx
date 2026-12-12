@@ -1,7 +1,7 @@
-import type { TraceSpanItem } from "@motel/domain"
+import type { TraceSpanItem } from "@motel/Domain"
 import { Fragment } from "react"
-import { formatDuration, formatTimestamp, serviceColor } from "../format"
-import { ServiceBadge, SeverityBadge, StatusBadge } from "./shared"
+import { formatDuration, formatTimestamp, serviceColor } from "../Format"
+import { ServiceBadge, SeverityBadge, StatusBadge } from "./Shared"
 
 interface Props {
 	span: TraceSpanItem

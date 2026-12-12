@@ -2,7 +2,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { Effect, References } from "effect"
-import type { OtlpTraceExportRequest } from "../src/otlp.js"
+import type { OtlpTraceExportRequest } from "../src/Otlp.js"
 
 type Sample = {
 	readonly elapsedMs: number
@@ -134,7 +134,7 @@ const loadRuntime = async (dbPath: string) => {
 	process.env.MOTEL_OTEL_DB_PATH = dbPath
 	process.env.MOTEL_OTEL_RETENTION_HOURS = "24"
 	const suffix = `?bench=${Date.now()}-${Math.random().toString(36).slice(2)}`
-	const runtime = await import(`../src/runtime.ts${suffix}`)
+	const runtime = await import(`../src/Runtime.ts${suffix}`)
 	const storeModule = await import(`../src/services/TelemetryStore.ts${suffix}`)
 	return {
 		storeRuntime: runtime.storeRuntime,

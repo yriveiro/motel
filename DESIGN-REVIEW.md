@@ -148,7 +148,7 @@ Census facts behind thread 3:
 - Supervisor files: QuerySupervisor.ts replaces queryScheduler.ts. forkDetach replaces forkDaemon language.
 - Store split deviation: internals build inside assembly via buildWithScope into the layer scope.
   Cause: the query-worker retry must re-run the whole bootstrap, and a provided layer closed early.
-- Error classes live in telemetry/errors.ts and re-export from TelemetryStore.ts.
+- Error classes live in telemetry/Errors.ts and re-export from TelemetryStore.ts.
   Cause: suffixed test imports duplicated class identity and broke instanceof checks.
 
 Brain record: 32 active claims, 12 edges, 0 anomalies, verified by brain status at consolidation time.

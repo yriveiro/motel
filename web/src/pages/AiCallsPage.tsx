@@ -9,8 +9,8 @@ import {
 	LoadingState,
 	PageHeader,
 	RefreshButton,
-} from "../components/shared"
-import { formatDuration, formatRelativeTime } from "../format"
+} from "../components/Shared"
+import { formatDuration, formatRelativeTime } from "../Format"
 
 type AiCallsAtom = ReturnType<typeof MotelClient.query<"telemetry", "aiCalls">>
 

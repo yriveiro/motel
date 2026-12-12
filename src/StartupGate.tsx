@@ -2,16 +2,16 @@ import { RGBA, TextAttributes } from "@opentui/core"
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { App } from "./App.js"
-import type { DaemonStatus } from "./daemon.js"
-import { MOTEL_SERVICE_ID } from "./registry.js"
+import type { DaemonStatus } from "./Daemon.js"
+import { MOTEL_SERVICE_ID } from "./Registry.js"
 import {
 	type ConflictingDaemonStatus,
 	readDaemonStatus,
 	startDaemon,
 	stopConflictingDaemon,
-} from "./startupLifecycle.js"
-import { Divider, PlainLine, TextLine } from "./ui/primitives.tsx"
-import { colors } from "./ui/theme.ts"
+} from "./StartupLifecycle.js"
+import { Divider, PlainLine, TextLine } from "./ui/Primitives.tsx"
+import { colors } from "./ui/Theme.ts"
 
 type ConflictScreenState = {
 	kind: "conflict"
