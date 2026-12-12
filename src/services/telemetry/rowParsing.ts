@@ -1,9 +1,13 @@
-import type {
-	LogItem,
-	SpanItem,
-	TraceItem,
-	TraceSpanEvent,
-	TraceSummaryItem,
+import {
+	type LogItem,
+	parseSpanId,
+	parseTraceId,
+	type SpanId,
+	type SpanItem,
+	type TraceId,
+	type TraceItem,
+	type TraceSpanEvent,
+	type TraceSummaryItem,
 } from "../../domain.js"
 import { stringifyValue } from "../../otlp.js"
 import type {
@@ -57,7 +61,7 @@ export const liveDurationMs = (
 
 export const parseSummaryRow = (row: TraceSummaryRow): TraceSummaryItem => ({
 	isRunning: row.active_span_count > 0,
-	traceId: row.trace_id,
+	traceId: parseTraceId(row.trace_id),
 	serviceName: row.service_name ?? "unknown",
 	rootOperationName: row.root_operation_name ?? "unknown",
 	startedAt: new Date(row.started_at_ms),
@@ -147,8 +151,9 @@ export const parseEvents = (value: string): readonly TraceSpanEvent[] => {
 export const parseSpanRow = (row: SpanRow): InternalTraceSpanItem => {
 	const isRunning = isSpanRunning(row.start_time_ms, row.end_time_ms)
 	return {
-		spanId: row.span_id,
-		parentSpanId: row.parent_span_id,
+		spanId: parseSpanId(row.span_id),
+		parentSpanId:
+			row.parent_span_id === null ? null : parseSpanId(row.parent_span_id),
 		serviceName: row.service_name,
 		scopeName: row.scope_name,
 		kind: row.kind,
@@ -173,8 +178,8 @@ export const parseLogRow = (row: LogRow): LogItem => ({
 	serviceName: row.service_name,
 	severityText: row.severity_text,
 	body: row.body,
-	traceId: row.trace_id,
-	spanId: row.span_id,
+	traceId: row.trace_id === null ? null : parseTraceId(row.trace_id),
+	spanId: row.span_id === null ? null : parseSpanId(row.span_id),
 	scopeName: row.scope_name,
 	attributes: {
 		...parseRecord(row.resource_json),
@@ -218,7 +223,7 @@ export const orderTraceSpans = (spans: readonly InternalTraceSpanItem[]) => {
 }
 
 export const buildTrace = (
-	traceId: string,
+	traceId: TraceId,
 	spanRows: readonly SpanRow[],
 ): TraceItem => {
 	const parsedSpans = spanRows.map(parseSpanRow)
@@ -244,7 +249,7 @@ export const buildTrace = (
 			...children.map((child) => child.startTime.getTime() + child.durationMs),
 		)
 		return {
-			spanId: missingParentId,
+			spanId: parseSpanId(missingParentId),
 			parentSpanId: null,
 			serviceName: firstChild.serviceName,
 			scopeName: null,
@@ -298,7 +303,7 @@ export const buildTrace = (
 }
 
 export const buildSpanItems = (
-	traceId: string,
+	traceId: TraceId,
 	spanRows: readonly SpanRow[],
 ): readonly SpanItem[] => {
 	const trace = buildTrace(traceId, spanRows)
@@ -314,9 +319,9 @@ export const buildSpanItems = (
 }
 
 export const buildSpanItem = (
-	traceId: string,
+	traceId: TraceId,
 	spanRows: readonly SpanRow[],
-	spanId: string,
+	spanId: SpanId,
 ): SpanItem | null =>
 	buildSpanItems(traceId, spanRows).find(
 		(item) => item.span.spanId === spanId,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
 import type { TraceSpanItem } from "../domain.ts"
+import { parseSpanId } from "../domain.ts"
 import {
 	computeMatchingSpanIds,
 	findAdjacentMatch,
@@ -11,7 +12,7 @@ const span = (
 	operationName: string,
 	tags: Record<string, string> = {},
 ): TraceSpanItem => ({
-	spanId,
+	spanId: parseSpanId(spanId),
 	parentSpanId: null,
 	serviceName: "test",
 	scopeName: null,

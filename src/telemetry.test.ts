@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Exit, Fiber, ManagedRuntime, References } from "effect"
 import { TestClock } from "effect/testing"
+import { parseSpanId, parseTraceId } from "./domain.js"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
 import { decodeProtobufLogs, decodeProtobufTraces } from "./otlpProtobuf.js"
 import { logsFixture, traceFixture } from "./otlpProtobufFixtures.js"
@@ -78,8 +79,8 @@ describe("motel telemetry store", () => {
 									scope: { name: "test-scope" },
 									spans: [
 										{
-											traceId: "trace-1",
-											spanId: "root-1",
+											traceId: parseTraceId("trace-1"),
+											spanId: parseSpanId("root-1"),
 											name: "SessionProcessor.stream",
 											kind: 2,
 											startTimeUnixNano: String(nowNanos),
@@ -93,8 +94,8 @@ describe("motel telemetry store", () => {
 											],
 										},
 										{
-											traceId: "trace-1",
-											spanId: "child-1",
+											traceId: parseTraceId("trace-1"),
+											spanId: parseSpanId("child-1"),
 											parentSpanId: "root-1",
 											name: "tool.call",
 											kind: 1,
@@ -123,8 +124,8 @@ describe("motel telemetry store", () => {
 									scope: { name: "test-scope" },
 									spans: [
 										{
-											traceId: "trace-2",
-											spanId: "root-2",
+											traceId: parseTraceId("trace-2"),
+											spanId: parseSpanId("root-2"),
 											name: "SessionProcessor.stream",
 											kind: 2,
 											startTimeUnixNano: String(nowNanos + 10n * oneSecond),
@@ -160,8 +161,8 @@ describe("motel telemetry store", () => {
 											{
 												timeUnixNano: String(nowNanos + 500_000_000n),
 												severityText: "INFO",
-												traceId: "trace-1",
-												spanId: "child-1",
+												traceId: parseTraceId("trace-1"),
+												spanId: parseSpanId("child-1"),
 												body: { stringValue: "tool call started" },
 												attributes: [
 													{ key: "tool", value: { stringValue: "search" } },
@@ -170,8 +171,8 @@ describe("motel telemetry store", () => {
 											{
 												timeUnixNano: String(nowNanos + 11n * oneSecond),
 												severityText: "ERROR",
-												traceId: "trace-2",
-												spanId: "root-2",
+												traceId: parseTraceId("trace-2"),
+												spanId: parseSpanId("root-2"),
 												body: { stringValue: "stream failed" },
 												attributes: [
 													{ key: "tool", value: { stringValue: "none" } },
@@ -202,8 +203,8 @@ describe("motel telemetry store", () => {
 											scope: { name: "ai" },
 											spans: [
 												{
-													traceId: "trace-ai",
-													spanId: "ai-stream-1",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("ai-stream-1"),
 													name: "ai.streamText",
 													kind: 1,
 													startTimeUnixNano: String(nowNanos + 20n * oneSecond),
@@ -282,8 +283,8 @@ describe("motel telemetry store", () => {
 													],
 												},
 												{
-													traceId: "trace-ai",
-													spanId: "ai-stream-1-do",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("ai-stream-1-do"),
 													parentSpanId: "ai-stream-1",
 													name: "ai.streamText.doStream",
 													kind: 1,
@@ -320,8 +321,8 @@ describe("motel telemetry store", () => {
 													],
 												},
 												{
-													traceId: "trace-ai",
-													spanId: "ai-tool-1",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("ai-tool-1"),
 													parentSpanId: "ai-stream-1",
 													name: "execute_tool bash",
 													kind: 1,
@@ -351,8 +352,8 @@ describe("motel telemetry store", () => {
 													],
 												},
 												{
-													traceId: "trace-ai",
-													spanId: "ai-stream-2",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("ai-stream-2"),
 													name: "ai.generateText",
 													kind: 1,
 													startTimeUnixNano: String(nowNanos + 50n * oneSecond),
@@ -409,8 +410,8 @@ describe("motel telemetry store", () => {
 													],
 												},
 												{
-													traceId: "trace-ai",
-													spanId: "ai-tool-legacy",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("ai-tool-legacy"),
 													parentSpanId: "ai-stream-2",
 													name: "ai.toolCall",
 													kind: 1,
@@ -419,8 +420,8 @@ describe("motel telemetry store", () => {
 													attributes: [],
 												},
 												{
-													traceId: "trace-ai",
-													spanId: "genai-chat",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("genai-chat"),
 													parentSpanId: "ai-stream-2",
 													name: "chat anthropic.claude",
 													kind: 1,
@@ -469,8 +470,8 @@ describe("motel telemetry store", () => {
 													],
 												},
 												{
-													traceId: "trace-ai",
-													spanId: "genai-tool-2",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("genai-tool-2"),
 													parentSpanId: "genai-chat",
 													name: "execute_tool web_search",
 													kind: 1,
@@ -488,8 +489,8 @@ describe("motel telemetry store", () => {
 													],
 												},
 												{
-													traceId: "trace-ai",
-													spanId: "dual-span",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("dual-span"),
 													parentSpanId: "ai-stream-2",
 													name: "openai.chat",
 													kind: 1,
@@ -507,8 +508,8 @@ describe("motel telemetry store", () => {
 													],
 												},
 												{
-													traceId: "trace-ai",
-													spanId: "genai-system-only",
+													traceId: parseTraceId("trace-ai"),
+													spanId: parseSpanId("genai-system-only"),
 													parentSpanId: "ai-stream-2",
 													name: "openai.chat",
 													kind: 1,
@@ -657,12 +658,12 @@ describe("motel telemetry store", () => {
 									{
 										logRecords: [
 											{
-												traceId: "missing-old-trace",
+												traceId: parseTraceId("missing-old-trace"),
 												timeUnixNano: String(oldNanos),
 												body: { stringValue: "expired-correlated-log" },
 											},
 											{
-												traceId: "missing-recent-trace",
+												traceId: parseTraceId("missing-recent-trace"),
 												timeUnixNano: String(recentNanos),
 												body: { stringValue: "recent-correlated-log" },
 											},
@@ -863,17 +864,17 @@ describe("motel telemetry store", () => {
 		)
 
 		expect(result).toHaveLength(1)
-		expect(result[0]?.traceId).toBe("trace-1")
+		expect(result[0]?.traceId).toBe(parseTraceId("trace-1"))
 	})
 
 	it("looks up a span directly by spanId", async () => {
 		const result = await storeRuntime.runPromise(
-			Effect.flatMap(TelemetryStore, (store) => store.getSpan("child-1")).pipe(
-				Effect.provideService(References.MinimumLogLevel, "None"),
-			),
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getSpan(parseSpanId("child-1")),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
-		expect(result?.traceId).toBe("trace-1")
+		expect(result?.traceId).toBe(parseTraceId("trace-1"))
 		expect(result?.rootOperationName).toBe("SessionProcessor.stream")
 		expect(result?.span.operationName).toBe("tool.call")
 		expect(result?.span.depth).toBe(1)
@@ -989,11 +990,11 @@ describe("motel telemetry store", () => {
 	it("uses the canonical earliest root when directly looking up a later root span", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getSpan("ai-stream-2"),
+				store.getSpan(parseSpanId("ai-stream-2")),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
-		expect(result?.traceId).toBe("trace-ai")
+		expect(result?.traceId).toBe(parseTraceId("trace-ai"))
 		expect(result?.span.operationName).toBe("ai.generateText")
 		expect(result?.rootOperationName).toBe("ai.streamText")
 	})
@@ -1002,7 +1003,7 @@ describe("motel telemetry store", () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
 				store.searchLogs({
-					spanId: "child-1",
+					spanId: parseSpanId("child-1"),
 				}),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
@@ -1026,7 +1027,7 @@ describe("motel telemetry store", () => {
 		)
 
 		expect(result).toHaveLength(1)
-		expect(result[0]?.traceId).toBe("trace-1")
+		expect(result[0]?.traceId).toBe(parseTraceId("trace-1"))
 		expect(result[0]?.span.operationName).toBe("tool.call")
 		expect(result[0]?.parentOperationName).toBe("SessionProcessor.stream")
 	})
@@ -1034,12 +1035,12 @@ describe("motel telemetry store", () => {
 	it("lists spans for a trace", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.listTraceSpans("trace-1"),
+				store.listTraceSpans(parseTraceId("trace-1")),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
 		expect(result).toHaveLength(2)
-		expect(result[0]?.traceId).toBe("trace-1")
+		expect(result[0]?.traceId).toBe(parseTraceId("trace-1"))
 	})
 
 	it("documents the span lookup route in OpenAPI", () => {
@@ -1099,7 +1100,7 @@ describe("motel telemetry store", () => {
 
 		expect(result).toHaveLength(3) // trace-1, trace-2, trace-ai
 		// Ordered by start time descending — trace-ai is most recent
-		expect(result[0]?.traceId).toBe("trace-ai")
+		expect(result[0]?.traceId).toBe(parseTraceId("trace-ai"))
 		// Summary fields are correct for the original trace
 		const trace1 = result.find((r) => r.traceId === "trace-1")
 		expect(trace1?.serviceName).toBe("test-api")
@@ -1143,7 +1144,7 @@ describe("motel telemetry store", () => {
 		)
 
 		expect(result).toHaveLength(1)
-		expect(result[0]?.traceId).toBe("trace-1")
+		expect(result[0]?.traceId).toBe(parseTraceId("trace-1"))
 	})
 
 	it("searches trace summaries with operation filter", async () => {
@@ -1157,7 +1158,7 @@ describe("motel telemetry store", () => {
 		)
 
 		expect(result).toHaveLength(1)
-		expect(result[0]?.traceId).toBe("trace-1")
+		expect(result[0]?.traceId).toBe(parseTraceId("trace-1"))
 	})
 
 	it("filters logs by severity", async () => {
@@ -1327,7 +1328,7 @@ describe("motel telemetry store", () => {
 	it("searches spans by traceId", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.searchSpans({ traceId: "trace-1" }),
+				store.searchSpans({ traceId: parseTraceId("trace-1") }),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
@@ -1531,8 +1532,12 @@ describe("motel telemetry store", () => {
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
-		expect(result.map((call) => call.spanId)).toEqual(["ai-stream-1"])
-		expect(result.map((call) => call.spanId)).not.toContain("ai-stream-1-do")
+		expect(result.map((call) => call.spanId)).toEqual([
+			parseSpanId("ai-stream-1"),
+		])
+		expect(result.map((call) => call.spanId)).not.toContain(
+			parseSpanId("ai-stream-1-do"),
+		)
 	})
 
 	it("filters AI calls by model", async () => {
@@ -1555,7 +1560,7 @@ describe("motel telemetry store", () => {
 		)
 
 		expect(result).toHaveLength(1)
-		expect(result[0]?.spanId).toBe("ai-stream-1")
+		expect(result[0]?.spanId).toBe(parseSpanId("ai-stream-1"))
 	})
 
 	it("searches AI calls by text content", async () => {
@@ -1566,7 +1571,7 @@ describe("motel telemetry store", () => {
 		)
 
 		expect(result).toHaveLength(1)
-		expect(result[0]?.spanId).toBe("ai-stream-1")
+		expect(result[0]?.spanId).toBe(parseSpanId("ai-stream-1"))
 	})
 
 	it("matches AI calls via words in the response text", async () => {
@@ -1577,7 +1582,7 @@ describe("motel telemetry store", () => {
 				store.searchAiCalls({ text: "rate limited" }),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
-		expect(result.map((r) => r.spanId)).toContain("ai-stream-2")
+		expect(result.map((r) => r.spanId)).toContain(parseSpanId("ai-stream-2"))
 	})
 
 	it("matches AI calls case-insensitively and with partial words", async () => {
@@ -1588,7 +1593,7 @@ describe("motel telemetry store", () => {
 				store.searchAiCalls({ text: "PROG" }),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
-		expect(result.map((r) => r.spanId)).toContain("ai-stream-1")
+		expect(result.map((r) => r.spanId)).toContain(parseSpanId("ai-stream-1"))
 	})
 
 	it("ignores FTS special characters without syntax errors", async () => {
@@ -1599,7 +1604,7 @@ describe("motel telemetry store", () => {
 				store.searchAiCalls({ text: `"joke" - about:programming*` }),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
-		expect(result.map((r) => r.spanId)).toContain("ai-stream-1")
+		expect(result.map((r) => r.spanId)).toContain(parseSpanId("ai-stream-1"))
 	})
 
 	it("filters AI calls by operation type", async () => {
@@ -1621,19 +1626,21 @@ describe("motel telemetry store", () => {
 		)
 
 		expect(result).toHaveLength(1)
-		expect(result[0]?.spanId).toBe("ai-tool-1")
+		expect(result[0]?.spanId).toBe(parseSpanId("ai-tool-1"))
 		expect(result[0]?.operation).toBe("execute_tool")
 
 		// The trace-scoped path keeps the spans source; it must match too.
 		const scoped = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
 				store.searchAiCalls({
-					traceId: "trace-ai",
+					traceId: parseTraceId("trace-ai"),
 					sessionId: "ses_genai_tool",
 				}),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
-		expect(scoped.map((call) => call.spanId)).toEqual(["ai-tool-1"])
+		expect(scoped.map((call) => call.spanId)).toEqual([
+			parseSpanId("ai-tool-1"),
+		])
 	})
 
 	it("includes GenAI chat spans that lack an AI SDK marker", async () => {
@@ -1643,7 +1650,9 @@ describe("motel telemetry store", () => {
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
-		expect(result.map((call) => call.spanId)).toEqual(["genai-chat"])
+		expect(result.map((call) => call.spanId)).toEqual([
+			parseSpanId("genai-chat"),
+		])
 		expect(result[0]?.operation).toBe("chat")
 
 		const byOperation = await storeRuntime.runPromise(
@@ -1651,7 +1660,9 @@ describe("motel telemetry store", () => {
 				store.searchAiCalls({ operation: "chat" }),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
-		expect(byOperation.map((call) => call.spanId)).toEqual(["genai-chat"])
+		expect(byOperation.map((call) => call.spanId)).toEqual([
+			parseSpanId("genai-chat"),
+		])
 	})
 
 	it("maps GenAI fields across summary, detail and stats", async () => {
@@ -1661,7 +1672,9 @@ describe("motel telemetry store", () => {
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
-		expect(byModel.map((call) => call.spanId)).toEqual(["genai-chat"])
+		expect(byModel.map((call) => call.spanId)).toEqual([
+			parseSpanId("genai-chat"),
+		])
 		expect(byModel[0]?.provider).toBe("anthropic")
 		expect(byModel[0]?.usage?.inputTokens).toBe(120)
 		expect(byModel[0]?.usage?.outputTokens).toBe(30)
@@ -1671,7 +1684,7 @@ describe("motel telemetry store", () => {
 
 		const detail = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getAiCall("genai-chat"),
+				store.getAiCall(parseSpanId("genai-chat")),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 		expect(detail?.provider).toBe("anthropic")
@@ -1704,7 +1717,9 @@ describe("motel telemetry store", () => {
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
-		expect(result.map((call) => call.spanId)).toEqual(["genai-system-only"])
+		expect(result.map((call) => call.spanId)).toEqual([
+			parseSpanId("genai-system-only"),
+		])
 		expect(result[0]?.provider).toBe("openai")
 	})
 
@@ -1714,11 +1729,13 @@ describe("motel telemetry store", () => {
 				store.searchAiCalls({ operation: "chat" }),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
-		expect(list.map((call) => call.spanId)).not.toContain("dual-span")
+		expect(list.map((call) => call.spanId)).not.toContain(
+			parseSpanId("dual-span"),
+		)
 
 		const detail = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getAiCall("dual-span"),
+				store.getAiCall(parseSpanId("dual-span")),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 		expect(detail).toBeNull()
@@ -1731,8 +1748,8 @@ describe("motel telemetry store", () => {
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 		expect(calls.map((call) => call.spanId)).toEqual([
-			"genai-tool-2",
-			"ai-tool-1",
+			parseSpanId("genai-tool-2"),
+			parseSpanId("ai-tool-1"),
 		])
 
 		const stats = await storeRuntime.runPromise(
@@ -1750,7 +1767,7 @@ describe("motel telemetry store", () => {
 	it("gets AI call detail with full payloads", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getAiCall("ai-stream-1"),
+				store.getAiCall(parseSpanId("ai-stream-1")),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
@@ -1768,7 +1785,7 @@ describe("motel telemetry store", () => {
 	it("gets GenAI tool call detail by its renamed span id", async () => {
 		const result = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getAiCall("ai-tool-1"),
+				store.getAiCall(parseSpanId("ai-tool-1")),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
@@ -1778,7 +1795,7 @@ describe("motel telemetry store", () => {
 		// No ai.toolCall.name on this child: the GenAI tool name is the fallback.
 		const chat = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getAiCall("genai-chat"),
+				store.getAiCall(parseSpanId("genai-chat")),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 		expect(chat?.toolCalls.map((tool) => tool.name)).toEqual(["web-search"])
@@ -1786,9 +1803,9 @@ describe("motel telemetry store", () => {
 
 	it("returns null for non-AI span in getAiCall", async () => {
 		const result = await storeRuntime.runPromise(
-			Effect.flatMap(TelemetryStore, (store) => store.getAiCall("root-1")).pipe(
-				Effect.provideService(References.MinimumLogLevel, "None"),
-			),
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getAiCall(parseSpanId("root-1")),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 
 		expect(result).toBeNull()
@@ -1848,15 +1865,15 @@ describe("motel telemetry store", () => {
 								{
 									spans: [
 										{
-											traceId: "trace-active-child",
-											spanId: "old-root",
+											traceId: parseTraceId("trace-active-child"),
+											spanId: parseSpanId("old-root"),
 											name: "old.root",
 											startTimeUnixNano: String(oldRootNanos),
 											endTimeUnixNano: String(oldRootNanos + 1_000_000n),
 										},
 										{
-											traceId: "trace-active-child",
-											spanId: "recent-child",
+											traceId: parseTraceId("trace-active-child"),
+											spanId: parseSpanId("recent-child"),
 											parentSpanId: "old-root",
 											name: "recent.child",
 											startTimeUnixNano: String(nowNanos),
@@ -1901,8 +1918,8 @@ describe("motel telemetry store", () => {
 								{
 									spans: [
 										{
-											traceId: "trace-stale-only",
-											spanId: "stale-span",
+											traceId: parseTraceId("trace-stale-only"),
+											spanId: parseSpanId("stale-span"),
 											name: "stale.root",
 											startTimeUnixNano: String(staleNanos),
 											endTimeUnixNano: String(staleNanos + 1_000_000n),
@@ -2175,12 +2192,12 @@ describe("motel telemetry store", () => {
 
 		const storedJsonTrace = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getTrace(jsonTraceId),
+				store.getTrace(parseTraceId(jsonTraceId)),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 		const storedProtobufTrace = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getTrace(protobufTraceId),
+				store.getTrace(parseTraceId(protobufTraceId)),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 		const jsonSpan = storedJsonTrace?.spans.find(
@@ -2211,8 +2228,8 @@ describe("motel telemetry store", () => {
 		const jsonLog = storedLogs.find((log) => log.traceId === jsonTraceId)
 
 		expect(storedLogs).toHaveLength(2)
-		expect(protobufLog?.spanId).toBe(protobufSpanId)
-		expect(jsonLog?.spanId).toBe(jsonSpanId)
+		expect(protobufLog?.spanId).toBe(parseSpanId(protobufSpanId))
+		expect(jsonLog?.spanId).toBe(parseSpanId(jsonSpanId))
 		expect(protobufLog?.severityText).toBe("INFO")
 		expect(jsonLog?.severityText).toBe("INFO")
 		expect(protobufLog?.body).toBe("hello")
@@ -2343,7 +2360,7 @@ describe("motel telemetry store", () => {
 	it("stores an identical resent export without rewriting its rows", async () => {
 		const now = BigInt(Date.now()) * 1_000_000n
 		const span = (spanId: string, offset: bigint) => ({
-			traceId: "resent-trace",
+			traceId: parseTraceId("resent-trace"),
 			spanId,
 			name: `resent.${spanId}`,
 			startTimeUnixNano: String(now + offset),
@@ -2417,8 +2434,8 @@ describe("motel telemetry store", () => {
 							scope: { name: "reexport-fixture" },
 							spans: [
 								{
-									traceId: "reexport-trace",
-									spanId: "reexport-span",
+									traceId: parseTraceId("reexport-trace"),
+									spanId: parseSpanId("reexport-span"),
 									name,
 									kind: 1,
 									startTimeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
@@ -2464,8 +2481,8 @@ describe("motel telemetry store", () => {
 	it("keeps the last listing when one export repeats a span", async () => {
 		const nanos = String(BigInt(Date.now()) * 1_000_000n)
 		const listed = (name: string, value: string) => ({
-			traceId: "duplicate-trace",
-			spanId: "duplicate-span",
+			traceId: parseTraceId("duplicate-trace"),
+			spanId: parseSpanId("duplicate-span"),
 			name,
 			startTimeUnixNano: nanos,
 			endTimeUnixNano: nanos,
@@ -2510,7 +2527,7 @@ describe("motel telemetry store", () => {
 						serviceName: "duplicate",
 						operation: "duplicate.last",
 					}),
-					yield* store.getTrace("duplicate-trace"),
+					yield* store.getTrace(parseTraceId("duplicate-trace")),
 				] as const
 			}).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
@@ -2599,7 +2616,7 @@ describe("motel telemetry store", () => {
 									spans: [
 										{
 											traceId: wideTraceId,
-											spanId: "bulk-wide-span",
+											spanId: parseSpanId("bulk-wide-span"),
 											name: "bulk.wide",
 											startTimeUnixNano: String(now),
 											endTimeUnixNano: String(now + 1_000_000n),
@@ -2621,7 +2638,7 @@ describe("motel telemetry store", () => {
 		)
 		const wide = await storeRuntime.runPromise(
 			Effect.flatMap(TelemetryStore, (store) =>
-				store.getTrace(wideTraceId),
+				store.getTrace(parseTraceId(wideTraceId)),
 			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 		)
 		expect(Object.keys(wide?.spans[0]?.tags ?? {})).toHaveLength(
@@ -2673,17 +2690,17 @@ describe("motel telemetry store", () => {
 								{
 									logRecords: [
 										{
-											traceId: "facet-visible",
+											traceId: parseTraceId("facet-visible"),
 											timeUnixNano: String(now),
 											body: { stringValue: "kept-one" },
 										},
 										{
-											traceId: "facet-visible",
+											traceId: parseTraceId("facet-visible"),
 											timeUnixNano: String(now),
 											body: { stringValue: "kept-two" },
 										},
 										{
-											traceId: "facet-visible",
+											traceId: parseTraceId("facet-visible"),
 											timeUnixNano: String(now),
 											body: { stringValue: "evicting-log" },
 										},
@@ -2708,7 +2725,7 @@ describe("motel telemetry store", () => {
 								{
 									logRecords: [
 										{
-											traceId: "facet-evicting-trace",
+											traceId: parseTraceId("facet-evicting-trace"),
 											timeUnixNano: String(now),
 											body: { stringValue: "gone-log" },
 										},
@@ -2836,7 +2853,7 @@ describe("motel telemetry store", () => {
 			startAgoMs: bigint,
 			durMs: bigint,
 		) => ({
-			traceId: "spanperftrace000000000000000000a",
+			traceId: parseTraceId("spanperftrace000000000000000000a"),
 			spanId,
 			name,
 			kind: 2,

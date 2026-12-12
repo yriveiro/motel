@@ -1,6 +1,12 @@
 import { Clock, Effect } from "effect"
 import { config } from "../../config.js"
-import { AI_ATTR_MAP, AI_FIELD_KEYS, truncatePreview } from "../../domain.js"
+import {
+	AI_ATTR_MAP,
+	AI_FIELD_KEYS,
+	parseSpanId,
+	parseTraceId,
+	truncatePreview,
+} from "../../domain.js"
 import type { AiCallDetail, AiCallSummary } from "../../domain.ts"
 import {
 	AI_ALL_FIELD_KEYS,
@@ -151,8 +157,8 @@ export const searchAiCalls = Effect.fn("motel/TelemetryStore.searchAiCalls")(
 					first(AI_FIELD_KEYS.promptMessages) ?? first(AI_FIELD_KEYS.prompt)
 
 				return {
-					traceId: row.trace_id,
-					spanId: row.span_id,
+					traceId: parseTraceId(row.trace_id),
+					spanId: parseSpanId(row.span_id),
 					operation: parseAiOperation(
 						row.operation_name,
 						get(AI_ATTR_MAP.genAiOperation),
@@ -238,7 +244,7 @@ export const getAiCall = Effect.fn("motel/TelemetryStore.getAiCall")(function* (
 					tcAttrs["ai.toolCall.name"] ??
 					tcAttrs[AI_ATTR_MAP.genAiToolName] ??
 					tc.operation_name,
-				spanId: tc.span_id,
+				spanId: tc.span_id === null ? null : parseSpanId(tc.span_id),
 				status: tc.status === "error" ? ("error" as const) : ("ok" as const),
 				durationMs: tc.duration_ms,
 			}
@@ -286,8 +292,8 @@ export const getAiCall = Effect.fn("motel/TelemetryStore.getAiCall")(function* (
 		}
 
 		return {
-			traceId: row.trace_id,
-			spanId: row.span_id,
+			traceId: parseTraceId(row.trace_id),
+			spanId: parseSpanId(row.span_id),
 			operation: parseAiOperation(
 				row.operation_name,
 				get(AI_ATTR_MAP.genAiOperation),

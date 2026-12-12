@@ -3,6 +3,7 @@ import type { LogItem, TraceItem } from "@motel/domain"
 import { AsyncResult } from "effect/reactivity"
 import { memo, useEffect, useMemo, useState } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
+import { parseTraceId } from "../../../src/domain.js"
 
 import { defaultLookback, MotelClient, queryRetention } from "../api"
 import { LogTable } from "../components/LogTable"
@@ -20,7 +21,8 @@ import { formatDuration, formatTimestamp, serviceColor } from "../format"
 import { useLivePolling } from "../useLivePolling"
 
 export function TraceDetailPage() {
-	const { traceId = "" } = useParams<{ traceId: string }>()
+	const { traceId: rawTraceId = "" } = useParams<{ traceId: string }>()
+	const traceId = parseTraceId(rawTraceId)
 
 	const traceAtom = useMemo(
 		() =>

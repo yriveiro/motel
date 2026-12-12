@@ -1,4 +1,4 @@
-import type { TraceSpanItem } from "../../domain.js"
+import type { SpanId, TraceId, TraceSpanItem } from "../../domain.js"
 
 export interface SpanRow {
 	readonly trace_id: string
@@ -40,8 +40,8 @@ export interface TraceListOptions {
 export interface LogSearch {
 	readonly serviceName?: string | null
 	readonly severity?: string | null
-	readonly traceId?: string | null
-	readonly spanId?: string | null
+	readonly traceId?: TraceId | null
+	readonly spanId?: SpanId | null
 	readonly body?: string | null
 	readonly lookbackMinutes?: number
 	readonly limit?: number
@@ -72,7 +72,7 @@ export interface TraceSearch {
 
 export interface SpanSearch {
 	readonly serviceName?: string | null
-	readonly traceId?: string | null
+	readonly traceId?: TraceId | null
 	readonly operation?: string | null
 	readonly parentOperation?: string | null
 	readonly status?: "ok" | "error" | null
@@ -110,7 +110,7 @@ export interface FacetSearch {
 
 export interface AiCallSearch {
 	readonly service?: string | null
-	readonly traceId?: string | null
+	readonly traceId?: TraceId | null
 	readonly sessionId?: string | null
 	readonly functionId?: string | null
 	readonly provider?: string | null
@@ -132,7 +132,7 @@ export interface AiCallStatsSearch {
 		| "total_input_tokens"
 		| "total_output_tokens"
 	readonly service?: string | null
-	readonly traceId?: string | null
+	readonly traceId?: TraceId | null
 	readonly sessionId?: string | null
 	readonly functionId?: string | null
 	readonly provider?: string | null

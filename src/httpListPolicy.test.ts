@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
 import type { LogItem, TraceSummaryItem } from "./domain.js"
+import { parseTraceId } from "./domain.js"
 import {
 	logCursorArgs,
 	paginateLogs,
@@ -8,7 +9,7 @@ import {
 } from "./httpListPolicy.js"
 
 const trace = (traceId: string, startedAt: number): TraceSummaryItem => ({
-	traceId,
+	traceId: parseTraceId(traceId),
 	serviceName: "api",
 	rootOperationName: `GET /${traceId}`,
 	startedAt: new Date(startedAt),

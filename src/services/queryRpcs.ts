@@ -6,8 +6,10 @@ import {
 	AiCallSummary,
 	FacetItem,
 	LogItem,
+	SpanId,
 	SpanItem,
 	StatsItem,
+	TraceId,
 	TraceItem,
 	TraceSummaryItem,
 } from "../domain.js"
@@ -15,6 +17,8 @@ import { StoreBackend } from "./TelemetryStore.ts"
 
 const stringOrNull = Schema.NullOr(Schema.String)
 const optionalStringOrNull = Schema.optionalKey(stringOrNull)
+const optionalTraceIdOrNull = Schema.optionalKey(Schema.NullOr(TraceId))
+const optionalSpanIdOrNull = Schema.optionalKey(Schema.NullOr(SpanId))
 const optionalNumber = Schema.optionalKey(Schema.Number)
 const optionalNumberOrNull = Schema.optionalKey(Schema.NullOr(Schema.Number))
 const stringRecord = Schema.optionalKey(
@@ -61,8 +65,8 @@ const TraceStatsSearch = Schema.Struct({
 const LogSearch = Schema.Struct({
 	serviceName: optionalStringOrNull,
 	severity: optionalStringOrNull,
-	traceId: optionalStringOrNull,
-	spanId: optionalStringOrNull,
+	traceId: optionalTraceIdOrNull,
+	spanId: optionalSpanIdOrNull,
 	body: optionalStringOrNull,
 	lookbackMinutes: optionalNumber,
 	limit: optionalNumber,
@@ -74,7 +78,7 @@ const LogSearch = Schema.Struct({
 
 const SpanSearch = Schema.Struct({
 	serviceName: optionalStringOrNull,
-	traceId: optionalStringOrNull,
+	traceId: optionalTraceIdOrNull,
 	operation: optionalStringOrNull,
 	parentOperation: optionalStringOrNull,
 	status: Schema.optionalKey(Schema.NullOr(Schema.Literals(["ok", "error"]))),
@@ -90,8 +94,8 @@ const SpanSearch = Schema.Struct({
 const LogStatsSearch = Schema.Struct({
 	serviceName: optionalStringOrNull,
 	severity: optionalStringOrNull,
-	traceId: optionalStringOrNull,
-	spanId: optionalStringOrNull,
+	traceId: optionalTraceIdOrNull,
+	spanId: optionalSpanIdOrNull,
 	body: optionalStringOrNull,
 	lookbackMinutes: optionalNumber,
 	limit: optionalNumber,
@@ -114,7 +118,7 @@ const FacetSearch = Schema.Struct({
 
 const AiCallSearch = Schema.Struct({
 	service: optionalStringOrNull,
-	traceId: optionalStringOrNull,
+	traceId: optionalTraceIdOrNull,
 	sessionId: optionalStringOrNull,
 	functionId: optionalStringOrNull,
 	provider: optionalStringOrNull,
@@ -143,7 +147,7 @@ const AiCallStatsSearch = Schema.Struct({
 		"total_output_tokens",
 	]),
 	service: optionalStringOrNull,
-	traceId: optionalStringOrNull,
+	traceId: optionalTraceIdOrNull,
 	sessionId: optionalStringOrNull,
 	functionId: optionalStringOrNull,
 	provider: optionalStringOrNull,
@@ -193,17 +197,17 @@ export const QueryRpcs = RpcGroup.make(
 		error: StoreBackend,
 	}),
 	Rpc.make("getTrace", {
-		payload: { traceId: Schema.String },
+		payload: { traceId: TraceId },
 		success: Schema.NullOr(TraceItem),
 		error: StoreBackend,
 	}),
 	Rpc.make("getSpan", {
-		payload: { spanId: Schema.String },
+		payload: { spanId: SpanId },
 		success: Schema.NullOr(SpanItem),
 		error: StoreBackend,
 	}),
 	Rpc.make("listTraceSpans", {
-		payload: { traceId: Schema.String },
+		payload: { traceId: TraceId },
 		success: Schema.Array(SpanItem),
 		error: StoreBackend,
 	}),
@@ -233,7 +237,7 @@ export const QueryRpcs = RpcGroup.make(
 		error: StoreBackend,
 	}),
 	Rpc.make("listTraceLogs", {
-		payload: { traceId: Schema.String },
+		payload: { traceId: TraceId },
 		success: Schema.Array(LogItem),
 		error: StoreBackend,
 	}),
@@ -243,7 +247,7 @@ export const QueryRpcs = RpcGroup.make(
 		error: StoreBackend,
 	}),
 	Rpc.make("getAiCall", {
-		payload: { spanId: Schema.String },
+		payload: { spanId: SpanId },
 		success: Schema.NullOr(AiCallDetail),
 		error: StoreBackend,
 	}),

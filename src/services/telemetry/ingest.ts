@@ -1,4 +1,10 @@
 import { Effect } from "effect"
+import {
+	parseSpanId,
+	parseTraceId,
+	type SpanId,
+	type TraceId,
+} from "../../domain.js"
 import type {
 	OtlpLogExportRequest,
 	OtlpTraceExportRequest,
@@ -22,7 +28,7 @@ import {
 	upsertTraceSummarySql,
 } from "./sqlFragments.ts"
 
-export const deleteSpanAttributesFor = (traceId: string, spanId: string) =>
+export const deleteSpanAttributesFor = (traceId: TraceId, spanId: SpanId) =>
 	Effect.gen(function* () {
 		const { execute } = yield* StoreInternals
 		return yield* execute(
@@ -76,9 +82,9 @@ export interface SpanWriteBuffer {
  * is counted and left alone instead of rewritten.
  */
 export const storeExportSpan = (input: {
-	readonly traceId: string
-	readonly spanId: string
-	readonly parentSpanId: string | null
+	readonly traceId: TraceId
+	readonly spanId: SpanId
+	readonly parentSpanId: SpanId | null
 	readonly serviceName: string
 	readonly scopeName: string | null
 	readonly operationName: string
@@ -201,13 +207,20 @@ export const ingestTraces = Effect.fn("motel/TelemetryStore.ingestTraces")(
 							const scopeName = scopeSpans.scope?.name ?? null
 
 							for (const span of scopeSpans.spans ?? []) {
-								const traceId = normalizeOtlpBinaryId(span.traceId, 16)
-								const spanId = normalizeOtlpBinaryId(span.spanId, 8)
-								if (!traceId || !spanId) continue
+								const rawTraceId = normalizeOtlpBinaryId(span.traceId, 16)
+								const rawSpanId = normalizeOtlpBinaryId(span.spanId, 8)
+								if (!rawTraceId || !rawSpanId) continue
+								const traceId = parseTraceId(rawTraceId)
+								const spanId = parseSpanId(rawSpanId)
 								yield* storeExportSpan({
 									traceId,
 									spanId,
-									parentSpanId: normalizeOtlpBinaryId(span.parentSpanId, 8),
+									parentSpanId: span.parentSpanId
+										? parseSpanId(
+												normalizeOtlpBinaryId(span.parentSpanId, 8) ??
+													span.parentSpanId,
+											)
+										: null,
 									serviceName,
 									scopeName,
 									operationName: span.name ?? "unknown",

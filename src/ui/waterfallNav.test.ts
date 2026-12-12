@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import { parseSpanId } from "../domain.js"
 import type { TraceSpanItem } from "../domain.ts"
 import {
 	findFirstChildIndex,
@@ -18,8 +19,8 @@ const mkSpan = (
 	depth: number,
 	parentSpanId: string | null,
 ): TraceSpanItem => ({
-	spanId,
-	parentSpanId,
+	spanId: parseSpanId(spanId),
+	parentSpanId: parentSpanId === null ? null : parseSpanId(parentSpanId),
 	serviceName: "svc",
 	scopeName: null,
 	kind: null,
@@ -99,70 +100,82 @@ describe("getVisibleSpans", () => {
 	it("returns the full list when nothing is collapsed", () => {
 		const spans = buildTree()
 		expect(idsOf(getVisibleSpans(spans, new Set()))).toEqual([
-			"root",
-			"a",
-			"a1",
-			"a2",
-			"b",
-			"b1",
-			"b1a",
-			"c",
+			parseSpanId("root"),
+			parseSpanId("a"),
+			parseSpanId("a1"),
+			parseSpanId("a2"),
+			parseSpanId("b"),
+			parseSpanId("b1"),
+			parseSpanId("b1a"),
+			parseSpanId("c"),
 		])
 	})
 
 	it("hides direct children of a collapsed node", () => {
 		const spans = buildTree()
-		expect(idsOf(getVisibleSpans(spans, new Set(["a"])))).toEqual([
-			"root",
-			"a",
-			"b",
-			"b1",
-			"b1a",
-			"c",
+		expect(idsOf(getVisibleSpans(spans, new Set([parseSpanId("a")])))).toEqual([
+			parseSpanId("root"),
+			parseSpanId("a"),
+			parseSpanId("b"),
+			parseSpanId("b1"),
+			parseSpanId("b1a"),
+			parseSpanId("c"),
 		])
 	})
 
 	it("hides transitive descendants of a collapsed node", () => {
 		const spans = buildTree()
-		expect(idsOf(getVisibleSpans(spans, new Set(["b"])))).toEqual([
-			"root",
-			"a",
-			"a1",
-			"a2",
-			"b",
-			"c",
+		expect(idsOf(getVisibleSpans(spans, new Set([parseSpanId("b")])))).toEqual([
+			parseSpanId("root"),
+			parseSpanId("a"),
+			parseSpanId("a1"),
+			parseSpanId("a2"),
+			parseSpanId("b"),
+			parseSpanId("c"),
 		])
 	})
 
 	it("collapsing a leaf changes nothing visually (no children to hide)", () => {
 		const spans = buildTree()
-		expect(idsOf(getVisibleSpans(spans, new Set(["c"])))).toEqual(idsOf(spans))
+		expect(idsOf(getVisibleSpans(spans, new Set([parseSpanId("c")])))).toEqual(
+			idsOf(spans),
+		)
 	})
 
 	it("handles multiple collapsed sibling subtrees", () => {
 		const spans = buildTree()
-		expect(idsOf(getVisibleSpans(spans, new Set(["a", "b"])))).toEqual([
-			"root",
-			"a",
-			"b",
-			"c",
+		expect(
+			idsOf(
+				getVisibleSpans(spans, new Set([parseSpanId("a"), parseSpanId("b")])),
+			),
+		).toEqual([
+			parseSpanId("root"),
+			parseSpanId("a"),
+			parseSpanId("b"),
+			parseSpanId("c"),
 		])
 	})
 
 	it("collapsing root hides everything but root", () => {
 		const spans = buildTree()
-		expect(idsOf(getVisibleSpans(spans, new Set(["root"])))).toEqual(["root"])
+		expect(
+			idsOf(getVisibleSpans(spans, new Set([parseSpanId("root")]))),
+		).toEqual([parseSpanId("root")])
 	})
 
 	it("collapsing a node and its descendant is idempotent", () => {
 		const spans = buildTree()
-		expect(idsOf(getVisibleSpans(spans, new Set(["b", "b1"])))).toEqual([
-			"root",
-			"a",
-			"a1",
-			"a2",
-			"b",
-			"c",
+		expect(
+			idsOf(
+				getVisibleSpans(spans, new Set([parseSpanId("b"), parseSpanId("b1")])),
+			),
+		).toEqual([
+			parseSpanId("root"),
+			parseSpanId("a"),
+			parseSpanId("a1"),
+			parseSpanId("a2"),
+			parseSpanId("b"),
+			parseSpanId("c"),
 		])
 	})
 })
@@ -243,7 +256,7 @@ describe("findParentIndex", () => {
 
 	it("works against a filtered (visible) list — parent is the nearest shallower ancestor before index", () => {
 		const spans = buildTree()
-		const visible = getVisibleSpans(spans, new Set(["b1"]))
+		const visible = getVisibleSpans(spans, new Set([parseSpanId("b1")]))
 		// visible: root, a, a1, a2, b, b1, c
 		expect(findParentIndex(visible, indexOfId(visible, "b1"))).toBe(
 			indexOfId(visible, "b"),
@@ -303,19 +316,19 @@ describe("findFirstChildIndex", () => {
 describe("resolveCollapseStep — `right` (l / expand-or-into)", () => {
 	it("expanding a collapsed node keeps the same span selected", () => {
 		const spans = buildTree()
-		const collapsed = new Set(["a"])
+		const collapsed = new Set([parseSpanId("a")])
 		const r = step(spans, collapsed, "a", "right")
 		expect(r.collapsed.has("a")).toBe(false)
-		expect(r.selectedSpanId).toBe("a")
+		expect(r.selectedSpanId).toBe(parseSpanId("a"))
 		expect(r.visibleIds).toEqual([
-			"root",
-			"a",
-			"a1",
-			"a2",
-			"b",
-			"b1",
-			"b1a",
-			"c",
+			parseSpanId("root"),
+			parseSpanId("a"),
+			parseSpanId("a1"),
+			parseSpanId("a2"),
+			parseSpanId("b"),
+			parseSpanId("b1"),
+			parseSpanId("b1a"),
+			parseSpanId("c"),
 		])
 	})
 
@@ -323,27 +336,27 @@ describe("resolveCollapseStep — `right` (l / expand-or-into)", () => {
 		const spans = buildTree()
 		const r = step(spans, new Set(), "a", "right")
 		expect(r.collapsed.size).toBe(0)
-		expect(r.selectedSpanId).toBe("a1")
+		expect(r.selectedSpanId).toBe(parseSpanId("a1"))
 	})
 
 	it("on a leaf, is a no-op", () => {
 		const spans = buildTree()
 		const r = step(spans, new Set(), "a1", "right")
 		expect(r.collapsed.size).toBe(0)
-		expect(r.selectedSpanId).toBe("a1")
+		expect(r.selectedSpanId).toBe(parseSpanId("a1"))
 	})
 
 	it("on root (expanded with children) walks into first child", () => {
 		const spans = buildTree()
 		const r = step(spans, new Set(), "root", "right")
-		expect(r.selectedSpanId).toBe("a")
+		expect(r.selectedSpanId).toBe(parseSpanId("a"))
 	})
 
 	it("on root (collapsed) expands it", () => {
 		const spans = buildTree()
-		const r = step(spans, new Set(["root"]), "root", "right")
+		const r = step(spans, new Set([parseSpanId("root")]), "root", "right")
 		expect(r.collapsed.has("root")).toBe(false)
-		expect(r.selectedSpanId).toBe("root")
+		expect(r.selectedSpanId).toBe(parseSpanId("root"))
 	})
 
 	it("when nothing is selected, is a no-op", () => {
@@ -371,34 +384,41 @@ describe("resolveCollapseStep — `left` (h / collapse-or-up)", () => {
 		const spans = buildTree()
 		const r = step(spans, new Set(), "a", "left")
 		expect(r.collapsed.has("a")).toBe(true)
-		expect(r.selectedSpanId).toBe("a")
-		expect(r.visibleIds).toEqual(["root", "a", "b", "b1", "b1a", "c"])
+		expect(r.selectedSpanId).toBe(parseSpanId("a"))
+		expect(r.visibleIds).toEqual([
+			parseSpanId("root"),
+			parseSpanId("a"),
+			parseSpanId("b"),
+			parseSpanId("b1"),
+			parseSpanId("b1a"),
+			parseSpanId("c"),
+		])
 	})
 
 	it("on a leaf, walks to its parent", () => {
 		const spans = buildTree()
 		const r = step(spans, new Set(), "a1", "left")
-		expect(r.selectedSpanId).toBe("a")
+		expect(r.selectedSpanId).toBe(parseSpanId("a"))
 		expect(r.collapsed.size).toBe(0)
 	})
 
 	it("on a deep leaf, walks to its immediate parent (not all the way to root)", () => {
 		const spans = buildTree()
 		const r = step(spans, new Set(), "b1a", "left")
-		expect(r.selectedSpanId).toBe("b1")
+		expect(r.selectedSpanId).toBe(parseSpanId("b1"))
 	})
 
 	it("on a collapsed parent, walks to its parent (since it has no expanded kids to collapse)", () => {
 		const spans = buildTree()
-		const r = step(spans, new Set(["a"]), "a", "left")
-		expect(r.selectedSpanId).toBe("root")
+		const r = step(spans, new Set([parseSpanId("a")]), "a", "left")
+		expect(r.selectedSpanId).toBe(parseSpanId("root"))
 		expect(r.collapsed.has("a")).toBe(true) // staying collapsed
 	})
 
 	it("on root, is a no-op", () => {
 		const spans = buildTree()
-		const r = step(spans, new Set(["root"]), "root", "left")
-		expect(r.selectedSpanId).toBe("root")
+		const r = step(spans, new Set([parseSpanId("root")]), "root", "left")
+		expect(r.selectedSpanId).toBe(parseSpanId("root"))
 	})
 
 	it("when nothing is selected, is a no-op", () => {
@@ -413,23 +433,23 @@ describe("resolveCollapseStep — sequences (real bug scenarios)", () => {
 	it("press l then l: navigates root → a → a1 (no double-collapse)", () => {
 		const spans = buildTree()
 		const r1 = step(spans, new Set(), "root", "right")
-		expect(r1.selectedSpanId).toBe("a")
+		expect(r1.selectedSpanId).toBe(parseSpanId("a"))
 		const r2 = step(spans, r1.collapsed, r1.selectedSpanId!, "right")
-		expect(r2.selectedSpanId).toBe("a1")
+		expect(r2.selectedSpanId).toBe(parseSpanId("a1"))
 	})
 
 	it("h-then-h-then-h on a leaf reaches root via collapse-then-walk pattern", () => {
 		const spans = buildTree()
 		// b1a -> h -> b1 (walk parent)
 		const r1 = step(spans, new Set(), "b1a", "left")
-		expect(r1.selectedSpanId).toBe("b1")
+		expect(r1.selectedSpanId).toBe(parseSpanId("b1"))
 		// b1 -> h -> collapse b1
 		const r2 = step(spans, r1.collapsed, r1.selectedSpanId!, "left")
 		expect(r2.collapsed.has("b1")).toBe(true)
-		expect(r2.selectedSpanId).toBe("b1")
+		expect(r2.selectedSpanId).toBe(parseSpanId("b1"))
 		// b1 (collapsed) -> h -> walk to parent b
 		const r3 = step(spans, r2.collapsed, r2.selectedSpanId!, "left")
-		expect(r3.selectedSpanId).toBe("b")
+		expect(r3.selectedSpanId).toBe(parseSpanId("b"))
 	})
 
 	it("rapid collapse/expand on the same node converges to the original state", () => {
@@ -444,7 +464,7 @@ describe("resolveCollapseStep — sequences (real bug scenarios)", () => {
 			st = { collapsed: r.collapsed, selectedSpanId: r.selectedSpanId! }
 		}
 		expect([...st.collapsed]).toEqual([])
-		expect(st.selectedSpanId).toBe("a")
+		expect(st.selectedSpanId).toBe(parseSpanId("a"))
 	})
 
 	it("walking right past a leaf is idempotent (no crash, no state change)", () => {
@@ -452,17 +472,17 @@ describe("resolveCollapseStep — sequences (real bug scenarios)", () => {
 		const r1 = step(spans, new Set(), "a1", "right")
 		const r2 = step(spans, r1.collapsed, r1.selectedSpanId!, "right")
 		const r3 = step(spans, r2.collapsed, r2.selectedSpanId!, "right")
-		expect(r1.selectedSpanId).toBe("a1")
-		expect(r2.selectedSpanId).toBe("a1")
-		expect(r3.selectedSpanId).toBe("a1")
+		expect(r1.selectedSpanId).toBe(parseSpanId("a1"))
+		expect(r2.selectedSpanId).toBe(parseSpanId("a1"))
+		expect(r3.selectedSpanId).toBe(parseSpanId("a1"))
 	})
 
 	it("walking left past root is idempotent", () => {
 		const spans = buildTree()
-		const r1 = step(spans, new Set(["root"]), "root", "left")
+		const r1 = step(spans, new Set([parseSpanId("root")]), "root", "left")
 		const r2 = step(spans, r1.collapsed, r1.selectedSpanId!, "left")
-		expect(r1.selectedSpanId).toBe("root")
-		expect(r2.selectedSpanId).toBe("root")
+		expect(r1.selectedSpanId).toBe(parseSpanId("root"))
+		expect(r2.selectedSpanId).toBe(parseSpanId("root"))
 	})
 
 	it("collapse then move to another span then expand: state stays consistent", () => {
@@ -474,7 +494,7 @@ describe("resolveCollapseStep — sequences (real bug scenarios)", () => {
 		// Pretend user clicks `b1a` (so selection moves there).
 		// Now press h on b1a.
 		const r2 = step(spans, r1.collapsed, "b1a", "left")
-		expect(r2.selectedSpanId).toBe("b1")
+		expect(r2.selectedSpanId).toBe(parseSpanId("b1"))
 		expect(r2.collapsed.has("a")).toBe(true) // a stays collapsed
 	})
 })
@@ -491,10 +511,10 @@ describe("resolveCollapseStep — invariants", () => {
 			{ collapsed: new Set(), selectedSpanId: "a" },
 			{ collapsed: new Set(), selectedSpanId: "a2" },
 			{ collapsed: new Set(), selectedSpanId: "b1a" },
-			{ collapsed: new Set(["a"]), selectedSpanId: "a" },
-			{ collapsed: new Set(["a"]), selectedSpanId: "b" },
-			{ collapsed: new Set(["b"]), selectedSpanId: "b" },
-			{ collapsed: new Set(["root"]), selectedSpanId: "root" },
+			{ collapsed: new Set([parseSpanId("a")]), selectedSpanId: "a" },
+			{ collapsed: new Set([parseSpanId("a")]), selectedSpanId: "b" },
+			{ collapsed: new Set([parseSpanId("b")]), selectedSpanId: "b" },
+			{ collapsed: new Set([parseSpanId("root")]), selectedSpanId: "root" },
 		]
 		for (const { collapsed, selectedSpanId } of interesting) {
 			for (const direction of ["left", "right"] as const) {
@@ -512,7 +532,7 @@ describe("resolveCollapseStep — invariants", () => {
 		const a = step(spans, new Set(), "a", "left") // collapse a
 		const b = step(spans, a.collapsed, a.selectedSpanId!, "right") // expand a
 		expect([...b.collapsed]).toEqual([])
-		expect(b.selectedSpanId).toBe("a")
+		expect(b.selectedSpanId).toBe(parseSpanId("a"))
 		expect(b.visibleIds).toEqual(idsOf(spans))
 	})
 
@@ -522,7 +542,7 @@ describe("resolveCollapseStep — invariants", () => {
 		// We collapse `b` while `b1a` is selected. The keyboard handler only collapses
 		// the currently selected span, so we simulate the click-to-collapse path by
 		// asserting the helper handles a selection that became invisible afterward.
-		const collapsed = new Set(["b"])
+		const collapsed = new Set([parseSpanId("b")])
 		const visible = getVisibleSpans(spans, collapsed)
 		// `b1a` is no longer visible. Its nearest visible ancestor is `b`.
 		expect(visible.some((s) => s.spanId === "b1a")).toBe(false)

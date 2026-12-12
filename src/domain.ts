@@ -8,6 +8,43 @@ const StringRecord = Schema.Record(Schema.String, Schema.String)
 
 const DateFromString = Schema.DateFromString
 
+export const TraceId = Schema.String.pipe(Schema.brand("TraceId"))
+export type TraceId = typeof TraceId.Type
+
+export const SpanId = Schema.String.pipe(Schema.brand("SpanId"))
+export type SpanId = typeof SpanId.Type
+
+/** Normalize OTLP hex or canonical base64 binary IDs to lowercase hex. */
+export const canonicalizeOtlpId = (
+	value: string | null | undefined,
+	expectedBytes: 8 | 16,
+): string | null => {
+	if (!value) return null
+	const expectedHexLength = expectedBytes * 2
+	if (value.length === expectedHexLength && /^[0-9a-f]+$/.test(value))
+		return value
+	if (value.length === expectedHexLength && /^[0-9a-fA-F]+$/.test(value))
+		return value.toLowerCase()
+	try {
+		const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+		if (
+			bytes.length === expectedBytes &&
+			btoa(String.fromCharCode(...bytes)) === value
+		) {
+			return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+		}
+	} catch {
+		// Preserve non-standard human-readable IDs used by local fixtures and custom exporters.
+	}
+	return value
+}
+
+export const parseTraceId = (input: string): TraceId =>
+	(canonicalizeOtlpId(input, 16) ?? input) as TraceId
+
+export const parseSpanId = (input: string): SpanId =>
+	(canonicalizeOtlpId(input, 8) ?? input) as SpanId
+
 // ---------------------------------------------------------------------------
 // Core telemetry domain types (Schema is the single source of truth)
 // ---------------------------------------------------------------------------
@@ -30,8 +67,8 @@ export const TraceSpanEvent = Schema.Struct({
 export type TraceSpanEvent = typeof TraceSpanEvent.Type
 
 export const TraceSpanItem = Schema.Struct({
-	spanId: Schema.String,
-	parentSpanId: Schema.NullOr(Schema.String),
+	spanId: SpanId,
+	parentSpanId: Schema.NullOr(SpanId),
 	serviceName: Schema.String,
 	scopeName: Schema.NullOr(Schema.String).pipe(
 		Schema.annotateKey({
@@ -82,7 +119,7 @@ export const TraceSpanItem = Schema.Struct({
 export type TraceSpanItem = typeof TraceSpanItem.Type
 
 export const TraceItem = Schema.Struct({
-	traceId: Schema.String,
+	traceId: TraceId,
 	serviceName: Schema.String.pipe(
 		Schema.annotateKey({ description: "Service that owns the root span" }),
 	),
@@ -119,7 +156,7 @@ export const TraceItem = Schema.Struct({
 export type TraceItem = typeof TraceItem.Type
 
 export const TraceSummaryItem = Schema.Struct({
-	traceId: Schema.String,
+	traceId: TraceId,
 	serviceName: Schema.String,
 	rootOperationName: Schema.String,
 	startedAt: DateFromString.pipe(
@@ -135,7 +172,7 @@ export const TraceSummaryItem = Schema.Struct({
 export type TraceSummaryItem = typeof TraceSummaryItem.Type
 
 export const SpanItem = Schema.Struct({
-	traceId: Schema.String,
+	traceId: TraceId,
 	rootOperationName: Schema.String.pipe(
 		Schema.annotateKey({
 			description: "Operation name of the trace's root span, for context",
@@ -165,12 +202,12 @@ export const LogItem = Schema.Struct({
 	body: Schema.String.pipe(
 		Schema.annotateKey({ description: "Log message body" }),
 	),
-	traceId: Schema.NullOr(Schema.String).pipe(
+	traceId: Schema.NullOr(TraceId).pipe(
 		Schema.annotateKey({
 			description: "Associated trace ID, if the log was emitted inside a span",
 		}),
 	),
-	spanId: Schema.NullOr(Schema.String).pipe(
+	spanId: Schema.NullOr(SpanId).pipe(
 		Schema.annotateKey({
 			description: "Associated span ID, if the log was emitted inside a span",
 		}),
@@ -397,8 +434,8 @@ export const AiUsage = Schema.Struct({
 export type AiUsage = typeof AiUsage.Type
 
 export const AiCallSummary = Schema.Struct({
-	traceId: Schema.String,
-	spanId: Schema.String,
+	traceId: TraceId,
+	spanId: SpanId,
 	operation: Schema.String.pipe(
 		Schema.annotateKey({
 			description: "AI operation: streamText, generateText, streamObject, etc.",
@@ -440,7 +477,7 @@ export type AiCallSummary = typeof AiCallSummary.Type
 
 export const AiToolCall = Schema.Struct({
 	name: Schema.String,
-	spanId: Schema.NullOr(Schema.String),
+	spanId: Schema.NullOr(SpanId),
 	status: TraceSpanStatus,
 	durationMs: Schema.NullOr(Schema.Number),
 }).annotate({ identifier: "AiToolCall" })
@@ -448,8 +485,8 @@ export const AiToolCall = Schema.Struct({
 export type AiToolCall = typeof AiToolCall.Type
 
 export const AiCallDetail = Schema.Struct({
-	traceId: Schema.String,
-	spanId: Schema.String,
+	traceId: TraceId,
+	spanId: SpanId,
 	operation: Schema.String,
 	service: Schema.String,
 	functionId: Schema.NullOr(Schema.String),

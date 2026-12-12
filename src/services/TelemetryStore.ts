@@ -6,8 +6,10 @@ import type {
 	AiCallSummary,
 	FacetItem,
 	LogItem,
+	SpanId,
 	SpanItem,
 	StatsItem,
+	TraceId,
 	TraceItem,
 	TraceSpanEvent,
 	TraceSpanItem,
@@ -92,13 +94,13 @@ export interface TelemetryStoreReader {
 		input: TraceStatsSearch,
 	) => Effect.Effect<readonly StatsItem[], TelemetryReaderError>
 	readonly getTrace: (
-		traceId: string,
+		traceId: TraceId,
 	) => Effect.Effect<TraceItem | null, TelemetryReaderError>
 	readonly getSpan: (
-		spanId: string,
+		spanId: SpanId,
 	) => Effect.Effect<SpanItem | null, TelemetryReaderError>
 	readonly listTraceSpans: (
-		traceId: string,
+		traceId: TraceId,
 	) => Effect.Effect<readonly SpanItem[], TelemetryReaderError>
 	readonly searchSpans: (
 		input: SpanSearch,
@@ -116,13 +118,13 @@ export interface TelemetryStoreReader {
 		serviceName: string,
 	) => Effect.Effect<readonly LogItem[], TelemetryReaderError>
 	readonly listTraceLogs: (
-		traceId: string,
+		traceId: TraceId,
 	) => Effect.Effect<readonly LogItem[], TelemetryReaderError>
 	readonly searchAiCalls: (
 		input: AiCallSearch,
 	) => Effect.Effect<readonly AiCallSummary[], TelemetryReaderError>
 	readonly getAiCall: (
-		spanId: string,
+		spanId: SpanId,
 	) => Effect.Effect<AiCallDetail | null, TelemetryReaderError>
 	readonly aiCallStats: (
 		input: AiCallStatsSearch,

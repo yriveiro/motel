@@ -1,6 +1,11 @@
 import * as Atom from "effect/reactivity/Atom"
 import { config, explicitServiceName } from "../config.ts"
-import type { LogItem, TraceItem, TraceSummaryItem } from "../domain.ts"
+import type {
+	LogItem,
+	TraceId,
+	TraceItem,
+	TraceSummaryItem,
+} from "../domain.ts"
 import { readLastService, readLastTheme } from "./persistence.ts"
 import type { ThemeName } from "./theme.ts"
 
@@ -17,7 +22,7 @@ export interface TraceState {
 
 export interface TraceDetailState {
 	readonly status: LoadStatus
-	readonly traceId: string | null
+	readonly traceId: TraceId | null
 	readonly data: TraceItem | null
 	readonly error: string | null
 	readonly fetchedAt: Date | null
@@ -25,7 +30,7 @@ export interface TraceDetailState {
 
 export interface LogState {
 	readonly status: LoadStatus
-	readonly traceId: string | null
+	readonly traceId: TraceId | null
 	readonly data: readonly LogItem[]
 	readonly error: string | null
 	readonly fetchedAt: Date | null

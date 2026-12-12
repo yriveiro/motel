@@ -1,6 +1,13 @@
 import { Clock, Effect } from "effect"
 import { config } from "../../config.js"
-import type { FacetItem, SpanItem, TraceItem } from "../../domain.js"
+import type {
+	FacetItem,
+	SpanId,
+	SpanItem,
+	TraceId,
+	TraceItem,
+} from "../../domain.js"
+import { parseTraceId } from "../../domain.js"
 import {
 	aiCallPredicate,
 	aiOperationFilter,
@@ -88,7 +95,7 @@ export const loadTracesByIds = (traceIds: readonly string[]) =>
 		return traceIds
 			.map((traceId) => grouped.get(traceId))
 			.filter((group): group is SpanRow[] => group !== undefined)
-			.map((group) => buildTrace(group[0]!.trace_id, group))
+			.map((group) => buildTrace(parseTraceId(group[0]!.trace_id), group))
 	})
 
 export const listRecentTraces = Effect.fn(
@@ -256,7 +263,7 @@ export const searchTraceSummaries = Effect.fn(
 })
 
 export const getTrace = Effect.fn("motel/TelemetryStore.getTrace")(function* (
-	traceId: string,
+	traceId: TraceId,
 ) {
 	const { queryRows } = yield* StoreInternals
 	yield* Effect.annotateCurrentSpan("trace.trace_id", traceId)
@@ -268,7 +275,7 @@ export const getTrace = Effect.fn("motel/TelemetryStore.getTrace")(function* (
 })
 
 export const getSpan = Effect.fn("motel/TelemetryStore.getSpan")(function* (
-	spanId: string,
+	spanId: SpanId,
 ) {
 	const { queryRows } = yield* StoreInternals
 	yield* Effect.annotateCurrentSpan("trace.span_id", spanId)
@@ -281,7 +288,7 @@ export const getSpan = Effect.fn("motel/TelemetryStore.getSpan")(function* (
 		const spanRow = spanRows[0] ?? null
 		if (!spanRow) return null
 
-		const traceId = spanRow.trace_id
+		const traceId = parseTraceId(spanRow.trace_id)
 
 		// Walk the parent chain in one recursive CTE instead of one query
 		// per hop. Root context remains the earliest root in the trace,
@@ -334,7 +341,7 @@ export const getSpan = Effect.fn("motel/TelemetryStore.getSpan")(function* (
 })
 
 export const listTraceSpans = Effect.fn("motel/TelemetryStore.listTraceSpans")(
-	function* (traceId: string) {
+	function* (traceId: TraceId) {
 		const { queryRows } = yield* StoreInternals
 		const rows = yield* queryRows<SpanRow>(
 			`SELECT * FROM spans WHERE trace_id = ? ORDER BY start_time_ms ASC`,
@@ -578,7 +585,7 @@ export const searchSpans = Effect.fn("motel/TelemetryStore.searchSpans")(
 							: parsedSpan.warnings,
 				}
 				items.push({
-					traceId: row.trace_id,
+					traceId: parseTraceId(row.trace_id),
 					rootOperationName:
 						rootOperationByTraceId.get(row.trace_id)?.operationName ??
 						span.operationName,
@@ -1191,7 +1198,7 @@ export const listFacets = Effect.fn("motel/TelemetryStore.listFacets")(
 )
 
 export const listTraceLogs = Effect.fn("motel/TelemetryStore.listTraceLogs")(
-	function* (traceId: string) {
+	function* (traceId: TraceId) {
 		yield* Effect.annotateCurrentSpan("log.trace_id", traceId)
 		const logs = yield* searchLogs({
 			traceId,

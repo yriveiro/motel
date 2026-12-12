@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 import { config } from "../config.ts"
+import type { TraceId } from "../domain.js"
 import { queryRuntime } from "../runtime.ts"
 import { TelemetryStoreReadonly } from "../services/TelemetryStore.ts"
 import { makeCachedLoader } from "./cachedLoader.ts"
@@ -153,7 +154,7 @@ export const invalidateFacetCaches = () => {
 	facetValuesLoader.invalidate()
 }
 
-export const loadTraceDetail = (traceId: string) =>
+export const loadTraceDetail = (traceId: TraceId) =>
 	query(
 		["trace", traceId],
 		Effect.flatMap(TelemetryStoreReadonly, (service) =>
@@ -161,7 +162,7 @@ export const loadTraceDetail = (traceId: string) =>
 		),
 	)
 
-export const loadTraceLogs = (traceId: string) =>
+export const loadTraceLogs = (traceId: TraceId) =>
 	query(
 		["trace-logs", traceId],
 		Effect.flatMap(TelemetryStoreReadonly, (service) =>

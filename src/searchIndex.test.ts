@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, ManagedRuntime, References } from "effect"
+import { parseSpanId, parseTraceId } from "./domain.js"
 import type { OtlpLogExportRequest, OtlpTraceExportRequest } from "./otlp.js"
 
 type StoreModule = Awaited<typeof import("./services/TelemetryStore.ts")>
@@ -165,7 +166,7 @@ describe("search indexes", () => {
 		const byOld = await run((store) =>
 			store.searchSpans({ operation: "checkout" }),
 		)
-		expect(byNew.map((item) => item.span.spanId)).toEqual(["s1"])
+		expect(byNew.map((item) => item.span.spanId)).toEqual([parseSpanId("s1")])
 		expect(byOld).toEqual([])
 		expect(matchCount(path, "span_operation_fts", "payment")).toBe(1)
 		expect(tableSql(path, "span_operation_fts")).toContain("content='spans'")
@@ -211,7 +212,7 @@ describe("search indexes", () => {
 		const traces = await run((store) =>
 			store.searchTraceSummaries({ operation: "allocate" }),
 		)
-		expect(traces.map((trace) => trace.traceId)).toEqual(["t1"])
+		expect(traces.map((trace) => trace.traceId)).toEqual([parseTraceId("t1")])
 		const logs = await run((store) => store.searchLogs({ body: "allocation" }))
 		expect(logs.map((log) => log.body)).toEqual(["allocation failed for sku"])
 	})
@@ -232,7 +233,7 @@ describe("search indexes", () => {
 			(
 				await follower((store) => store.searchSpans({ operation: "allocate" }))
 			).map((item) => item.span.spanId),
-		).toEqual(["s1"])
+		).toEqual([parseSpanId("s1")])
 		expect(tableSql(path, "span_operation_fts")).toContain("UNINDEXED")
 
 		const owner = openStore(path, { readonly: false, runRetention: true })
@@ -245,7 +246,7 @@ describe("search indexes", () => {
 			(
 				await follower((store) => store.searchSpans({ operation: "allocate" }))
 			).map((item) => item.span.spanId),
-		).toEqual(["s1"])
+		).toEqual([parseSpanId("s1")])
 		expect(
 			(await owner((store) => store.searchLogs({ body: "allocation" }))).map(
 				(log) => log.body,
@@ -266,7 +267,7 @@ describe("search indexes", () => {
 		const run = openStore(path, { readonly: false, runRetention: false })
 		const bulk = Array.from({ length: 510 }, (_, index) => ({
 			traceId: `bulk-${index}`,
-			spanId: "root",
+			spanId: parseSpanId("root"),
 			name: `oldop${index}`,
 		}))
 		await run((store) => store.ingestTraces(bulkSpanPayload(bulk)))
@@ -408,7 +409,7 @@ describe("search indexes", () => {
 			(
 				await owner((store) => store.searchSpans({ operation: "inventory" }))
 			).map((item) => item.span.spanId),
-		).toEqual(["s1"])
+		).toEqual([parseSpanId("s1")])
 		integrityCheck(path)
 
 		await owner((store) =>

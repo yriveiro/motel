@@ -1,6 +1,7 @@
 import { Console, Effect, Option, References } from "effect"
 import { Argument, Command } from "effect/cli"
 import { config } from "./config.js"
+import { parseSpanId, parseTraceId } from "./domain.js"
 import { otelServerInstructions } from "./instructions.js"
 import {
 	attributeFiltersFromArgs,
@@ -65,7 +66,7 @@ const trace = Command.make(
 	({ traceId }) =>
 		query(
 			Effect.flatMap(TelemetryStoreReadonly, (store) =>
-				store.getTrace(traceId),
+				store.getTrace(parseTraceId(traceId)),
 			),
 		),
 ).pipe(Command.withDescription("Get one trace"))
@@ -91,7 +92,7 @@ const traceSpans = Command.make(
 	({ traceId }) =>
 		query(
 			Effect.flatMap(TelemetryStoreReadonly, (store) =>
-				store.listTraceSpans(traceId),
+				store.listTraceSpans(parseTraceId(traceId)),
 			),
 		),
 ).pipe(Command.withDescription("List spans in one trace"))
@@ -283,7 +284,7 @@ const traceLogs = Command.make(
 	({ traceId }) =>
 		query(
 			Effect.flatMap(TelemetryStoreReadonly, (store) =>
-				store.listTraceLogs(traceId),
+				store.listTraceLogs(parseTraceId(traceId)),
 			),
 		),
 ).pipe(Command.withDescription("List logs for one trace"))
@@ -297,7 +298,7 @@ const spanLogs = Command.make(
 		query(
 			Effect.flatMap(TelemetryStoreReadonly, (store) =>
 				store.searchLogs({
-					spanId,
+					spanId: parseSpanId(spanId),
 					limit: config.otel.logFetchLimit,
 				}),
 			),

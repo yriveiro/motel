@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, ManagedRuntime, References } from "effect"
-import { AI_FTS_KEYS } from "../domain.js"
+import { AI_FTS_KEYS, parseSpanId, parseTraceId } from "../domain.js"
 
 const directory = mkdtempSync(join(tmpdir(), "motel-search-repair-"))
 const databasePath = join(directory, "telemetry.sqlite")
@@ -65,15 +65,15 @@ describe("search index repair", () => {
 										{
 											spans: [
 												{
-													traceId: "repair-trace",
-													spanId: "repair-checkout",
+													traceId: parseTraceId("repair-trace"),
+													spanId: parseSpanId("repair-checkout"),
 													name: "checkout",
 													startTimeUnixNano: String(now),
 													endTimeUnixNano: String(now + 1_000_000n),
 												},
 												{
-													traceId: "repair-trace",
-													spanId: "repair-ai",
+													traceId: parseTraceId("repair-trace"),
+													spanId: parseSpanId("repair-ai"),
 													parentSpanId: "repair-checkout",
 													name: "ai.streamText",
 													startTimeUnixNano: String(now + 2_000_000n),
@@ -143,7 +143,9 @@ describe("search index repair", () => {
 					store.searchSpans({ serviceName: service, operation: "checkout" }),
 				).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 			)
-			expect(spans.map((row) => row.span.spanId)).toContain("repair-checkout")
+			expect(spans.map((row) => row.span.spanId)).toContain(
+				parseSpanId("repair-checkout"),
+			)
 
 			const logs = await reader.runPromise(
 				Effect.flatMap(TelemetryStore, (store) =>
@@ -209,7 +211,9 @@ describe("search index repair", () => {
 					store.searchAiCalls({ text: "needle" }),
 				).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
 			)
-			expect(calls.map((call) => call.spanId)).toContain("repair-ai")
+			expect(calls.map((call) => call.spanId)).toContain(
+				parseSpanId("repair-ai"),
+			)
 		} finally {
 			await reader.dispose()
 		}

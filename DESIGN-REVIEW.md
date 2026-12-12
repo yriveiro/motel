@@ -138,4 +138,17 @@ Census facts behind thread 3:
 - Config and launchAgent thread stays open. Sicko findings 8, 10, 11 await a future grill.
 - No implementation started. Every decision above needs its unit check before the next unit starts.
 
+## Implementation deviations, recorded 2026-12-12
+
+- Worker generations were replaced by disposable subprocess generations.
+  Cause: Worker.terminate() does not kill a CPU-bound native SQLite query on Bun 1.4.5.
+  Typed Rpc now runs over Ndjson stdio to a Bun.spawn subprocess per generation.
+  Stop means SIGKILL plus await process exit, then a forgotten scope close.
+  The earlier terminate claim in brain was superseded with this scoped correction.
+- Supervisor files: QuerySupervisor.ts replaces queryScheduler.ts. forkDetach replaces forkDaemon language.
+- Store split deviation: internals build inside assembly via buildWithScope into the layer scope.
+  Cause: the query-worker retry must re-run the whole bootstrap, and a provided layer closed early.
+- Error classes live in telemetry/errors.ts and re-export from TelemetryStore.ts.
+  Cause: suffixed test imports duplicated class identity and broke instanceof checks.
+
 Brain record: 32 active claims, 12 edges, 0 anomalies, verified by brain status at consolidation time.

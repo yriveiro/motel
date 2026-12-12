@@ -9,6 +9,12 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as HttpStaticServer from "effect/http/HttpStaticServer"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { config } from "./config.js"
+import {
+	parseSpanId,
+	parseTraceId,
+	type SpanId,
+	type TraceId,
+} from "./domain.js"
 import { MotelHttpApi, NotFoundError } from "./httpApi.js"
 import {
 	listMeta,
@@ -159,8 +165,8 @@ const loadLogsPage = (
 	filters: {
 		readonly serviceName?: string | null
 		readonly severity?: string | null
-		readonly traceId?: string | null
-		readonly spanId?: string | null
+		readonly traceId?: TraceId | null
+		readonly spanId?: SpanId | null
 		readonly body?: string | null
 	},
 ) =>
@@ -453,7 +459,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 						const data = yield* store
 							.searchSpans({
 								serviceName: query.service ?? null,
-								traceId: query.traceId ?? null,
+								traceId: query.traceId ? parseTraceId(query.traceId) : null,
 								operation: query.operation ?? null,
 								parentOperation: query.parentOperation ?? null,
 								status: query.status ?? null,
@@ -489,14 +495,17 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								cursor: query.cursor ?? null,
 								...filters,
 							},
-							{ traceId: params.traceId },
+							{ traceId: parseTraceId(params.traceId) },
 						).pipe(withQueryFailures)
 					}),
 				)
 				.handle("traceSpans", ({ params }) =>
-					Effect.map(store.listTraceSpans(params.traceId), (data) => ({
-						data,
-					})).pipe(withQueryFailures),
+					Effect.map(
+						store.listTraceSpans(parseTraceId(params.traceId)),
+						(data) => ({
+							data,
+						}),
+					).pipe(withQueryFailures),
 				)
 				.handle("spanLogs", ({ params, query }) =>
 					Effect.gen(function* () {
@@ -509,14 +518,14 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								cursor: query.cursor ?? null,
 								...filters,
 							},
-							{ spanId: params.spanId },
+							{ spanId: parseSpanId(params.spanId) },
 						).pipe(withQueryFailures)
 					}),
 				)
 				.handle("span", ({ params }) =>
 					Effect.gen(function* () {
 						const data = yield* store
-							.getSpan(params.spanId)
+							.getSpan(parseSpanId(params.spanId))
 							.pipe(withQueryFailures)
 						if (!data) {
 							return yield* new NotFoundError({ error: "Span not found" })
@@ -527,7 +536,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 				.handle("trace", ({ params }) =>
 					Effect.gen(function* () {
 						const data = yield* store
-							.getTrace(params.traceId)
+							.getTrace(parseTraceId(params.traceId))
 							.pipe(withQueryFailures)
 						if (!data) {
 							return yield* new NotFoundError({ error: "Trace not found" })
@@ -549,8 +558,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							{
 								serviceName: query.service ?? null,
 								severity: query.severity ?? null,
-								traceId: query.traceId ?? null,
-								spanId: query.spanId ?? null,
+								traceId: query.traceId ? parseTraceId(query.traceId) : null,
+								spanId: query.spanId ? parseSpanId(query.spanId) : null,
 								body: query.body ?? null,
 							},
 						).pipe(withQueryFailures)
@@ -570,8 +579,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 							{
 								serviceName: query.service ?? null,
 								severity: query.severity ?? null,
-								traceId: query.traceId ?? null,
-								spanId: query.spanId ?? null,
+								traceId: query.traceId ? parseTraceId(query.traceId) : null,
+								spanId: query.spanId ? parseSpanId(query.spanId) : null,
 								body: query.body ?? null,
 							},
 						).pipe(withQueryFailures)
@@ -585,8 +594,8 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								groupBy: query.groupBy,
 								agg: "count",
 								serviceName: query.service ?? null,
-								traceId: query.traceId ?? null,
-								spanId: query.spanId ?? null,
+								traceId: query.traceId ? parseTraceId(query.traceId) : null,
+								spanId: query.spanId ? parseSpanId(query.spanId) : null,
 								body: query.body ?? null,
 								...filters,
 								limit: query.limit,
@@ -663,7 +672,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 						const data = yield* store
 							.searchAiCalls({
 								service: query.service ?? null,
-								traceId: query.traceId ?? null,
+								traceId: query.traceId ? parseTraceId(query.traceId) : null,
 								sessionId: query.sessionId ?? null,
 								functionId: query.functionId ?? null,
 								provider: query.provider ?? null,
@@ -691,7 +700,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 				.handle("aiCall", ({ params }) =>
 					Effect.gen(function* () {
 						const data = yield* store
-							.getAiCall(params.spanId)
+							.getAiCall(parseSpanId(params.spanId))
 							.pipe(withQueryFailures)
 						if (!data) {
 							return yield* new NotFoundError({ error: "AI call not found" })
@@ -706,7 +715,7 @@ const TelemetryGroupLive = HttpApiBuilder.group(
 								groupBy: query.groupBy,
 								agg: query.agg,
 								service: query.service ?? null,
-								traceId: query.traceId ?? null,
+								traceId: query.traceId ? parseTraceId(query.traceId) : null,
 								sessionId: query.sessionId ?? null,
 								functionId: query.functionId ?? null,
 								provider: query.provider ?? null,

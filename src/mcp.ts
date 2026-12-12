@@ -2,7 +2,7 @@
 import { BunRuntime, BunStdio } from "@effect/platform-bun"
 import { Effect, Layer, Logger, Schema } from "effect"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
-import { TraceSpanStatus } from "./domain.js"
+import { parseSpanId, parseTraceId, TraceSpanStatus } from "./domain.js"
 import { Locator, LocatorLive } from "./locator.js"
 import { MotelClient, MotelClientLive } from "./motelClient.js"
 import { MOTEL_VERSION } from "./registry.js"
@@ -439,8 +439,8 @@ const MotelToolkit = Toolkit.make(
 
 const asResult = <A>(effect: Effect.Effect<A, { readonly message: string }>) =>
 	Effect.match(effect, {
-		onFailure: (err) => ({ error: err.message }) as unknown,
-		onSuccess: (value) => value as unknown,
+		onFailure: (err) => ({ error: err.message }),
+		onSuccess: (value) => value,
 	})
 
 const ToolHandlers = MotelToolkit.toLayer(
@@ -472,32 +472,75 @@ const ToolHandlers = MotelToolkit.toLayer(
 
 			motel_search_traces: (input) => asResult(client.searchTraces(input)),
 
-			motel_get_trace: ({ traceId }) => asResult(client.getTrace(traceId)),
+			motel_get_trace: ({ traceId }) =>
+				asResult(client.getTrace(parseTraceId(traceId))),
 
 			motel_get_trace_logs: ({ traceId, lookback, limit, cursor }) =>
-				asResult(client.getTraceLogs(traceId, { lookback, limit, cursor })),
+				asResult(
+					client.getTraceLogs(parseTraceId(traceId), {
+						lookback,
+						limit,
+						cursor,
+					}),
+				),
 
 			motel_get_trace_spans: ({ traceId }) =>
-				asResult(client.getTraceSpans(traceId)),
+				asResult(client.getTraceSpans(parseTraceId(traceId))),
 
-			motel_search_spans: (input) => asResult(client.searchSpans(input)),
+			motel_search_spans: (input) =>
+				asResult(
+					client.searchSpans({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+					}),
+				),
 
-			motel_get_span: ({ spanId }) => asResult(client.getSpan(spanId)),
+			motel_get_span: ({ spanId }) =>
+				asResult(client.getSpan(parseSpanId(spanId))),
 
 			motel_get_span_logs: ({ spanId, lookback, limit, cursor }) =>
-				asResult(client.getSpanLogs(spanId, { lookback, limit, cursor })),
+				asResult(
+					client.getSpanLogs(parseSpanId(spanId), { lookback, limit, cursor }),
+				),
 
-			motel_search_logs: (input) => asResult(client.searchLogs(input)),
+			motel_search_logs: (input) =>
+				asResult(
+					client.searchLogs({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+						spanId: input.spanId ? parseSpanId(input.spanId) : undefined,
+					}),
+				),
 
-			motel_search_ai_calls: (input) => asResult(client.searchAiCalls(input)),
+			motel_search_ai_calls: (input) =>
+				asResult(
+					client.searchAiCalls({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+					}),
+				),
 
-			motel_get_ai_call: ({ spanId }) => asResult(client.getAiCall(spanId)),
+			motel_get_ai_call: ({ spanId }) =>
+				asResult(client.getAiCall(parseSpanId(spanId))),
 
-			motel_ai_stats: (input) => asResult(client.aiCallStats(input)),
+			motel_ai_stats: (input) =>
+				asResult(
+					client.aiCallStats({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+					}),
+				),
 
 			motel_traces_stats: (input) => asResult(client.traceStats(input)),
 
-			motel_logs_stats: (input) => asResult(client.logStats(input)),
+			motel_logs_stats: (input) =>
+				asResult(
+					client.logStats({
+						...input,
+						traceId: input.traceId ? parseTraceId(input.traceId) : undefined,
+						spanId: input.spanId ? parseSpanId(input.spanId) : undefined,
+					}),
+				),
 
 			motel_docs_index: () => asResult(client.docs),
 
