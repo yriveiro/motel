@@ -74,13 +74,6 @@ export const parseSummaryRow = (row: TraceSummaryRow): TraceSummaryItem => ({
 	warnings: [],
 })
 
-// Skip attribute facet rows whose value blob is longer than this. Prevents
-// multi-MB text attrs (ai.prompt, ai.prompt.messages, etc.) from dominating
-// picker-open time — SQLite skips reading those pages from disk when the
-// length predicate is evaluated against the page header, taking queries over
-// a 2GB database from ~1.2s down to ~370ms. Keys whose values are ALL fat
-// simply don't appear in the picker, which is the desired behaviour: you'd
-// never want to filter traces by exact-match on a 1MB prompt blob anyway.
 export const FACET_VALUE_MAX_LEN = 512
 export const ATTRIBUTE_KEY_SAMPLE_TRACES = 500
 

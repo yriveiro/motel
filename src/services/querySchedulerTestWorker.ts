@@ -101,8 +101,15 @@ const WorkerLive = RpcServer.layer(QuerySchedulerTestGroup, {
 )
 
 const startDelayMs = Number(process.env.MOTEL_QS_TEST_START_DELAY_MS ?? 0)
-if (startDelayMs > 0)
-	await new Promise((resolve) => setTimeout(resolve, startDelayMs))
+const startDelayOnce = process.env.MOTEL_QS_TEST_START_DELAY_ONCE
+let effectiveDelayMs = startDelayMs
+if (startDelayOnce) {
+	const { existsSync, writeFileSync } = await import("node:fs")
+	if (existsSync(startDelayOnce)) effectiveDelayMs = 0
+	else writeFileSync(startDelayOnce, "delayed\n")
+}
+if (effectiveDelayMs > 0)
+	await new Promise((resolve) => setTimeout(resolve, effectiveDelayMs))
 
 Layer.launch(WorkerLive).pipe(
 	Effect.provide(Logger.layer([Logger.withConsoleError(Logger.formatSimple)])),

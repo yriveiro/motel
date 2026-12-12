@@ -818,9 +818,7 @@ const AppRoutesLive = Layer.mergeAll(ApiLayer, StaticLayer, RegistryLayer).pipe(
 // OTLP ingest paths are NOT traced by the middleware, otherwise
 // MOTEL_OTEL_ENABLED creates a feedback loop: every outbound span
 // POSTs to /v1/traces, the tracer emits a span for that POST, which
-// POSTs again on the next flush. This also shaves ~1 KB of header
-// attributes off every ingest request that would have been written
-// to the spans table as noise.
+// POSTs again on the next flush.
 const ingestTracerExclusionsLive = HttpMiddleware.layerTracerDisabledForUrls([
 	"/api/health",
 	"/api/readiness",

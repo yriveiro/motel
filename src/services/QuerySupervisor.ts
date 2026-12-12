@@ -65,8 +65,8 @@ type Queued<G> = PendingBase<G> & { readonly _tag: "Queued" }
 
 type ActiveFields<G> = PendingBase<G> & {
 	generation?: Generation<G>
-	execFiber?: Fiber.Fiber<void, never>
 	cancelError?: SupervisorError
+	settled?: boolean
 }
 
 type Active<G> = ActiveFields<G> & { readonly _tag: "Active" }
@@ -207,7 +207,7 @@ const buildSupervisor = <G extends RpcGroup.Any>(opts: {
 				yield* stopGeneration(gen)
 			}
 			return gen
-		}) as Effect.Effect<Generation<G>, never, never>
+		})
 
 		type SettleDecision =
 			| {
@@ -229,13 +229,19 @@ const buildSupervisor = <G extends RpcGroup.Any>(opts: {
 					(s): readonly [SettleDecision, State<G>] => {
 						const entry = s.outstanding.get(id)
 						if (!entry) return [undefined, s]
+						const settle = (
+							exit: Exit.Exit<unknown, StoreBackend | SupervisorError>,
+						): readonly [SettleDecision, State<G>] =>
+							entry._tag === "Queued"
+								? [{ done: entry.done, exit }, s]
+								: [
+										{ done: entry.done, exit },
+										withEntry(s, id, { ...entry, settled: true }),
+									]
 						if (entry._tag !== "Queued" && entry.cancelError)
-							return [
-								{ done: entry.done, exit: Exit.fail(entry.cancelError) },
-								s,
-							]
+							return settle(Exit.fail(entry.cancelError))
 						if (entry._tag === "Abandoned") return [undefined, s]
-						return [{ done: entry.done, exit: defaultExit }, s]
+						return settle(defaultExit)
 					},
 				)
 				if (decision) yield* Deferred.done(decision.done, decision.exit)
@@ -267,15 +273,10 @@ const buildSupervisor = <G extends RpcGroup.Any>(opts: {
 					},
 				)
 				if (dispatchedId === undefined) return
-				const execFiber = yield* Effect.forkIn(
+				yield* Effect.forkIn(
 					runEntry(dispatchedId) as Effect.Effect<void, never, never>,
 					supervisorScope,
 				)
-				yield* Ref.update(stateRef, (s) => {
-					const entry = s.outstanding.get(dispatchedId)
-					if (!entry || entry._tag === "Queued") return s
-					return withEntry(s, dispatchedId, { ...entry, execFiber })
-				})
 			},
 		)
 
@@ -331,7 +332,17 @@ const buildSupervisor = <G extends RpcGroup.Any>(opts: {
 							Exit.fail(new QueryUnavailable({ message: String(squashed) })),
 						)
 					})
-					yield* Effect.exit(inner)
+					const innerExit = yield* Effect.exit(inner)
+					if (Exit.isFailure(innerExit)) {
+						yield* settleEntry(
+							id,
+							Exit.fail(
+								new QueryUnavailable({
+									message: String(Cause.squash(innerExit.cause)),
+								}),
+							),
+						)
+					}
 					const cleanup: { deadlineFiber?: Fiber.Fiber<void, never> } =
 						yield* Ref.modify(
 							stateRef,
@@ -401,7 +412,7 @@ const buildSupervisor = <G extends RpcGroup.Any>(opts: {
 								},
 							]
 						}
-						if (entry.cancelError) return [{ _tag: "None" }, s]
+						if (entry.cancelError || entry.settled) return [{ _tag: "None" }, s]
 						const generation = entry.generation ?? s.generation
 						const outstanding = new Map(s.outstanding)
 						outstanding.set(id, { ...entry, cancelError: error })

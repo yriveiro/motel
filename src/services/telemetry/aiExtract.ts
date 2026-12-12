@@ -176,11 +176,6 @@ export const aiAttributeFilters = (
 		params.push(JSON.stringify(keys), value)
 	}
 
-	// Text search across prompt/response/tool attribute values via
-	// FTS5. Prefers the external-content span_attr_fts index when
-	// available, falls back to case-insensitive LIKE so old DBs
-	// without FTS still work. FTS turns ~500ms full scans of 3 MB
-	// prompt JSON into <50ms MATCH lookups.
 	const text = "text" in input ? input.text : null
 	if (text) {
 		const ftsQuery = toFtsMatchQuery(text)

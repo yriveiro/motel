@@ -38,10 +38,6 @@ export const reconcileTraceSummaries = Effect.gen(function* () {
 	)
 })
 
-// Freelist-ratio thresholds for the adaptive reclaim loop. Below the
-// LOW threshold there's nothing worth doing; above HIGH we are in the
-// 17GB-DB-with-10GB-freelist failure mode and need to reclaim aggressively
-// even if it costs writer-lock time.
 export const FREELIST_LOW_RATIO = 0.05
 export const FREELIST_MID_RATIO = 0.2
 export const FREELIST_HIGH_RATIO = 0.5
@@ -84,10 +80,6 @@ export const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(
 		const ratio = freePages / pageCount
 		if (ratio < FREELIST_LOW_RATIO) return
 
-		// Adaptive vacuum sizing — fixed 2000 pages/min could not keep
-		// up with sustained deletions, leaking 10GB of freelist over
-		// time. Scale the per-pass work to the size of the backlog so
-		// we stay roughly proportional to the deficit.
 		const pages =
 			ratio >= FREELIST_HIGH_RATIO
 				? VACUUM_PAGES_PANIC
@@ -97,12 +89,6 @@ export const reclaimSpace = Effect.fn("motel/TelemetryStore.reclaimSpace")(
 
 		yield* execute(`PRAGMA incremental_vacuum(${pages})`).pipe(Effect.ignore)
 
-		// In WAL mode incremental_vacuum only moves pages — the file
-		// shrinks on the next checkpoint. PASSIVE silently skips when
-		// readers are active (the failure mode the agent's research
-		// flagged: checkpoint starvation). Use RESTART normally and
-		// TRUNCATE in panic mode to physically shrink the WAL when it
-		// has grown.
 		const mode = ratio >= FREELIST_HIGH_RATIO ? "TRUNCATE" : "RESTART"
 		yield* execute(`PRAGMA wal_checkpoint(${mode})`).pipe(Effect.ignore)
 	},
@@ -309,19 +295,8 @@ export const cleanupPass = Effect.fn("motel/TelemetryStore.cleanupExpired")(
 		yield* execute("COMMIT")
 		if (!pass.value) return false
 
-		// Checkpoint after a big delete pass so the freed pages land
-		// in the main DB file and become eligible for incremental
-		// vacuum. PASSIVE never waits on a reader: a held read snapshot
-		// would turn RESTART into a writer stall, and the maintenance
-		// loop retries the remaining work on its next tick.
 		yield* execute(`PRAGMA wal_checkpoint(PASSIVE)`).pipe(Effect.ignore)
 
-		// Incremental FTS5 merge — DELETE on an FTS5-indexed row
-		// leaves a tombstone in the segment tree that only `merge`
-		// reclaims. Skipping this is the second compounding cause
-		// (after fixed-size vacuum) of the slow freelist accretion
-		// that took the DB to 17GB. 100 pages of merge work per
-		// retention tick is bounded and runs in milliseconds.
 		yield* incrementalFtsMerge(100)
 
 		// Actual page reclamation lives in `reclaimSpace`, which

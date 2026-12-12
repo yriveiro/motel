@@ -1110,22 +1110,6 @@ export const listFacets = Effect.fn("motel/TelemetryStore.listFacets")(
 					return rows
 				}
 				if (input.field === "attribute_keys") {
-					// Count distinct traces each attribute key appears on, optionally
-					// scoped to a service. Keys with many distinct values (e.g. sessionId,
-					// user id, model) rank higher than keys that are constant across every
-					// trace (service.name, telemetry.sdk.*) — the latter can't discriminate
-					// between traces so they're useless as filters.
-					//
-					// Performance note: we skip rows whose value blob is larger than
-					// FACET_VALUE_MAX_LEN. For opencode this hides `ai.prompt`,
-					// `ai.prompt.messages`, and `ai.prompt.tools` — which are 1-6MB text
-					// blobs that you'd never want to filter by exact match anyway. The
-					// WHERE clause lets SQLite skip reading those pages from disk.
-					// COUNT(DISTINCT ...) does its own per-group dedup via a temp B-tree,
-					// so the outer query needs no DISTINCT subquery in front of it. We
-					// pre-filter trace_ids through trace_summaries (an indexed lookup) so
-					// the planner can use a SEMI JOIN against the small in-window set
-					// instead of joining every span_attributes row to trace_summaries.
 					const params: Array<string | number> = []
 					let traceFilter: string
 					if (input.serviceName) {
@@ -1161,9 +1145,6 @@ export const listFacets = Effect.fn("motel/TelemetryStore.listFacets")(
 				}
 				if (input.field === "attribute_values") {
 					if (!input.key) return [] as FacetItem[]
-					// Skip multi-KB values here too — they blow up GROUP BY on big text.
-					// Matches the attribute_keys pre-filter so the picker stays responsive
-					// if someone hand-crafts a URL that targets a fat key.
 					const params: Array<string | number> = [
 						input.key,
 						FACET_VALUE_MAX_LEN,

@@ -16,12 +16,12 @@ import {
 import { StoreBackend } from "./TelemetryStore.ts"
 
 const stringOrNull = Schema.NullOr(Schema.String)
-const optionalStringOrNull = Schema.optionalKey(stringOrNull)
-const optionalTraceIdOrNull = Schema.optionalKey(Schema.NullOr(TraceId))
-const optionalSpanIdOrNull = Schema.optionalKey(Schema.NullOr(SpanId))
-const optionalNumber = Schema.optionalKey(Schema.Number)
-const optionalNumberOrNull = Schema.optionalKey(Schema.NullOr(Schema.Number))
-const stringRecord = Schema.optionalKey(
+const optionalStringOrNull = Schema.optional(stringOrNull)
+const optionalTraceIdOrNull = Schema.optional(Schema.NullOr(TraceId))
+const optionalSpanIdOrNull = Schema.optional(Schema.NullOr(SpanId))
+const optionalNumber = Schema.optional(Schema.Number)
+const optionalNumberOrNull = Schema.optional(Schema.NullOr(Schema.Number))
+const stringRecord = Schema.optional(
 	Schema.Record(Schema.String, Schema.String),
 )
 
@@ -29,13 +29,13 @@ const TraceListOptions = Schema.Struct({
 	lookbackMinutes: optionalNumber,
 	limit: optionalNumber,
 	cursorStartedAtMs: optionalNumber,
-	cursorTraceId: Schema.optionalKey(Schema.String),
+	cursorTraceId: Schema.optional(Schema.String),
 })
 
 const TraceSearch = Schema.Struct({
 	serviceName: optionalStringOrNull,
 	operation: optionalStringOrNull,
-	status: Schema.optionalKey(Schema.NullOr(Schema.Literals(["ok", "error"]))),
+	status: Schema.optional(Schema.NullOr(Schema.Literals(["ok", "error"]))),
 	minDurationMs: optionalNumberOrNull,
 	attributeFilters: stringRecord,
 	attributeContainsFilters: stringRecord,
@@ -43,13 +43,13 @@ const TraceSearch = Schema.Struct({
 	lookbackMinutes: optionalNumber,
 	limit: optionalNumber,
 	cursorStartedAtMs: optionalNumber,
-	cursorTraceId: Schema.optionalKey(Schema.String),
+	cursorTraceId: Schema.optional(Schema.String),
 })
 
 const TraceStatsSearch = Schema.Struct({
 	serviceName: optionalStringOrNull,
 	operation: optionalStringOrNull,
-	status: Schema.optionalKey(Schema.NullOr(Schema.Literals(["ok", "error"]))),
+	status: Schema.optional(Schema.NullOr(Schema.Literals(["ok", "error"]))),
 	minDurationMs: optionalNumberOrNull,
 	attributeFilters: stringRecord,
 	attributeContainsFilters: stringRecord,
@@ -57,7 +57,7 @@ const TraceStatsSearch = Schema.Struct({
 	lookbackMinutes: optionalNumber,
 	limit: optionalNumber,
 	cursorStartedAtMs: optionalNumber,
-	cursorTraceId: Schema.optionalKey(Schema.String),
+	cursorTraceId: Schema.optional(Schema.String),
 	groupBy: Schema.String,
 	agg: Schema.Literals(["count", "avg_duration", "p95_duration", "error_rate"]),
 })
@@ -71,7 +71,7 @@ const LogSearch = Schema.Struct({
 	lookbackMinutes: optionalNumber,
 	limit: optionalNumber,
 	cursorTimestampMs: optionalNumber,
-	cursorId: Schema.optionalKey(Schema.String),
+	cursorId: Schema.optional(Schema.String),
 	attributeFilters: stringRecord,
 	attributeContainsFilters: stringRecord,
 })
@@ -81,11 +81,12 @@ const SpanSearch = Schema.Struct({
 	traceId: optionalTraceIdOrNull,
 	operation: optionalStringOrNull,
 	parentOperation: optionalStringOrNull,
-	status: Schema.optionalKey(Schema.NullOr(Schema.Literals(["ok", "error"]))),
+	status: Schema.optional(Schema.NullOr(Schema.Literals(["ok", "error"]))),
 	minDurationMs: optionalNumberOrNull,
-	sort: Schema.optionalKey(
+	sort: Schema.optional(
 		Schema.NullOr(Schema.Literals(["duration_desc", "start_desc"])),
 	),
+	lookbackMinutes: optionalNumber,
 	limit: optionalNumber,
 	attributeFilters: stringRecord,
 	attributeContainsFilters: stringRecord,
@@ -100,7 +101,7 @@ const LogStatsSearch = Schema.Struct({
 	lookbackMinutes: optionalNumber,
 	limit: optionalNumber,
 	cursorTimestampMs: optionalNumber,
-	cursorId: Schema.optionalKey(Schema.String),
+	cursorId: Schema.optional(Schema.String),
 	attributeFilters: stringRecord,
 	attributeContainsFilters: stringRecord,
 	groupBy: Schema.String,
@@ -124,7 +125,7 @@ const AiCallSearch = Schema.Struct({
 	provider: optionalStringOrNull,
 	model: optionalStringOrNull,
 	operation: optionalStringOrNull,
-	status: Schema.optionalKey(Schema.NullOr(Schema.Literals(["ok", "error"]))),
+	status: Schema.optional(Schema.NullOr(Schema.Literals(["ok", "error"]))),
 	minDurationMs: optionalNumberOrNull,
 	text: optionalStringOrNull,
 	lookbackMinutes: optionalNumber,
@@ -153,7 +154,7 @@ const AiCallStatsSearch = Schema.Struct({
 	provider: optionalStringOrNull,
 	model: optionalStringOrNull,
 	operation: optionalStringOrNull,
-	status: Schema.optionalKey(Schema.NullOr(Schema.Literals(["ok", "error"]))),
+	status: Schema.optional(Schema.NullOr(Schema.Literals(["ok", "error"]))),
 	minDurationMs: optionalNumberOrNull,
 	text: optionalStringOrNull,
 	lookbackMinutes: optionalNumber,
@@ -168,7 +169,7 @@ export const QueryRpcs = RpcGroup.make(
 	Rpc.make("listRecentTraces", {
 		payload: {
 			serviceName: stringOrNull,
-			options: Schema.optionalKey(TraceListOptions),
+			options: Schema.optional(TraceListOptions),
 		},
 		success: Schema.Array(TraceItem),
 		error: StoreBackend,
@@ -176,7 +177,7 @@ export const QueryRpcs = RpcGroup.make(
 	Rpc.make("listTraceSummaries", {
 		payload: {
 			serviceName: stringOrNull,
-			options: Schema.optionalKey(TraceListOptions),
+			options: Schema.optional(TraceListOptions),
 		},
 		success: Schema.Array(TraceSummaryItem),
 		error: StoreBackend,

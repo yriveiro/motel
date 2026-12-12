@@ -2237,6 +2237,59 @@ describe("motel telemetry store", () => {
 		expect(jsonLog?.attributes).toEqual(protobufLog?.attributes)
 	})
 
+	it("reads a lowercase-hex trace by uppercase and base64 forms", async () => {
+		const nowNanos = BigInt(Date.now()) * 1_000_000n
+		const traceId = "abcdef0123456789abcdef0123456789"
+		const spanId = "0123456789abcdef"
+		const payload: OtlpTraceExportRequest = {
+			resourceSpans: [
+				{
+					resource: {
+						attributes: [
+							{ key: "service.name", value: { stringValue: "canon-service" } },
+						],
+					},
+					scopeSpans: [
+						{
+							scope: { name: "canon-scope" },
+							spans: [
+								{
+									traceId,
+									spanId,
+									name: "canon-op",
+									kind: 2,
+									startTimeUnixNano: String(nowNanos),
+									endTimeUnixNano: String(nowNanos + 1_000_000_000n),
+								},
+							],
+						},
+					],
+				},
+			],
+		}
+		await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.ingestTraces(payload),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		const byUppercase = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getTrace(parseTraceId(traceId.toUpperCase())),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		const byBase64 = await storeRuntime.runPromise(
+			Effect.flatMap(TelemetryStore, (store) =>
+				store.getTrace(
+					parseTraceId(Buffer.from(traceId, "hex").toString("base64")),
+				),
+			).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+		)
+		expect(byUppercase?.traceId).toBe(parseTraceId(traceId))
+		expect(byBase64?.traceId).toBe(parseTraceId(traceId))
+		expect(byUppercase?.spans[0]?.operationName).toBe("canon-op")
+		expect(byBase64?.spans[0]?.operationName).toBe("canon-op")
+	})
+
 	it("indexes completed trace endings for the age retention pass", () => {
 		const probe = new Database(dbPath, { readonly: true })
 		try {

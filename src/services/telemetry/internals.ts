@@ -286,13 +286,6 @@ const buildStoreInternals = (opts: TelemetryStoreOptions) =>
 				)
 				.pipe(Effect.ignore)
 
-			// Prime the query planner. `PRAGMA optimize` is SQLite's modern,
-			// lightweight stats refresh: it only re-ANALYZEs indexes whose row
-			// counts have drifted significantly since the last run, capped at
-			// `analysis_limit` iterations per index so it finishes in a
-			// bounded time even on large databases. Without this, queries like
-			// the attribute picker facet run with guessed row estimates and
-			// pay 3-4s on cold open instead of 400ms.
 			yield* sqlClient
 				.unsafe("PRAGMA analysis_limit = 1000")
 				.pipe(Effect.ignore)

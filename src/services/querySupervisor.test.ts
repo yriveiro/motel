@@ -395,3 +395,30 @@ test("a worker that exits before ready rejects as unavailable and does not wedge
 		await runtime.dispose()
 	}
 }, 5000)
+
+test("a deadline during worker startup settles as deadline exceeded and the next submit succeeds on a fresh generation", async () => {
+	const root = mkdtempSync(join(tmpdir(), "motel-query-slow-deadline-"))
+	const events = join(root, "events")
+	writeFileSync(events, "")
+	const { runtime, tag } = makeSupervisorRuntime(
+		2,
+		300,
+		new URL("./querySchedulerTestWorker.ts", import.meta.url),
+		{
+			MOTEL_QS_TEST_EVENTS: events,
+			MOTEL_QS_TEST_START_DELAY_MS: "500",
+			MOTEL_QS_TEST_START_DELAY_ONCE: join(root, "delayed-once"),
+		},
+	)
+	const supervisor = await getSupervisor(runtime, tag as never)
+	try {
+		const firstFiber = runtime.runFork(shortOp(supervisor))
+		const firstExit = await awaitExit(firstFiber)
+		expect(failureIs(firstExit, QueryDeadlineExceeded)).toBe(true)
+		const secondExit = await runtime.runPromiseExit(shortOp(supervisor))
+		expect(Exit.isSuccess(secondExit)).toBe(true)
+	} finally {
+		await runtime.dispose()
+		rmSync(root, { recursive: true, force: true })
+	}
+}, 5000)

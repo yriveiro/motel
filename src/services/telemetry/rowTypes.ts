@@ -97,8 +97,6 @@ export interface LogStatsSearch extends LogSearch {
 	readonly limit?: number
 }
 
-// FacetItem and StatsItem imported from domain.ts
-
 export interface FacetSearch {
 	readonly type: "traces" | "logs"
 	readonly field: string
