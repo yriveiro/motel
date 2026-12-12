@@ -11,7 +11,7 @@ describe("Open in trace from the logs tab", () => {
 		() =>
 			Effect.gen(function* () {
 				const params = new URLSearchParams("tab=logs&log=276&span=old-span")
-				const result = selectSpanParams(params, "new-span", "logs")
+				const result = selectSpanParams(params, "new-span")
 				yield* Effect.sync(() => {
 					expect(tabFromSearchParams(result)).toBe("waterfall")
 					expect(result.get("span")).toBe("new-span")
@@ -25,11 +25,7 @@ describe("Open in trace from the logs tab", () => {
 		"given waterfall tab, when a span is selected, then span is selected and waterfall stays active",
 		() =>
 			Effect.gen(function* () {
-				const result = selectSpanParams(
-					new URLSearchParams(),
-					"new-span",
-					"waterfall",
-				)
+				const result = selectSpanParams(new URLSearchParams(), "new-span")
 				yield* Effect.sync(() => {
 					expect(result.get("span")).toBe("new-span")
 					expect(tabFromSearchParams(result)).toBe("waterfall")
@@ -42,7 +38,7 @@ describe("Open in trace from the logs tab", () => {
 		() =>
 			Effect.gen(function* () {
 				const params = new URLSearchParams("tab=logs&log=1&span=x")
-				const result = selectSpanParams(params, null, "logs")
+				const result = selectSpanParams(params, null)
 				yield* Effect.sync(() => {
 					expect(tabFromSearchParams(result)).toBe("waterfall")
 					expect(result.get("span")).toBeNull()

@@ -157,7 +157,8 @@ const TraceContent = memo(
 
 		const selectSpan = (spanId: string | null) => {
 			setSelectedSpanId(spanId)
-			setSearchParams(selectSpanParams(searchParams, spanId, activeTab), {
+			setActiveTab("waterfall")
+			setSearchParams(selectSpanParams(searchParams, spanId), {
 				replace: true,
 			})
 		}
