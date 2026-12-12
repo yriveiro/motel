@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import {
-	planSizeBatch,
-	takeTracesBySpanBudget,
-} from "./retentionBatch.js"
+import { planSizeBatch, takeTracesBySpanBudget } from "./retentionBatch.js"
 
 describe("takeTracesBySpanBudget", () => {
 	const trace = (index: number, span_count: number) => ({
