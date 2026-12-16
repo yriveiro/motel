@@ -1,5 +1,7 @@
 # Ingest Traces
 
+> Status: gated in CI by `bench:gate` (same-runner A/B vs base). Gate threshold: delta over 15% and over 20ms with separated MAD intervals. See [bench/README.md](../README.md). Numbers below are historical investigation notes (2026-04-18, machine unspecified in the original record). They are not a gate baseline.
+
 ## Goal
 
 Reduce `TelemetryStore.ingestTraces` latency on realistic multi-trace OTLP batches.
@@ -35,7 +37,7 @@ This stresses:
 ## Files In Scope
 
 - `src/services/TelemetryStore.ts`
-- `scripts/bench-ingest-traces.ts`
+- `bench/ingest-traces.ts`
 
 ## Likely Hypotheses
 

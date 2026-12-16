@@ -175,3 +175,4 @@ try {
 	await Effect.runPromise(manager.stop)
 	rmSync(root, { recursive: true, force: true })
 }
+if (failures > 0) process.exitCode = 1

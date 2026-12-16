@@ -5,3 +5,4 @@ node_modules/
 .motel-data/
 web/dist/
 dist/workerd/
+bench/results/

@@ -3,6 +3,14 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { Effect, References } from "effect"
 import type { OtlpTraceExportRequest } from "../src/Otlp.js"
+import {
+	makeBenchResult,
+	parseNumberArg,
+	parseStringArg,
+	printSummary,
+	summarize,
+	writeBenchResult,
+} from "./lib.ts"
 
 type Sample = {
 	readonly elapsedMs: number
@@ -11,35 +19,12 @@ type Sample = {
 
 type LoadedRuntime = Awaited<ReturnType<typeof loadRuntime>>
 
-const parseNumberArg = (name: string, fallback: number) => {
-	const index = process.argv.indexOf(name)
-	if (index === -1) return fallback
-	const value = Number(process.argv[index + 1])
-	return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
-}
-
-const mean = (values: readonly number[]) =>
-	values.reduce((sum, value) => sum + value, 0) / values.length
-
-const median = (values: readonly number[]) => {
-	const sorted = [...values].sort((a, b) => a - b)
-	const middle = Math.floor(sorted.length / 2)
-	return sorted.length % 2 === 0
-		? (sorted[middle - 1]! + sorted[middle]!) / 2
-		: sorted[middle]!
-}
-
-const mad = (values: readonly number[]) => {
-	const center = median(values)
-	const deviations = values.map((value) => Math.abs(value - center))
-	return median(deviations)
-}
-
 const traces = parseNumberArg("--traces", 250)
 const spansPerTrace = parseNumberArg("--spans-per-trace", 48)
 const warmups = parseNumberArg("--warmups", 1)
 const iterations = parseNumberArg("--iterations", 7)
 const batchSize = parseNumberArg("--batch-size", 25)
+const outPath = parseStringArg("--out")
 
 const oneSecondNanos = 1_000_000_000n
 
@@ -133,9 +118,10 @@ const makeTraceBatch = (
 const loadRuntime = async (dbPath: string) => {
 	process.env.MOTEL_OTEL_DB_PATH = dbPath
 	process.env.MOTEL_OTEL_RETENTION_HOURS = "24"
-	const suffix = `?bench=${Date.now()}-${Math.random().toString(36).slice(2)}`
-	const runtime = await import(`../src/Runtime.ts${suffix}`)
-	const storeModule = await import(`../src/services/TelemetryStore.ts${suffix}`)
+	const runtime = await import("../src/Runtime.ts")
+	const storeModule = await import(
+		"../src/services/telemetry/TelemetryStore.ts"
+	)
 	return {
 		storeRuntime: runtime.storeRuntime,
 		queryRuntime: runtime.queryRuntime,
@@ -184,21 +170,32 @@ const runOne = async (loaded: LoadedRuntime): Promise<Sample> => {
 	}
 }
 
-const summarize = (label: string, values: readonly number[]) => {
-	const bestMs = Math.min(...values)
-	const worstMs = Math.max(...values)
-	const medianMs = median(values)
-	const meanMs = mean(values)
-	const madMs = mad(values)
-
-	console.log(`${label}:`)
-	console.log(`  median ${medianMs.toFixed(1)}ms`)
-	console.log(`  mean   ${meanMs.toFixed(1)}ms`)
-	console.log(`  best   ${bestMs.toFixed(1)}ms`)
-	console.log(`  worst  ${worstMs.toFixed(1)}ms`)
-	console.log(`  mad    ${madMs.toFixed(1)}ms`)
-
-	return { bestMs, worstMs, medianMs, meanMs, madMs }
+const emitResult = (args: {
+	readonly elapsed: ReturnType<typeof summarize>
+	readonly resultCount: number
+}) => {
+	writeBenchResult(
+		makeBenchResult({
+			bench: "search-spans",
+			metric: "search_spans_ms",
+			stats: args.elapsed,
+			metrics: {
+				search_spans_ms: args.elapsed.medianMs,
+				search_spans_mad_ms: args.elapsed.madMs,
+				search_spans_results: args.resultCount,
+				search_spans_seeded_traces: traces,
+				search_spans_seeded_spans_per_trace: spansPerTrace,
+			},
+			config: {
+				traces,
+				spansPerTrace,
+				warmups,
+				iterations,
+				batchSize,
+			},
+		}),
+		outPath,
+	)
 }
 
 const main = async () => {
@@ -230,10 +227,8 @@ const main = async () => {
 			}
 
 			const measured = samples.slice(warmups)
-			const elapsed = summarize(
-				"searchSpans",
-				measured.map((sample) => sample.elapsedMs),
-			)
+			const elapsed = summarize(measured.map((sample) => sample.elapsedMs))
+			printSummary("searchSpans", elapsed)
 			const resultCount = measured[0]?.resultCount ?? 0
 
 			console.log("")
@@ -242,6 +237,7 @@ const main = async () => {
 			console.log(`METRIC search_spans_results=${resultCount}`)
 			console.log(`METRIC search_spans_seeded_traces=${traces}`)
 			console.log(`METRIC search_spans_seeded_spans_per_trace=${spansPerTrace}`)
+			emitResult({ elapsed, resultCount })
 		} finally {
 			await loaded.storeRuntime.dispose().catch(() => undefined)
 			await loaded.queryRuntime.dispose().catch(() => undefined)

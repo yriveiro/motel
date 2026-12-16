@@ -15,6 +15,11 @@
 - Remove the macOS LaunchAgent: `bun run service:uninstall`
 - Run the local server in the foreground (no daemon, no TUI): `bun run server`
 - Run tests: `bun run test`
+- Run the gated benchmarks once at this checkout: `bun run bench`
+- Run the CI performance gate (same-runner A/B vs a base ref; fails on a proven regression): `bun run bench:gate --base <ref> --head <ref>`
+- Test a "this is faster" claim across two refs: `bun run bench:ab --base <ref> --head <ref>`
+- Regenerate the report-only baseline (`bench/baseline.json` never gates): `bun run bench:baseline`
+- Benchmark framework, verdict rules, thresholds, and the `perf-regression-allowed` override: see `bench/README.md`
 - Query services via CLI: `motel services`
 - Query traces via CLI: `motel traces [service] [limit]`
 - Query one trace via CLI: `motel trace <trace-id>`

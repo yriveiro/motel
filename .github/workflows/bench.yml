@@ -1,0 +1,189 @@
+name: Benchmarks
+
+on:
+  pull_request:
+  schedule:
+    - cron: "37 4 * * *"
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "A/B base git ref (empty = plain run of gated benches)"
+        required: false
+        default: ""
+      head_ref:
+        description: "A/B head git ref"
+        required: false
+        default: "HEAD"
+      bench:
+        description: "Comma-separated bench names (empty = gated set)"
+        required: false
+        default: ""
+      expect:
+        description: "A/B expectation"
+        required: false
+        default: "no-regression"
+        type: choice
+        options:
+          - no-regression
+          - faster
+          - slower
+      allow_regression:
+        description: "Allow a proven regression to pass (override). Inconclusive/error still fails."
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Performance gate (same-runner A/B against base)
+        env:
+          PERF_ALLOW_REGRESSION: ${{ contains(github.event.pull_request.labels.*.name, 'perf-regression-allowed') }}
+        run: |
+          mkdir -p bench/results
+          ARGS="--base ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }} --out bench/results/gate.json --summary-out bench/results/gate-summary.md"
+          if [ "$PERF_ALLOW_REGRESSION" = "true" ]; then
+            ARGS="$ARGS --allow-regression"
+            echo "::warning::perf-regression-allowed label present: a proven regression will not block this PR. The accepting reviewer owns it."
+          fi
+          bun run bench:gate $ARGS
+
+      - name: Job summary
+        if: always() && hashFiles('bench/results/gate-summary.md') != ''
+        run: cat bench/results/gate-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-gate
+          path: bench/results/
+          if-no-files-found: ignore
+
+  nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Nightly gated benches (report vs baseline, never gates)
+        run: |
+          mkdir -p bench/results
+          bun run bench --baseline bench/baseline.json --out bench/results/nightly.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-nightly
+          path: bench/results/
+          if-no-files-found: ignore
+
+  cold-start:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Cold-start bench (advisory, macOS PTY)
+        run: |
+          mkdir -p bench/results
+          bun run bench --bench motel-cold-start --out bench/results/cold-start.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-cold-start
+          path: bench/results/
+          if-no-files-found: ignore
+
+  manual:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Manual run or A/B from dispatch inputs
+        env:
+          INPUT_BASE_REF: ${{ inputs.base_ref }}
+          INPUT_HEAD_REF: ${{ inputs.head_ref }}
+          INPUT_BENCH: ${{ inputs.bench }}
+          INPUT_EXPECT: ${{ inputs.expect }}
+          INPUT_ALLOW_REGRESSION: ${{ inputs.allow_regression }}
+        run: |
+          mkdir -p bench/results
+          BENCH_ARGS=""
+          if [ -n "$INPUT_BENCH" ]; then
+            OLDIFS="$IFS"
+            IFS=','
+            for name in $INPUT_BENCH; do
+              BENCH_ARGS="$BENCH_ARGS --bench $(echo "$name" | tr -d ' ')"
+            done
+            IFS="$OLDIFS"
+          fi
+          if [ -n "$INPUT_BASE_REF" ]; then
+            ARGS="--expect $INPUT_EXPECT --base $INPUT_BASE_REF --head $INPUT_HEAD_REF --out bench/results/ab.json --summary-out bench/results/ab-summary.md $BENCH_ARGS"
+            if [ "$INPUT_ALLOW_REGRESSION" = "true" ]; then
+              ARGS="$ARGS --allow-regression"
+            fi
+            bun run bench/ab.ts $ARGS
+          else
+            bun run bench $BENCH_ARGS --baseline bench/baseline.json --out bench/results/manual.json
+          fi
+
+      - name: Job summary
+        if: always() && hashFiles('bench/results/ab-summary.md') != ''
+        run: cat bench/results/ab-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-manual
+          path: bench/results/
+          if-no-files-found: ignore
